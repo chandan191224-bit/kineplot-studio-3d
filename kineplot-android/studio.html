@@ -18086,7 +18086,7 @@ window.addEventListener('kineplot-engine-ready', () => {
     const statusEl = document.getElementById('exportStatus');
     const barEl = document.getElementById('exportProgressBar');
     const prevMode = state.viewMode;
-    const saveCheckpoints = getExportResumeEnabled();
+    const saveCheckpoints = window.__KP_MOBILE_SHELL ? false : getExportResumeEnabled();
     const rng = rangeOverride || getActiveExportRange();
     const rangeStart = rng.start;
     const rangeDur = rng.dur;
@@ -18135,7 +18135,7 @@ window.addEventListener('kineplot-engine-ready', () => {
     const target = _diskStreamId
       ? new window.Mp4Muxer.StreamTarget({
           chunked: true,
-          chunkSize: 4 * 1024 * 1024,
+          chunkSize: 1024 * 1024,
           onData: (data, position) => {
             if (_diskStreamErr || !_diskStreamId) return;
             const chunkCopy = new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
@@ -18406,7 +18406,7 @@ window.addEventListener('kineplot-engine-ready', () => {
             await new Promise(r => setTimeout(r, Math.max(6 + Math.round(vidPad * 0.5), slowExtra)));
           }
           // Backpressure on 4MB disk stream writes so JS heap never grows above 4MB
-          if (_diskStreamId && (i % 30 === 0)) { await _diskWriteChain; }
+          if (_diskStreamId && (i % 15 === 0)) { await _diskWriteChain; }
         } else if (_needUi) {
           await new Promise(r => setTimeout(r, 0));
         }
@@ -18427,16 +18427,43 @@ window.addEventListener('kineplot-engine-ready', () => {
       }
 
       statusEl.textContent = `Finalizing MP4 (${encodedVideoFrames}/${totalFrames} frames)...`;
+      // 1. Pause all video decoders before MediaCodec EOS so hardware decoder & encoder never deadlock
+      for (const [, _ve] of videoCache.entries()) {
+        try { if (_ve && _ve.el && !_ve.el.paused) _ve.el.pause(); } catch (_) {}
+      }
       videoEncoder.ondequeue = null;
-      await videoEncoder.flush();
+      // 2. Drain remaining encodeQueue gently (up to 4s) before calling flush()
+      const _drainStart = performance.now();
+      while (videoEncoder.state === 'configured' && videoEncoder.encodeQueueSize > 0 && (performance.now() - _drainStart) < 4000) {
+        await new Promise(r => setTimeout(r, 25));
+      }
+      // 3. Guard videoEncoder.flush() with a 10s watchdog so buggy Android MediaCodec EOS never hangs the phone
+      if (videoEncoder.state === 'configured') {
+        await Promise.race([
+          videoEncoder.flush().catch(() => {}),
+          new Promise(r => setTimeout(r, 10000))
+        ]);
+      }
       try { if (videoEncoder.state !== 'closed') videoEncoder.close(); } catch (_) {}
+      // 4. Release export canvas & GPU card cache BEFORE mux/save so Android has maximum free RAM
+      try { expCanvas.width = 0; expCanvas.height = 0; } catch (_) {}
+      if (window.__DBS_CARD_CACHE__) {
+        for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+        window.__DBS_CARD_CACHE__.clear();
+      }
+      await new Promise(r => setTimeout(r, 120));
       muxer.finalize();
       if (_diskStreamId) {
-        statusEl.textContent = `Saving streamed MP4 to Downloads/KinePlot/...`;
+        statusEl.textContent = `Saving MP4 to Downloads/KinePlot/...`;
         await _diskWriteChain;
-        if (_diskStreamErr) throw _diskStreamErr;
+        if (_diskStreamErr) { _diskStreamErr._kpNoRetry = true; throw _diskStreamErr; }
         const closeRes = await fetch('/__kp_stream/close?id=' + encodeURIComponent(_diskStreamId) + '&name=' + encodeURIComponent(_fnameOut), { method: 'POST' });
-        const closeJson = await closeRes.json();
+        const closeJson = await closeRes.json().catch(() => ({}));
+        if (!closeRes.ok || !closeJson.ok) {
+          const e = new Error('Could not finalize MP4 in Downloads/KinePlot');
+          e._kpNoRetry = true;
+          throw e;
+        }
         const finalBytes = (closeJson && closeJson.size > 0) ? closeJson.size : _diskBytesWritten;
         _diskStreamId = null;
         barEl.style.width = '100%';
@@ -18464,11 +18491,13 @@ window.addEventListener('kineplot-engine-ready', () => {
         for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
         window.__DBS_CARD_CACHE__.clear();
       }
-      restoreMediaAfterExport();
       state.viewMode = prevMode;
       state.exporting = false;
       document.getElementById('startRenderBtn').disabled = false;
-      if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(750);
+      setTimeout(() => {
+        try { restoreMediaAfterExport(); } catch (_) {}
+        if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(450);
+      }, 450);
     }
   }
 
@@ -18639,6 +18668,7 @@ window.addEventListener('kineplot-engine-ready', () => {
             await exportMp4WebCodecs(useW, useH, useFps, useBitrate, useAudio, resumeCkpt, useRange, false);
             return;
           } catch (err) {
+            if (exportAborted || (err && err._kpNoRetry)) { document.getElementById('exportStatus').textContent = '⚠️ Export stopped: ' + (err && err.message ? err.message : 'Save error'); return; }
             console.warn('Hardware WebCodecs MP4 error, auto-retrying with safe Software H.264:', err);
             document.getElementById('exportStatus').textContent = 'Hardware encoder hit a GPU limit — switching automatically to Safe H.264 encoder...';
             try {
