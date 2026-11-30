@@ -147,8 +147,30 @@ engineJs = replaceExact(
       window.dispatchEvent(new CustomEvent('kineplot-export-ready', { detail: window.__KP_LAST_EXPORT }));
     } catch (e) { console.warn('Vault save skipped:', e); }
   }
+  function kpNativeSaveBlob(blob, filename, shareMode = false) {
+    if (!window.KinePlotAndroid || !blob) return false;
+    try {
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          const dataUrl = String(r.result || '');
+          const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+          const mime = blob.type || (filename.endsWith('.png') ? 'image/png' : filename.endsWith('.json') ? 'application/json' : 'video/mp4');
+          if (shareMode && window.KinePlotAndroid.shareFile) {
+            window.KinePlotAndroid.shareFile(b64, filename, mime);
+          } else if (window.KinePlotAndroid.saveFile) {
+            window.KinePlotAndroid.saveFile(b64, filename, mime);
+          }
+        } catch (err) { console.warn('Native bridge error:', err); }
+      };
+      r.readAsDataURL(blob);
+      return true;
+    } catch (_) { return false; }
+  }
+  window.__KP_NATIVE_SAVE_BLOB = kpNativeSaveBlob;
   function downloadBlob(blob, filename) {
     saveExportToVault(blob, filename, String(blob.type || '').startsWith('image/') ? 'image' : 'video');
+    if (kpNativeSaveBlob(blob, filename, false)) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -170,14 +192,20 @@ engineJs = replaceExact(
       c.toBlob((blob) => {
         if (blob) {
           saveExportToVault(blob, pngName, 'image');
-          showToast('Still saved to Exports Vault');
+          if (kpNativeSaveBlob(blob, pngName, false)) {
+            showToast('Saved to Downloads/KinePlot');
+          } else {
+            showToast('Still saved to Exports Vault');
+          }
         }
       }, 'image/png');
     }
-    const a = document.createElement('a');
-    a.href = c.toDataURL('image/png');
-    a.download = pngName;
-    a.click();`,
+    if (!window.KinePlotAndroid) {
+      const a = document.createElement('a');
+      a.href = c.toDataURL('image/png');
+      a.download = pngName;
+      a.click();
+    }`,
   'exportPNGVault'
 );
 
@@ -760,8 +788,15 @@ engineJs = replaceExact(
     }
   }
   window.__KP_WAKE_RENDER = _kpWakeRender;
-  ['touchstart','touchmove','touchend','mousedown','mousemove','mouseup','wheel','click','input','change','keydown','resize'].forEach(evName => {
-    window.addEventListener(evName, () => _kpWakeRender(650), { passive: true, capture: true });
+  const _isUiScrollTarget = (t) => Boolean(t && t.closest && t.closest('.kp-tray-body, #layerList, #inspectorBody, .modal, .kp-picker-list, .qe-panel'));
+  ['touchstart','touchmove','touchend','mousemove','wheel'].forEach(evName => {
+    window.addEventListener(evName, (ev) => {
+      if (_isUiScrollTarget(ev.target)) return;
+      _kpWakeRender(500);
+    }, { passive: true, capture: true });
+  });
+  ['mousedown','mouseup','click','input','change','keydown','resize'].forEach(evName => {
+    window.addEventListener(evName, () => _kpWakeRender(550), { passive: true, capture: true });
   });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) _kpWakeRender(700);
@@ -867,6 +902,87 @@ engineJs = replaceExact(
       document.getElementById('startRenderBtn').disabled = false;
       if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(750);`,
   'mediaRecorderGpuCleanup'
+);
+
+// Strict Device Hardware Max Resolution Clamp inside getExportDims (prevents 4K hangs/OOM!)
+engineJs = replaceExact(
+  engineJs,
+  "    const base = parseInt(resOverride || state.resHeight, 10) || 1080;",
+  "    const _maxDevRes = (window.__KP_DEVICE_PROFILE && window.__KP_DEVICE_PROFILE.maxExportRes) ? window.__KP_DEVICE_PROFILE.maxExportRes : 2160;\n    const base = Math.min(_maxDevRes, parseInt(resOverride || state.resHeight, 10) || 1080);",
+  'strictMaxExportResClamp'
+);
+
+// Non-blocking Background 4K Image Auto-Optimizer hook inside handleImageFileUpload
+engineJs = replaceExact(
+  engineJs,
+  `      state.elements.push(el);
+      selectSingleItem('element', el.id);
+      refreshAllUI();
+    };
+    reader.readAsDataURL(file);`,
+  `      state.elements.push(el);
+      selectSingleItem('element', el.id);
+      refreshAllUI();
+      if (window.__KP_OPTIMIZE_IMAGE_BG) window.__KP_OPTIMIZE_IMAGE_BG(el, reader.result, file.name);
+    };
+    reader.readAsDataURL(file);`,
+  'bgOptimizeUploadedPhoto'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `        if (el && (el.type === 'photo' || el.type === 'suspect' || el.type === 'image')) {
+          el.photoSrc = reader.result;
+          refreshAllUI();
+          return;
+        }`,
+  `        if (el && (el.type === 'photo' || el.type === 'suspect' || el.type === 'image')) {
+          el.photoSrc = reader.result;
+          refreshAllUI();
+          if (window.__KP_OPTIMIZE_IMAGE_BG) window.__KP_OPTIMIZE_IMAGE_BG(el, reader.result, file.name);
+          return;
+        }`,
+  'bgOptimizeAttachedPhoto'
+);
+
+// Non-blocking Background 4K Video Proxy Auto-Optimizer hook inside handleVideoFileUpload
+engineJs = replaceExact(
+  engineJs,
+  `      const targetEl = state.elements.find(e => e.type === 'video' && e.videoKey === vKey);
+      if (targetEl && entry.duration > 0 && !(attachToSelected && Number.isFinite(targetEl.clipDuration) && targetEl.clipDuration > 0)) {
+        targetEl.clipDuration = +Math.min(MAX_TIMELINE_SEC, Math.max(0.5, entry.duration)).toFixed(2);
+        ensureDurationCovers((targetEl.startTime || 0) + targetEl.clipDuration);
+        renderTimeline();
+      }
+      renderInspector();`,
+  `      const targetEl = state.elements.find(e => e.type === 'video' && e.videoKey === vKey);
+      if (targetEl && entry.duration > 0 && !(attachToSelected && Number.isFinite(targetEl.clipDuration) && targetEl.clipDuration > 0)) {
+        targetEl.clipDuration = +Math.min(MAX_TIMELINE_SEC, Math.max(0.5, entry.duration)).toFixed(2);
+        ensureDurationCovers((targetEl.startTime || 0) + targetEl.clipDuration);
+        renderTimeline();
+      }
+      renderInspector();
+      if (targetEl && window.__KP_OPTIMIZE_VIDEO_BG) {
+        window.__KP_OPTIMIZE_VIDEO_BG(targetEl, vKey, v, entry, file);
+      }`,
+  'bgOptimizeUploadedVideo'
+);
+
+// Native Android bridge for Save Project JSON
+engineJs = replaceExact(
+  engineJs,
+  `    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'detective-board-project.json';
+    a.click();`,
+  `    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    if (kpNativeSaveBlob(blob, 'kineplot-project.json', false)) { showToast('Project saved to Downloads/KinePlot'); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'kineplot-project.json';
+    a.click();`,
+  'nativeBridgeSaveProjectJson'
 );
 
 // Wake renderer when refreshAllUI runs
@@ -1175,6 +1291,25 @@ const bootReplacement = `const kp = window.__KP_PARAMS || {};
       addTimelineMarker,
       jumpTimelineMarker,
       invalidateSurface: () => { surfaceCacheKey = ''; },
+      showToast,
+      swapOptimizedVideo: (vKey, newBlob, newUrl, newName) => {
+        const entry = videoCache.get(vKey);
+        if (!entry) return;
+        const oldUrl = entry.url;
+        const rec = { blob: newBlob, mime: newBlob.type || 'video/mp4', name: newName || entry.name };
+        mediaBlobCache.set(vKey, rec);
+        idbPut('media', vKey, rec);
+        entry.url = newUrl;
+        if (entry.el) {
+          const curT = entry.el.currentTime || 0;
+          entry.el.src = newUrl;
+          entry.el.addEventListener('loadedmetadata', () => {
+            try { entry.el.currentTime = Math.min(entry.el.duration || curT, curT); } catch (_) {}
+            if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(600);
+          }, { once: true });
+        }
+        try { if (oldUrl && oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl); } catch (_) {}
+      },
       resetCamera: () => {
         if (state.viewMode === 'edit') {
           Object.assign(state.editCam, { x: 960, y: 540, z: 500, pitch: 0, yaw: 0, rot: 0, zoom: 0.96 });
@@ -1541,7 +1676,7 @@ const mobileHtml = `<!DOCTYPE html>
   .stage-hud-top > * { pointer-events: auto; flex-shrink: 0; }
   .hud-pill {
     display: inline-flex; align-items: center; gap: 1.5px;
-    background: rgba(10,12,17,0.82); backdrop-filter: blur(10px);
+    background: rgba(10,12,17,0.82); /* blur disabled for 120fps Android scroll */
     border: 1px solid rgba(255,255,255,0.12); border-radius: 9px; padding: 2px;
   }
   .hud-pill .btn.sm { background: transparent; border-color: transparent; padding: 3px 5px; font-size: 8.5px; color: rgba(245,246,248,0.8); border-radius: 6px; }
@@ -1557,7 +1692,7 @@ const mobileHtml = `<!DOCTYPE html>
   .stage-hud-bottom::-webkit-scrollbar { display: none; }
   .stage-hud-bottom > * { pointer-events: auto; flex-shrink: 0; }
   .stage-hud-bottom .btn.sm {
-    background: rgba(10,12,17,0.84); backdrop-filter: blur(8px);
+    background: rgba(10,12,17,0.84); /* blur disabled for 120fps Android scroll */
     border: 1px solid rgba(255,255,255,0.13); font-size: 9px; padding: 4px 7px; border-radius: 7px;
   }
   .stage-hud-bottom .btn.sm.rec-active { background: rgba(229,56,59,0.34); border-color: rgba(229,56,59,0.75); color: #fff; }
@@ -1571,7 +1706,7 @@ const mobileHtml = `<!DOCTYPE html>
   .kp-context-bar {
     position: absolute; left: 6px; right: 6px; bottom: 38px; z-index: 14;
     display: none; align-items: center; gap: 4px; padding: 4px 6px;
-    background: rgba(12,14,20,0.92); backdrop-filter: blur(12px);
+    background: rgba(12,14,20,0.92); /* blur disabled for 120fps Android scroll */
     border: 1px solid rgba(76,194,255,0.34); border-radius: 12px;
     overflow-x: auto; scrollbar-width: none;
     box-shadow: 0 8px 24px rgba(0,0,0,0.5);
@@ -1588,7 +1723,7 @@ const mobileHtml = `<!DOCTYPE html>
   .kp-dial-bar {
     position: absolute; left: 6px; right: 6px; bottom: 78px; z-index: 15;
     display: none; flex-direction: column; gap: 5px; padding: 7px 9px;
-    background: rgba(12,14,20,0.94); backdrop-filter: blur(14px);
+    background: rgba(12,14,20,0.94); /* blur disabled for 120fps Android scroll */
     border: 1px solid rgba(255,255,255,0.18); border-radius: 13px;
     box-shadow: 0 12px 30px rgba(0,0,0,0.62);
   }
@@ -2049,7 +2184,7 @@ const mobileHtml = `<!DOCTYPE html>
 
   /* Quick-Edit Bottom Sheet & Backdrop */
   .qe-backdrop {
-    position: absolute; inset: 0; z-index: 94; background: rgba(4,5,8,0.6); backdrop-filter: blur(4px);
+    position: absolute; inset: 0; z-index: 94; background: rgba(4,5,8,0.6); /* blur disabled for 120fps Android scroll */
     display: none;
   }
   .qe-backdrop.show { display: block; }
@@ -2101,7 +2236,7 @@ const mobileHtml = `<!DOCTYPE html>
   /* 6. EXPORT BOTTOM SHEET + SEGMENTED PRO CONTROLS */
   .modal-backdrop {
     position: absolute; inset: 0; z-index: 95;
-    background: rgba(4,5,8,0.8); backdrop-filter: blur(7px);
+    background: rgba(4,5,8,0.8); /* blur disabled for 120fps Android scroll */
     display: none; align-items: flex-end; justify-content: center;
   }
   .modal-backdrop.show, .modal-backdrop.open { display: flex; }
@@ -2129,7 +2264,7 @@ const mobileHtml = `<!DOCTYPE html>
   /* 7. UNIVERSAL CUSTOM MOBILE OPTION PICKER SHEET (REPLACES OS <SELECT>!) */
   .kp-picker-bg {
     position: absolute; inset: 0; z-index: 140;
-    background: rgba(4,5,9,0.72); backdrop-filter: blur(6px);
+    background: rgba(4,5,9,0.72); /* blur disabled for 120fps Android scroll */
     display: none; align-items: flex-end; justify-content: center;
   }
   .kp-picker-bg.show { display: flex; }
@@ -2174,7 +2309,7 @@ const mobileHtml = `<!DOCTYPE html>
   /* ANDROID MATERIAL DIALOG */
   .kp-dialog-bg {
     position: absolute; inset: 0; z-index: 150;
-    background: rgba(4,5,8,0.72); backdrop-filter: blur(6px);
+    background: rgba(4,5,8,0.72); /* blur disabled for 120fps Android scroll */
     display: none; align-items: center; justify-content: center; padding: 18px;
   }
   .kp-dialog-bg.show { display: flex; }
@@ -2282,6 +2417,44 @@ const mobileHtml = `<!DOCTYPE html>
     border: 1px solid var(--border); border-radius: 8px; display: block;
   }
 
+
+  /* === ANDROID 120FPS SCROLL CONTAINMENT & BACKGROUND 4K OPTIMIZER PILL === */
+  .kp-tray-body, .tl-tracks, .layer-list, .modal, .kp-picker-list, .qe-panel {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  .kp-tray-body, .layer-list, .tl-tracks {
+    contain: layout style;
+  }
+  .sec, .layer-item, .palette-item {
+    contain: layout style;
+  }
+  .kp-seg-btn.kp-res-locked {
+    opacity: 0.36 !important;
+    color: var(--text-2) !important;
+    cursor: not-allowed !important;
+  }
+  .kp-media-opt-pill {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    z-index: 32; pointer-events: none;
+    background: rgba(13, 17, 26, 0.94); border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #bae6fd; border-radius: 20px; padding: 4px 12px;
+    font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+    display: none; align-items: center; gap: 7px;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.65); white-space: nowrap;
+  }
+  .kp-media-opt-pill.show { display: inline-flex; }
+  .kp-opt-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: #38bdf8;
+    animation: kpPulseOpt 1s ease-in-out infinite;
+  }
+  @keyframes kpPulseOpt { 0%,100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.2); } }
+  .kp-dev-card {
+    background: var(--bg-0); border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 10px; margin-top: 8px; display: flex; align-items: center;
+    justify-content: space-between; gap: 8px; font-size: 10px; color: var(--text-1);
+  }
+
 </style>
 </head>
 <body>
@@ -2344,6 +2517,7 @@ const mobileHtml = `<!DOCTYPE html>
 
           <div class="tool-banner" id="toolBanner"><span>YARN LINK: Tap Source → Tap Target</span><button type="button" class="tb-done" onclick="kpSetToolMode('select')">Done</button></div>
           <canvas id="stageCanvas"></canvas>
+          <div class="kp-media-opt-pill" id="kpMediaOptPill"><span class="kp-opt-dot"></span><span id="kpMediaOptText">Optimizing 4K media...</span></div>
           <div class="stage-toast" id="stageToast"></div>
 
           <!-- ON-STAGE 3D & TRANSFORM SCRUB DIAL -->
@@ -2677,6 +2851,13 @@ const mobileHtml = `<!DOCTYPE html>
                       <button type="button" class="kp-seg-btn" data-val="original" onclick="kpPickSelect('previewQualSelect','original')">Full</button>
                     </div>
                   </div>
+                </div>
+                <div class="kp-dev-card">
+                  <div>
+                    <div style="font-weight:700;color:var(--text-0);font-size:10.5px" id="kpDevTitle">Device Hardware Profile</div>
+                    <div style="font-family:var(--font-mono);font-size:9.5px;color:var(--cyan)" id="kpDevMeta">Scanning hardware...</div>
+                  </div>
+                  <button type="button" class="btn sm cyan" onclick="window.__KP_RESCAN_DEVICE && window.__KP_RESCAN_DEVICE()">↻ Re-Scan</button>
                 </div>
               </div>
 
@@ -3114,6 +3295,16 @@ function kpCloseSelectPicker() {
 function kpPickSelect(selectId, val) {
   const sel = document.getElementById(selectId);
   if (!sel) return;
+  if ((selectId === 'exportRes' || selectId === 'resSelect') && window.__KP_DEVICE_PROFILE) {
+    const reqRes = parseInt(val, 10);
+    const maxRes = window.__KP_DEVICE_PROFILE.maxExportRes || 1080;
+    if (reqRes > maxRes) {
+      if (window.__KP_ENGINE && window.__KP_ENGINE.showToast) {
+        window.__KP_ENGINE.showToast(\`🔒 \${reqRes >= 2160 ? '4K' : reqRes + 'p'} locked — this phone supports up to \${maxRes}p smoothly\`);
+      }
+      return;
+    }
+  }
   haptic(10);
   sel.value = String(val);
   sel.dispatchEvent(new Event('input', { bubbles: true }));
@@ -3980,6 +4171,7 @@ function kpSyncHubMetadata() {
 async function kpShareLastExport() {
   const ex = window.__KP_LAST_EXPORT;
   if (!ex || !ex.blob) return;
+  if (window.__KP_NATIVE_SAVE_BLOB && window.__KP_NATIVE_SAVE_BLOB(ex.blob, ex.filename || 'kineplot-export.mp4', true)) return;
   try {
     const file = new File([ex.blob], ex.filename || 'kineplot-export.mp4', { type: ex.mime || 'video/mp4' });
     if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
@@ -3995,6 +4187,7 @@ async function kpShareLastExport() {
 function kpSaveCopyLastExport() {
   const ex = window.__KP_LAST_EXPORT;
   if (!ex || !ex.blob) return;
+  if (window.__KP_NATIVE_SAVE_BLOB && window.__KP_NATIVE_SAVE_BLOB(ex.blob, ex.filename || 'kineplot-export.mp4', false)) return;
   const url = URL.createObjectURL(ex.blob);
   const a = document.createElement('a');
   a.href = url;
@@ -4466,6 +4659,308 @@ window.addEventListener('DOMContentLoaded', () => {
     }, { passive: true });
   }
 });
+
+/* =========================================================
+   FIRST-LAUNCH DEVICE SCANNER, STRICT 4K LOCK & BACKGROUND 4K MEDIA OPTIMIZER
+   ========================================================= */
+const KP_DEV_PROF_KEY = 'kineplot_device_profile_v1';
+
+async function kpProbeWebCodecsRes(w, h) {
+  if (typeof VideoEncoder === 'undefined') return false;
+  const codecs = ['avc1.420033', 'avc1.4d0033', 'avc1.640033', 'avc1.42002a'];
+  for (const codec of codecs) {
+    try {
+      const sup = await VideoEncoder.isConfigSupported({
+        codec, width: w, height: h, bitrate: 12000000, framerate: 30,
+        latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware'
+      });
+      if (sup && sup.supported) return true;
+    } catch (_) {}
+  }
+  return false;
+}
+
+function kpQuickCanvasBenchMs() {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 640; c.height = 360;
+    const ctx = c.getContext('2d');
+    const t0 = performance.now();
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = '#181c23';
+      ctx.fillRect(0, 0, 640, 360);
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = '#f5f0e1';
+      ctx.fillRect(40 + i * 8, 40, 220, 180);
+      ctx.shadowBlur = 0;
+    }
+    const ms = (performance.now() - t0) / 12;
+    c.width = 0; c.height = 0;
+    return +ms.toFixed(2);
+  } catch (_) { return 12; }
+}
+
+function kpApplyDeviceProfileToUI(prof, isFirstScan = false) {
+  if (!prof) return;
+  window.__KP_DEVICE_PROFILE = prof;
+  const maxRes = prof.maxExportRes || 1080;
+
+  const tEl = document.getElementById('kpDevTitle');
+  const mEl = document.getElementById('kpDevMeta');
+  if (tEl) tEl.textContent = \`\${prof.model || 'Android'} (\${(prof.tier || 'mid').toUpperCase()} TIER)\`;
+  if (mEl) {
+    const ramGb = (prof.totalRamMB / 1024).toFixed(1);
+    mEl.textContent = \`\${ramGb}GB RAM • \${prof.cpuCores} Cores • Max \${maxRes >= 2160 ? '4K' : maxRes + 'p'}\${maxRes < 2160 ? ' (4K Locked)' : ''}\`;
+  }
+
+  ['exportRes', 'resSelect'].forEach(selId => {
+    const sel = document.getElementById(selId);
+    if (sel && parseInt(sel.value, 10) > maxRes) {
+      sel.value = String(maxRes);
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    document.querySelectorAll(\`[data-sync-select="\${selId}"] .kp-seg-btn\`).forEach(btn => {
+      const v = parseInt(btn.dataset.val, 10);
+      const locked = v > maxRes;
+      btn.classList.toggle('kp-res-locked', locked);
+      if (locked) {
+        if (!btn.dataset.origLbl) btn.dataset.origLbl = btn.textContent;
+        btn.textContent = '🔒 ' + btn.dataset.origLbl.replace(/^🔒\\s*/, '');
+        btn.title = \`Locked: this phone hardware supports up to \${maxRes}p smoothly\`;
+      } else if (btn.dataset.origLbl) {
+        btn.textContent = btn.dataset.origLbl;
+      }
+    });
+  });
+
+  if (isFirstScan) {
+    const bestRes = String(Math.min(1080, maxRes));
+    kpPickSelect('resSelect', bestRes);
+    kpPickSelect('exportRes', bestRes);
+    kpPickSelect('previewQualSelect', prof.tier === 'low' ? 'smooth' : 'auto');
+    kpPickSelect('exportThermalMode', (prof.tier === 'low' || prof.tier === 'mid') ? 'cool' : 'balanced');
+    kpPickSelect('exportBitrate', maxRes <= 720 ? '5000000' : '10000000');
+    kpPickSelect('fpsSelect', '30');
+    kpPickSelect('exportFps', '30');
+    if (window.__KP_ENGINE && window.__KP_ENGINE.showToast) {
+      window.__KP_ENGINE.showToast(\`✅ Optimized for your phone: Max \${maxRes >= 2160 ? '4K' : maxRes + 'p'} • \${prof.tier === 'low' || prof.tier === 'mid' ? 'Cool Mode' : 'Balanced'}\`);
+    }
+  }
+}
+
+async function kpRunDeviceScanAndOptimize(forceRescan = false) {
+  let saved = null;
+  if (!forceRescan) {
+    try {
+      const raw = localStorage.getItem(KP_DEV_PROF_KEY);
+      if (raw) saved = JSON.parse(raw);
+    } catch (_) {}
+  }
+  if (saved && saved.maxExportRes && !forceRescan) {
+    kpApplyDeviceProfileToUI(saved, false);
+    return saved;
+  }
+
+  let nativeCap = null;
+  try {
+    if (window.KinePlotAndroid && window.KinePlotAndroid.getDeviceCapabilities) {
+      nativeCap = JSON.parse(window.KinePlotAndroid.getDeviceCapabilities());
+    }
+  } catch (_) {}
+
+  const totalRamMB = nativeCap?.totalRamMB || ((navigator.deviceMemory || 4) * 1024);
+  const lowRam = Boolean(nativeCap?.lowRam || totalRamMB < 3400);
+  const cpuCores = nativeCap?.cpuCores || navigator.hardwareConcurrency || 4;
+  const benchMs = kpQuickCanvasBenchMs();
+  const wc4k = await kpProbeWebCodecsRes(3840, 2160);
+  const wc2k = await kpProbeWebCodecsRes(2560, 1440);
+  const hw4k = nativeCap ? Boolean(nativeCap.hw4k && wc4k) : wc4k;
+  const hw2k = nativeCap ? Boolean(nativeCap.hw2k && wc2k) : wc2k;
+
+  let maxExportRes = 1080;
+  if (!lowRam && hw4k && totalRamMB >= 7200 && benchMs < 18) {
+    maxExportRes = 2160;
+  } else if (!lowRam && hw2k && totalRamMB >= 5400 && benchMs < 26) {
+    maxExportRes = 1440;
+  } else if (lowRam || totalRamMB < 3400) {
+    maxExportRes = 720;
+  }
+
+  const tier = maxExportRes >= 2160 ? 'flagship' : (maxExportRes >= 1440 ? 'high' : (maxExportRes >= 1080 ? 'mid' : 'low'));
+  const prof = {
+    scannedAt: Date.now(),
+    model: nativeCap?.model || 'Android Phone',
+    totalRamMB: Math.round(totalRamMB),
+    lowRam,
+    cpuCores,
+    hw4k,
+    hw2k,
+    benchMs,
+    maxExportRes,
+    maxMediaDim: maxExportRes >= 2160 ? 2560 : (maxExportRes <= 720 ? 1280 : 1920),
+    maxVideoH: maxExportRes >= 2160 ? 2160 : (maxExportRes <= 720 ? 720 : 1080),
+    tier
+  };
+  try { localStorage.setItem(KP_DEV_PROF_KEY, JSON.stringify(prof)); } catch (_) {}
+  kpApplyDeviceProfileToUI(prof, true);
+  return prof;
+}
+
+window.__KP_RESCAN_DEVICE = () => kpRunDeviceScanAndOptimize(true);
+window.addEventListener('kineplot-engine-ready', () => {
+  setTimeout(() => kpRunDeviceScanAndOptimize(false), 120);
+});
+
+let _kpBgOptCount = 0;
+function kpSetOptPill(text) {
+  const pill = document.getElementById('kpMediaOptPill');
+  const txt = document.getElementById('kpMediaOptText');
+  if (!pill || !txt) return;
+  if (!text) {
+    pill.classList.remove('show');
+  } else {
+    txt.textContent = text;
+    pill.classList.add('show');
+  }
+}
+
+window.__KP_OPTIMIZE_IMAGE_BG = function(el, dataUrl, fileName) {
+  const prof = window.__KP_DEVICE_PROFILE || { maxMediaDim: 1920 };
+  const maxDim = prof.maxMediaDim || 1920;
+  setTimeout(() => {
+    const img = new Image();
+    img.onload = () => {
+      const iw = img.naturalWidth || 0, ih = img.naturalHeight || 0;
+      if (Math.max(iw, ih) <= maxDim) return;
+      _kpBgOptCount++;
+      kpSetOptPill(\`Optimizing \${iw}×\${ih} photo in background...\`);
+      setTimeout(() => {
+        try {
+          const sc = maxDim / Math.max(iw, ih);
+          const nw = Math.max(64, Math.round(iw * sc));
+          const nh = Math.max(64, Math.round(ih * sc));
+          const oc = document.createElement('canvas');
+          oc.width = nw; oc.height = nh;
+          const octx = oc.getContext('2d');
+          octx.imageSmoothingEnabled = true;
+          octx.imageSmoothingQuality = 'high';
+          octx.drawImage(img, 0, 0, nw, nh);
+          const isPng = String(fileName || '').toLowerCase().endsWith('.png') || String(dataUrl).startsWith('data:image/png');
+          const optUrl = isPng ? oc.toDataURL('image/png') : oc.toDataURL('image/jpeg', 0.86);
+          oc.width = 0; oc.height = 0;
+          el.photoSrc = optUrl;
+          if (window.__KP_ENGINE) {
+            window.__KP_ENGINE.refreshAllUI();
+            window.__KP_ENGINE.showToast(\`✅ Optimized photo to \${nw}×\${nh}\`);
+          }
+        } catch (err) {
+          console.warn('BG photo optimize skipped:', err);
+        } finally {
+          _kpBgOptCount = Math.max(0, _kpBgOptCount - 1);
+          if (_kpBgOptCount === 0) kpSetOptPill(null);
+        }
+      }, 30);
+    };
+    img.src = dataUrl;
+  }, 40);
+};
+
+window.__KP_OPTIMIZE_VIDEO_BG = function(el, vKey, origVideoEl, entry, file) {
+  const prof = window.__KP_DEVICE_PROFILE || { maxVideoH: 1080 };
+  const maxH = prof.maxVideoH || 1080;
+  const vw = origVideoEl.videoWidth || 0;
+  const vh = origVideoEl.videoHeight || 0;
+  const dur = entry.duration || origVideoEl.duration || 0;
+  if (!vw || !vh || Math.min(vw, vh) <= maxH || dur <= 0.1 || dur > 180) return;
+
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined' || typeof window.Mp4Muxer === 'undefined') return;
+  _kpBgOptCount++;
+  const scale = maxH / Math.min(vw, vh);
+  const tw = Math.max(128, Math.round((vw * scale) / 2) * 2);
+  const th = Math.max(128, Math.round((vh * scale) / 2) * 2);
+  const proxyFps = 24;
+  kpSetOptPill(\`Optimizing 4K video → \${tw}×\${th} (0%)\`);
+
+  (async () => {
+    const decVid = document.createElement('video');
+    const decUrl = URL.createObjectURL(file);
+    decVid.src = decUrl;
+    decVid.muted = true;
+    decVid.playsInline = true;
+    decVid.preload = 'auto';
+    const c = document.createElement('canvas');
+    c.width = tw; c.height = th;
+    const ctx = c.getContext('2d', { alpha: false });
+    try {
+      await new Promise((res, rej) => {
+        decVid.onloadeddata = res;
+        decVid.onerror = rej;
+        setTimeout(res, 4000);
+      });
+      const cfg = {
+        codec: 'avc1.42002a', width: tw, height: th,
+        bitrate: maxH <= 720 ? 3500000 : 6500000,
+        framerate: proxyFps, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware'
+      };
+      const sup = await VideoEncoder.isConfigSupported(cfg);
+      if (!sup || !sup.supported) return;
+
+      const target = new window.Mp4Muxer.ArrayBufferTarget();
+      const muxer = new window.Mp4Muxer.Muxer({
+        target, video: { codec: 'avc', width: tw, height: th }, fastStart: 'in-memory'
+      });
+      const enc = new VideoEncoder({
+        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+        error: () => {}
+      });
+      enc.configure(sup.config || cfg);
+
+      const totalFrames = Math.max(1, Math.round(dur * proxyFps));
+      const frameDurUs = Math.round(1_000_000 / proxyFps);
+      for (let i = 0; i < totalFrames; i++) {
+        const t = Math.min(dur - 0.02, i / proxyFps);
+        await new Promise((resolve) => {
+          let done = false;
+          const fin = () => { if (!done) { done = true; decVid.onseeked = null; resolve(); } };
+          decVid.onseeked = fin;
+          try { decVid.currentTime = t; } catch (_) { fin(); }
+          setTimeout(fin, 400);
+        });
+        ctx.drawImage(decVid, 0, 0, tw, th);
+        const vf = new VideoFrame(c, { timestamp: i * frameDurUs, duration: frameDurUs });
+        enc.encode(vf, { keyFrame: i % (proxyFps * 2) === 0 });
+        vf.close();
+        if (enc.encodeQueueSize > 2) {
+          await new Promise(r => setTimeout(r, 14));
+        } else {
+          await new Promise(r => setTimeout(r, 8));
+        }
+        if (i % 6 === 0 || i === totalFrames - 1) {
+          const pct = Math.min(99, Math.round(((i + 1) / totalFrames) * 100));
+          kpSetOptPill(\`Optimizing 4K video → \${tw}×\${th} (\${pct}%)\`);
+        }
+      }
+      await enc.flush();
+      enc.close();
+      muxer.finalize();
+      const optBlob = new Blob([target.buffer], { type: 'video/mp4' });
+      const optUrl = URL.createObjectURL(optBlob);
+      if (window.__KP_ENGINE && window.__KP_ENGINE.swapOptimizedVideo) {
+        window.__KP_ENGINE.swapOptimizedVideo(vKey, optBlob, optUrl, file.name);
+        window.__KP_ENGINE.showToast(\`✅ 4K video optimized to \${tw}×\${th} proxy\`);
+      }
+    } catch (err) {
+      console.warn('BG video optimize skipped:', err);
+    } finally {
+      try { c.width = 0; c.height = 0; } catch (_) {}
+      try { URL.revokeObjectURL(decUrl); } catch (_) {}
+      _kpBgOptCount = Math.max(0, _kpBgOptCount - 1);
+      if (_kpBgOptCount === 0) kpSetOptPill(null);
+    }
+  })();
+};
+
 </script>
 
 <!-- REAL LATEST DETECTIVE BOARD STUDIO PRO 3D V4 ENGINE -->
