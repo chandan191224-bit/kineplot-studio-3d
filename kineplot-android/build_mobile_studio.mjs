@@ -5,7 +5,7 @@
  *  - Sub-Tabbed Multi-Pane Inspector, Visual Ratio/Material/LUT/Template Grids, Segmented Pill Controls,
  *    Universal Custom Mobile Option Picker Sheet (ZERO native browser <select> popups!), Pro Progress Sliders,
  *    and iOS/Android Pill Switches
- *  - The 100% REAL latest Detective Board Studio PRO 3D V3 engine (unmodified source file)
+ *  - The 100% REAL latest Detective Board Studio PRO 3D V4 engine (unmodified source file)
  *  - Mobile-first touch engines: Stage 1-finger/2-finger pinch+pan+twist+long-press, NLE Timeline
  *    scroll-vs-drag classifier, Floating Selection Pill Bar, On-Stage 3D/Transform Scrub Dial,
  *    Material Rename Dialog (zero prompt/confirm/alert), Exports Vault + Android Share Sheet,
@@ -16,11 +16,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SOURCE_HTML = path.resolve(__dirname, '../detective-board-studio/Detective Board Studio PRO 3D V3 (Web Local Edition).html');
+const SOURCE_CANDIDATES = [
+  process.env.KINEPLOT_SOURCE_HTML,
+  path.resolve(__dirname, '../detective-board-studio/Detective Board Studio PRO 3D V4 Cloud.html'),
+  path.resolve(__dirname, 'Detective Board Studio PRO 3D V4 Cloud.html'),
+  path.resolve(__dirname, '../detective-board-studio/Detective Board Studio PRO 3D V4 (Web Local Edition).html')
+].filter(Boolean);
+const SOURCE_HTML = SOURCE_CANDIDATES.find((p) => fs.existsSync(p));
 const OUT_HTML = path.resolve(__dirname, 'studio.html');
 
-if (!fs.existsSync(SOURCE_HTML)) {
-  console.error('Source 3D V3 studio not found:', SOURCE_HTML);
+if (!SOURCE_HTML) {
+  console.error('Source 3D V4 studio not found. Checked:', SOURCE_CANDIDATES);
   process.exit(1);
 }
 
@@ -34,7 +40,7 @@ function replaceExact(src, needleLF, replacement, label, allowCRLF = true) {
       return src.replace(n, replacement);
     }
   }
-  console.error(`PATCH FAILED [${label}]: could not locate exact needle in 3D V3 source.`);
+  console.error(`PATCH FAILED [${label}]: could not locate exact needle in 3D V4 source.`);
   process.exit(1);
 }
 
@@ -43,7 +49,7 @@ const scriptAnchor = raw.indexOf('<script>\r\n(() => {') !== -1
   ? raw.indexOf('<script>\r\n(() => {')
   : raw.indexOf('<script>\n(() => {');
 if (scriptAnchor === -1) {
-  console.error('Could not locate main engine <script> in 3D V3 studio HTML.');
+  console.error('Could not locate main engine <script> in 3D V4 studio HTML.');
   process.exit(1);
 }
 const scriptEnd = raw.lastIndexOf('</script>');
@@ -141,8 +147,30 @@ engineJs = replaceExact(
       window.dispatchEvent(new CustomEvent('kineplot-export-ready', { detail: window.__KP_LAST_EXPORT }));
     } catch (e) { console.warn('Vault save skipped:', e); }
   }
+  function kpNativeSaveBlob(blob, filename, shareMode = false) {
+    if (!window.KinePlotAndroid || !blob) return false;
+    try {
+      const r = new FileReader();
+      r.onload = () => {
+        try {
+          const dataUrl = String(r.result || '');
+          const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
+          const mime = blob.type || (filename.endsWith('.png') ? 'image/png' : filename.endsWith('.json') ? 'application/json' : 'video/mp4');
+          if (shareMode && window.KinePlotAndroid.shareFile) {
+            window.KinePlotAndroid.shareFile(b64, filename, mime);
+          } else if (window.KinePlotAndroid.saveFile) {
+            window.KinePlotAndroid.saveFile(b64, filename, mime);
+          }
+        } catch (err) { console.warn('Native bridge error:', err); }
+      };
+      r.readAsDataURL(blob);
+      return true;
+    } catch (_) { return false; }
+  }
+  window.__KP_NATIVE_SAVE_BLOB = kpNativeSaveBlob;
   function downloadBlob(blob, filename) {
     saveExportToVault(blob, filename, String(blob.type || '').startsWith('image/') ? 'image' : 'video');
+    if (kpNativeSaveBlob(blob, filename, false)) return;
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -164,14 +192,20 @@ engineJs = replaceExact(
       c.toBlob((blob) => {
         if (blob) {
           saveExportToVault(blob, pngName, 'image');
-          showToast('Still saved to Exports Vault');
+          if (kpNativeSaveBlob(blob, pngName, false)) {
+            showToast('Saved to Downloads/KinePlot');
+          } else {
+            showToast('Still saved to Exports Vault');
+          }
         }
       }, 'image/png');
     }
-    const a = document.createElement('a');
-    a.href = c.toDataURL('image/png');
-    a.download = pngName;
-    a.click();`,
+    if (!window.KinePlotAndroid) {
+      const a = document.createElement('a');
+      a.href = c.toDataURL('image/png');
+      a.download = pngName;
+      a.click();
+    }`,
   'exportPNGVault'
 );
 
@@ -185,71 +219,79 @@ engineJs = replaceExact(
 
 engineJs = replaceExact(
   engineJs,
-  `    if (isSelected && !state.exporting) {
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([6, 4]);
-      ctx.strokeRect(-hw - 5, -hh - 5, w + 10, h + 10);
-      ctx.setLineDash([]);
+  `    // 6. Top 2D Roll / Rotate Stem & Handle (constant 30px stem, 9px radius amber knob)
+    const rotY = by - 30 * u;
+    ctx.strokeStyle = 'rgba(6, 10, 18, 0.9)';
+    ctx.lineWidth = 4.4 * u;
+    ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(0, rotY); ctx.stroke();
+    ctx.strokeStyle = '#f4a261';
+    ctx.lineWidth = 2.2 * u;
+    ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(0, rotY); ctx.stroke();
 
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(hw - 1, hh - 1, 13, 13);
-      // Amber 2D Z-Roll Handle (center top)
-      ctx.beginPath(); ctx.moveTo(0, -hh - 5); ctx.lineTo(0, -hh - 28); ctx.stroke();
-      ctx.fillStyle = '#f4a261';
-      ctx.beginPath(); ctx.arc(0, -hh - 32, 7, 0, Math.PI * 2); ctx.fill();
-      // Cyan 3D Trackball Spin Handle (right of top handle — drag to spin Pitch X & Yaw Y on ANY element or 3D object!)
+    ctx.fillStyle = '#f4a261';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.2 * u;
+    ctx.beginPath(); ctx.arc(0, rotY, 8.5 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.2 * u;
+    ctx.beginPath(); ctx.arc(0, rotY, 9.8 * u, 0, Math.PI * 2); ctx.stroke();
+
+    // 7. 3D Trackball Spin Handle (3D Studio)
+    if (has3DSpin) {
+      const s3x = 38 * u, s3y = by - 30 * u;
+      ctx.strokeStyle = 'rgba(6, 10, 18, 0.9)';
+      ctx.lineWidth = 4.2 * u;
+      ctx.beginPath(); ctx.moveTo(16 * u, by); ctx.lineTo(s3x, s3y); ctx.stroke();
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(14, -hh - 5); ctx.lineTo(28, -hh - 26); ctx.stroke();
+      ctx.lineWidth = 2.2 * u;
+      ctx.beginPath(); ctx.moveTo(16 * u, by); ctx.lineTo(s3x, s3y); ctx.stroke();
+
       ctx.fillStyle = '#0ea5e9';
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(32, -hh - 32, 8.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 2.2 * u;
+      ctx.beginPath(); ctx.arc(s3x, s3y, 10.5 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ffffff';
-      ctx.font = '800 8px "JetBrains Mono", monospace';
+      ctx.font = \`800 \${Math.max(8, Math.round(9.5 * u))}px "JetBrains Mono", monospace\`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('3D', 32, -hh - 31.5);
+      ctx.fillText('3D', s3x, s3y + 0.5 * u);
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     }`,
-  `    if (isSelected && !state.exporting) {
+  `    // 6. Separated Left-Top Amber 2D Rotate Handle (-28px — thumb-safe 56px gap from 3D Spin)
+    const rotX = -28 * u, rotY = by - 34 * u;
+    ctx.strokeStyle = 'rgba(6, 10, 18, 0.9)';
+    ctx.lineWidth = 4.4 * u;
+    ctx.beginPath(); ctx.moveTo(-12 * u, by); ctx.lineTo(rotX, rotY); ctx.stroke();
+    ctx.strokeStyle = '#f4a261';
+    ctx.lineWidth = 2.2 * u;
+    ctx.beginPath(); ctx.moveTo(-12 * u, by); ctx.lineTo(rotX, rotY); ctx.stroke();
+
+    ctx.fillStyle = '#f4a261';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.2 * u;
+    ctx.beginPath(); ctx.arc(rotX, rotY, 11.5 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#08090C';
+    ctx.font = \`900 \${Math.max(10, Math.round(11 * u))}px "Inter", sans-serif\`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('↻', rotX, rotY + 0.5 * u);
+
+    // 7. Separated Right-Top Cyan 3D Trackball Spin Handle (+28px)
+    if (has3DSpin) {
+      const s3x = 28 * u, s3y = by - 34 * u;
+      ctx.strokeStyle = 'rgba(6, 10, 18, 0.9)';
+      ctx.lineWidth = 4.4 * u;
+      ctx.beginPath(); ctx.moveTo(12 * u, by); ctx.lineTo(s3x, s3y); ctx.stroke();
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.8;
-      ctx.setLineDash([6, 4]);
-      ctx.strokeRect(-hw - 5, -hh - 5, w + 10, h + 10);
-      ctx.setLineDash([]);
+      ctx.lineWidth = 2.2 * u;
+      ctx.beginPath(); ctx.moveTo(12 * u, by); ctx.lineTo(s3x, s3y); ctx.stroke();
 
-      // Finger-sized corner Resize grip
-      ctx.fillStyle = '#38bdf8';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.8;
-      ctx.fillRect(hw - 5, hh - 5, 20, 20);
-      ctx.strokeRect(hw - 5, hh - 5, 20, 20);
-
-      // Separated Left-Top Amber 2D Rotate Handle (-28px)
-      ctx.strokeStyle = '#f4a261';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(-12, -hh - 5); ctx.lineTo(-24, -hh - 23); ctx.stroke();
-      ctx.fillStyle = '#f4a261';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(-28, -hh - 34, 11.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#08090C';
-      ctx.font = '900 11px "Inter", sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('↻', -28, -hh - 33.5);
-
-      // Separated Right-Top Cyan 3D Spin Handle (+28px — 56px gap for thumb safety)
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(12, -hh - 5); ctx.lineTo(24, -hh - 23); ctx.stroke();
       ctx.fillStyle = '#0ea5e9';
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(28, -hh - 34, 11.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 2.2 * u;
+      ctx.beginPath(); ctx.arc(s3x, s3y, 11.5 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ffffff';
-      ctx.font = '800 9px "JetBrains Mono", monospace';
-      ctx.fillText('3D', 28, -hh - 33.5);
+      ctx.font = \`800 \${Math.max(8, Math.round(9.5 * u))}px "JetBrains Mono", monospace\`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('3D', s3x, s3y + 0.5 * u);
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     }`,
   'drawElementMobileHandles'
@@ -292,18 +334,34 @@ engineJs = replaceExact(
 
 engineJs = replaceExact(
   engineJs,
-  `      if (state.selectedType === 'element' && state.selectedId === el.id) {
-        if (Math.hypot(lx - 32, ly - (-hh - 32)) < 18) return { el, part: 'spin3d' };
-        if (Math.hypot(lx - 0, ly - (-hh - 32)) < 18) return { el, part: 'rotate' };
-        const _hPad = Math.max(18, 24 / Math.max(0.18, sc * Math.max(0.35, activeCam.zoom || 1)));
-        if (Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= _hPad || (lx >= hw - 10 && lx <= hw + 22 && ly >= hh - 10 && ly <= hh + 22)) return { el, part: 'resize' };
-      }`,
-  `      if (state.selectedType === 'element' && state.selectedId === el.id) {
-        if (Math.hypot(lx - 28, ly - (-hh - 34)) < 26) return { el, part: 'spin3d' };
-        if (Math.hypot(lx - (-28), ly - (-hh - 34)) < 26) return { el, part: 'rotate' };
-        const _hPad = Math.max(26, 32 / Math.max(0.18, sc * Math.max(0.35, activeCam.zoom || 1)));
-        if (Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= _hPad || (lx >= hw - 16 && lx <= hw + 32 && ly >= hh - 16 && ly <= hh + 32)) return { el, part: 'resize' };
-      }`,
+  `        if (Math.hypot(_rx - 38 * _u, _ry - (_by - 30 * _u)) <= 16 * _u) return { el, part: 'spin3d' };
+        if (Math.hypot(_rx - 0, _ry - (_by - 30 * _u)) <= 15 * _u) return { el, part: 'rotate' };
+        const _cHit = 15 * _u;
+        if (
+          Math.hypot(Math.abs(_rx) - (_shw + _pad), Math.abs(_ry) - (_shh + _pad)) <= _cHit ||
+          Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= Math.max(16, 16 * _u / Math.max(0.1, sc))
+        ) {
+          const diagSame = (_rx * _ry) >= 0;
+          return { el, part: 'resize', cursor: diagSame ? 'nwse-resize' : 'nesw-resize' };
+        }
+        if (!is2DLocked()) {
+          if (Math.abs(Math.abs(_rx) - (_shw + _pad)) <= 11 * _u && Math.abs(_ry) <= 14 * _u) return { el, part: 'resizeX', cursor: 'ew-resize' };
+          if (Math.abs(Math.abs(_ry) - (_shh + _pad)) <= 11 * _u && Math.abs(_rx) <= 14 * _u) return { el, part: 'resizeY', cursor: 'ns-resize' };
+        }`,
+  `        if (Math.hypot(_rx - 28 * _u, _ry - (_by - 34 * _u)) <= 24 * _u) return { el, part: 'spin3d' };
+        if (Math.hypot(_rx - (-28 * _u), _ry - (_by - 34 * _u)) <= 24 * _u) return { el, part: 'rotate' };
+        const _cHit = 24 * _u;
+        if (
+          Math.hypot(Math.abs(_rx) - (_shw + _pad), Math.abs(_ry) - (_shh + _pad)) <= _cHit ||
+          Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= Math.max(24, 24 * _u / Math.max(0.1, sc))
+        ) {
+          const diagSame = (_rx * _ry) >= 0;
+          return { el, part: 'resize', cursor: diagSame ? 'nwse-resize' : 'nesw-resize' };
+        }
+        if (!is2DLocked()) {
+          if (Math.abs(Math.abs(_rx) - (_shw + _pad)) <= 18 * _u && Math.abs(_ry) <= 20 * _u) return { el, part: 'resizeX', cursor: 'ew-resize' };
+          if (Math.abs(Math.abs(_ry) - (_shh + _pad)) <= 18 * _u && Math.abs(_rx) <= 20 * _u) return { el, part: 'resizeY', cursor: 'ns-resize' };
+        }`,
   'hitTestElementFingerHandles'
 );
 
@@ -316,12 +374,12 @@ engineJs = replaceExact(
 
 engineJs = replaceExact(
   engineJs,
-  `    if (ev.button === 1 || ev.altKey) {
-      drag = { mode: 'pan', startX: sx, startY: sy, origCam: { ...cam } };
+  `    if (ev.button === 1 || (ev.altKey && !ev.ctrlKey)) {
+      drag = { mode: 'pan', startX: sx, startY: sy, origCam: { ...cam }, histPushed: false };
       return;
     }`,
-  `    if (ev.button === 1 || ev.altKey || window.__KP_CANVAS_SUBTOOL === 'pan') {
-      drag = { mode: 'pan', startX: sx, startY: sy, origCam: { ...cam } };
+  `    if (ev.button === 1 || (ev.altKey && !ev.ctrlKey) || window.__KP_CANVAS_SUBTOOL === 'pan') {
+      drag = { mode: 'pan', startX: sx, startY: sy, origCam: { ...cam }, histPushed: false };
       return;
     }
     if (window.__KP_CANVAS_SUBTOOL === 'lasso') {
@@ -400,7 +458,7 @@ engineJs = replaceExact(
 engineJs = replaceExact(
   engineJs,
   "document.getElementById('toggleEditModeBtn').textContent = isCam ? '🎥 Camera View' : '🗺️ Board Overview';",
-  "document.getElementById('toggleEditModeBtn').textContent = isCam ? 'Cam View' : 'Free View';",
+  "const _teb = document.getElementById('toggleEditModeBtn'); if (_teb) _teb.textContent = isCam ? 'Cam View' : 'Free View';",
   'compactToggleEditModeLabel'
 );
 
@@ -436,12 +494,709 @@ engineJs = replaceExact(
   'musicTrackMaterialRename'
 );
 
+// 6B. V4 Timeline Marker Rename/Color/Delete via Material Dialog (Zero native prompt()) + Mobile Double-Tap
+engineJs = replaceExact(
+  engineJs,
+  `      flag.oncontextmenu = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const action = prompt(
+          \`Marker "\${mk.label}" @ \${(mk.time || 0).toFixed(2)}s\\n• Type a new name to rename\\n• Type "color" to cycle color\\n• Type "del" (or empty) to delete:\`,
+          mk.label
+        );
+        if (action === null) return;
+        const trimmed = action.trim();
+        pushHistory();
+        if (!trimmed || trimmed.toLowerCase() === 'del' || trimmed.toLowerCase() === 'delete') {
+          state.markers = state.markers.filter(x => x.id !== mk.id);
+          showToast('Deleted marker');
+        } else if (trimmed.toLowerCase() === 'color') {
+          const ci = (MARKER_COLORS.indexOf(mk.color) + 1) % MARKER_COLORS.length;
+          mk.color = MARKER_COLORS[ci];
+        } else {
+          mk.label = trimmed.slice(0, 28);
+        }
+        renderTimeline();
+        scheduleAutoSave();
+      };`,
+  `      const editMarkerDialog = async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const action = window.__KP_PROMPT
+          ? await window.__KP_PROMPT(\`Marker @ \${(mk.time || 0).toFixed(2)}s (rename / "color" / "del")\`, mk.label)
+          : null;
+        if (action === null) return;
+        const trimmed = action.trim();
+        pushHistory();
+        if (!trimmed || trimmed.toLowerCase() === 'del' || trimmed.toLowerCase() === 'delete') {
+          state.markers = state.markers.filter(x => x.id !== mk.id);
+          showToast('Deleted marker');
+        } else if (trimmed.toLowerCase() === 'color') {
+          const ci = (MARKER_COLORS.indexOf(mk.color) + 1) % MARKER_COLORS.length;
+          mk.color = MARKER_COLORS[ci];
+        } else {
+          mk.label = trimmed.slice(0, 28);
+        }
+        renderTimeline();
+        scheduleAutoSave();
+      };
+      flag.oncontextmenu = editMarkerDialog;
+      flag.ondblclick = editMarkerDialog;`,
+  'timelineMarkerMaterialDialog'
+);
+
+// 6C. Guard desktop-only Shortcuts modal buttons so mobile boot never throws
+engineJs = replaceExact(
+  engineJs,
+  `  document.getElementById('shortcutsHelpBtn').onclick = openScModal;
+  document.getElementById('closeShortcutsBtn').onclick = closeScModal;
+  document.getElementById('okShortcutsBtn').onclick = closeScModal;`,
+  `  const _scOpen = document.getElementById('shortcutsHelpBtn'); if (_scOpen) _scOpen.onclick = openScModal;
+  const _scClose = document.getElementById('closeShortcutsBtn'); if (_scClose) _scClose.onclick = closeScModal;
+  const _scOk = document.getElementById('okShortcutsBtn'); if (_scOk) _scOk.onclick = closeScModal;`,
+  'guardDesktopShortcutsModal'
+);
+
 // 7. Layout guard + Boot params + Comprehensive window.__KP_ENGINE Handle
 engineJs = replaceExact(
   engineJs,
   "function applyLayout(save = true) {",
   "function applyLayout(save = true) { if (window.__KP_MOBILE_SHELL) { requestAnimationFrame(() => resizeStageCanvas()); return; }",
   'applyLayoutMobileGuard'
+);
+
+// 8. MOBILE SMOOTHNESS, ZERO-IDLE-HEAT & ANDROID HARDWARE EXPORT ENGINE PATCHES
+
+// 8A. Mobile-tuned 512px procedural surface texture (4x faster init, 4x less GPU RAM)
+engineJs = replaceExact(
+  engineJs,
+  "    const size = 1024;",
+  "    const size = window.__KP_MOBILE_SHELL ? 512 : 1024;",
+  'mobileSurfaceTileSize'
+);
+engineJs = replaceExact(
+  engineJs,
+  "    const count = key === 'cork' ? 42000 : 18000;",
+  "    const count = key === 'cork' ? (window.__KP_MOBILE_SHELL ? 10500 : 42000) : (window.__KP_MOBILE_SHELL ? 4500 : 18000);",
+  'mobileSurfaceDensity'
+);
+
+// 8B. Mobile-capped DPR preview scaling (prevents 3x/4x Android displays from over-rendering)
+engineJs = replaceExact(
+  engineJs,
+  `  function getPreviewScaleFactor() {
+    const q = state.previewQuality || 'auto';
+    if (q === 'smooth') return 0.62;
+    if (q === 'original') return Math.min(window.devicePixelRatio || 1, 2);
+    // Auto: balanced 1.0x when idle/fast, 0.72x when actively playing heavy scenes
+    return (state.autoDownshift && state.playing) ? 0.72 : 1.0;
+  }`,
+  `  function getPreviewScaleFactor() {
+    const q = state.previewQuality || 'auto';
+    if (q === 'smooth') return 0.62;
+    if (q === 'original') return Math.min(window.devicePixelRatio || 1, window.__KP_MOBILE_SHELL ? 1.5 : 2);
+    if (window.__KP_MOBILE_SHELL) {
+      if (state.autoDownshift && state.playing) return 0.68;
+      return state.playing ? 0.85 : 1.0;
+    }
+    return (state.autoDownshift && state.playing) ? 0.72 : 1.0;
+  }`,
+  'mobilePreviewDprCap'
+);
+
+// 8C. Enable LRU Static Card Offscreen Caching during LIVE preview & playback too (huge FPS boost, safe mobile RAM cap)
+engineJs = replaceExact(
+  engineJs,
+  `    const _canCacheStatic = state.exporting && !isSelected && !_hasSizeKfs && extraShadow < 0.5 && (
+      ['photo', 'image', 'suspect', 'newspaper', 'sticky', 'stamp'].includes(el.type) ||
+      (el.type === 'dossier' && time >= (el.startTime || 0) + 1.65)
+    );
+    let _cacheOrigCtx = null, _cacheOrigAlpha = alpha, _cacheKey = '', _cachePad = 56, _cacheDpr = 2, _cacheHit = null;`,
+  `    const _canCacheStatic = (state.exporting || window.__KP_MOBILE_SHELL) && !isSelected && !_hasSizeKfs && extraShadow < 0.5 && (
+      ['photo', 'image', 'suspect', 'newspaper', 'sticky', 'stamp'].includes(el.type) ||
+      (el.type === 'dossier' && time >= (el.startTime || 0) + 1.65)
+    );
+    let _cacheOrigCtx = null, _cacheOrigAlpha = alpha, _cacheKey = '', _cachePad = 56, _cacheDpr = state.exporting ? (window.__KP_MOBILE_SHELL ? 1.5 : 2) : 1.15, _cacheHit = null;`,
+  'liveStaticCardCaching'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "        if (window.__DBS_CARD_CACHE__.size > 160) window.__DBS_CARD_CACHE__.clear();",
+  `        const _maxCards = window.__KP_MOBILE_SHELL ? 28 : 140;
+        if (window.__DBS_CARD_CACHE__.size >= _maxCards) {
+          for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+          window.__DBS_CARD_CACHE__.clear();
+        }`,
+  'mobileCardCacheGpuLimit'
+);
+
+// 8D. Wake renderer automatically when any uploaded/cached image finishes decoding
+engineJs = replaceExact(
+  engineJs,
+  `    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = src;
+    imageCache.set(src, img);`,
+  `    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(); };
+    img.src = src;
+    imageCache.set(src, img);`,
+  'imageLoadWakeRender'
+);
+
+// 8E. Cached offscreen Vignette (eliminates per-frame full-screen radial gradient allocation)
+engineJs = replaceExact(
+  engineJs,
+  `    if (state.board.vignette > 0 && state.board.surface !== 'transparent' && state.board.surface !== 'chroma') {
+      const vg = ctx.createRadialGradient(W/2, H/2, Math.min(W, H) * 0.34, W/2, H/2, Math.max(W, H) * 0.72);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, \`rgba(0,0,0,\${state.board.vignette * 0.85})\`);
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, W, H);
+    }`,
+  `    if (state.board.vignette > 0 && state.board.surface !== 'transparent' && state.board.surface !== 'chroma') {
+      const _vk = state.board.vignette.toFixed(2);
+      if (!window.__KP_VIG_CACHE__ || window.__KP_VIG_CACHE__.k !== _vk) {
+        const vc = window.__KP_VIG_CACHE__ ? window.__KP_VIG_CACHE__.c : document.createElement('canvas');
+        vc.width = 512; vc.height = 512;
+        const vctx = vc.getContext('2d');
+        vctx.clearRect(0, 0, 512, 512);
+        const vg = vctx.createRadialGradient(256, 256, 512 * 0.34, 256, 256, 512 * 0.72);
+        vg.addColorStop(0, 'rgba(0,0,0,0)');
+        vg.addColorStop(1, \`rgba(0,0,0,\${state.board.vignette * 0.85})\`);
+        vctx.fillStyle = vg;
+        vctx.fillRect(0, 0, 512, 512);
+        window.__KP_VIG_CACHE__ = { k: _vk, c: vc };
+      }
+      ctx.drawImage(window.__KP_VIG_CACHE__.c, 0, 0, W, H);
+    }`,
+  'cachedVignetteCanvas'
+);
+
+// 8F. Cached DOM refs & throttled Inspector sync inside updatePlayheadUI (zero DOM thrash when tray closed)
+engineJs = replaceExact(
+  engineJs,
+  `  function updatePlayheadUI() {
+    document.getElementById('playhead').style.left = \`\${state.currentTime * PX_PER_SEC}px\`;
+    const fmt = (s) => {
+      const m = Math.floor(s / 60);
+      const sec = Math.floor(s % 60);
+      const cs = Math.floor((s % 1) * 100);
+      return \`\${String(m).padStart(2,'0')}:\${String(sec).padStart(2,'0')}.\${String(cs).padStart(2,'0')}\`;
+    };
+    document.getElementById('timecodeDisplay').textContent = \`\${fmt(state.currentTime)} / \${fmt(state.duration)}\`;
+    syncInspectorAnimatedValues();
+  }`,
+  `  let _kpPhEl = null, _kpTcEl = null, _kpHudEl = null, _kpTrayEl = null, _kpLastInspSync = 0;
+  function updatePlayheadUI() {
+    if (!_kpPhEl) _kpPhEl = document.getElementById('playhead');
+    if (!_kpTcEl) _kpTcEl = document.getElementById('timecodeDisplay');
+    if (_kpPhEl) _kpPhEl.style.left = \`\${state.currentTime * PX_PER_SEC}px\`;
+    const fmt = (s) => {
+      const m = Math.floor(s / 60);
+      const sec = Math.floor(s % 60);
+      const cs = Math.floor((s % 1) * 100);
+      return \`\${String(m).padStart(2,'0')}:\${String(sec).padStart(2,'0')}.\${String(cs).padStart(2,'0')}\`;
+    };
+    if (_kpTcEl) _kpTcEl.textContent = \`\${fmt(state.currentTime)} / \${fmt(state.duration)}\`;
+    if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER();
+    if (!_kpTrayEl) _kpTrayEl = document.getElementById('kpTray');
+    const trayOpen = !_kpTrayEl || _kpTrayEl.classList.contains('open');
+    if (!trayOpen && window.__KP_MOBILE_SHELL) return;
+    const now = performance.now();
+    if (state.playing && now - _kpLastInspSync < 100) return;
+    _kpLastInspSync = now;
+    syncInspectorAnimatedValues();
+  }`,
+  'throttledUpdatePlayheadUI'
+);
+
+// 8G. On-Demand Zero-Idle-Heat Render Loop (0% CPU/GPU when idle or backgrounded!)
+engineJs = replaceExact(
+  engineJs,
+  `  function mainLoop(ts) {
+    const rawDt = (ts - lastFrameTs) / 1000;
+    const dt = Math.min(0.1, rawDt);
+    lastFrameTs = ts;
+    if (state.previewQuality === 'auto' && !state.exporting) {
+      if (state.playing) {
+        if (rawDt > 0.046) {
+          slowFrameStreak++; fastFrameStreak = 0;
+          if (slowFrameStreak >= 4 && !state.autoDownshift) {
+            state.autoDownshift = true;
+            resizeStageCanvas();
+          }
+        } else if (rawDt < 0.028) {
+          fastFrameStreak++; slowFrameStreak = 0;
+          if (fastFrameStreak >= 25 && state.autoDownshift) {
+            state.autoDownshift = false;
+            resizeStageCanvas();
+          }
+        }
+      } else if (state.autoDownshift) {
+        state.autoDownshift = false;
+        slowFrameStreak = 0; fastFrameStreak = 0;
+        resizeStageCanvas();
+      }
+    }
+
+    if (state.playing && !state.exporting) {
+      const prevT = state.currentTime;
+      state.currentTime += dt;
+      if (state.currentTime >= state.duration) {
+        if (state.loop) {
+          state.currentTime = 0;
+          VOAudio.syncPlay(0);
+        } else {
+          state.currentTime = state.duration;
+          state.playing = false;
+          VOAudio.stopAll();
+          document.getElementById('playBtn').textContent = '▶ Play';
+        }
+      } else {
+        triggerCrossedSFX(prevT, state.currentTime);
+      }
+      updatePlayheadUI();
+    }
+
+    if (state.exporting) {
+      requestAnimationFrame(mainLoop);
+      return;
+    }
+    syncVideosToTime(state.currentTime, state.playing);
+    const cam = getActiveCamera();
+    const is3d = isScene3DActive(cam);
+    document.getElementById('hudCamStats').textContent = is3d
+      ? \`3D Z:\${Math.round(cam.z != null ? cam.z : 500)} • FOCUS:\${Math.round(cam.focusRange || 800)} • P:\${(cam.pitch || 0).toFixed(0)}° Y:\${(cam.yaw || 0).toFixed(0)}°\`
+      : \`2D • ZOOM \${cam.zoom.toFixed(2)}x • \${Math.round(cam.x)},\${Math.round(cam.y)}\`;
+    renderFrame(stageCtx, stageCanvas.width, stageCanvas.height, state.currentTime, cam, false);
+    requestAnimationFrame(mainLoop);
+  }`,
+  `  let _kpRafId = 0;
+  let _kpInLoop = false;
+  let _kpRenderUntil = performance.now() + 900;
+  let _kpLastHudTxt = '';
+  let _kpLastHudTs = 0;
+  function _kpWakeRender(ms = 600) {
+    const target = performance.now() + ms;
+    if (target > _kpRenderUntil) _kpRenderUntil = target;
+    if (!_kpRafId && !_kpInLoop && !document.hidden) {
+      lastFrameTs = performance.now();
+      _kpRafId = requestAnimationFrame(mainLoop);
+    }
+  }
+  window.__KP_WAKE_RENDER = _kpWakeRender;
+  const _isUiScrollTarget = (t) => Boolean(t && t.closest && t.closest('.kp-tray-body, #layerList, #inspectorBody, .modal, .kp-picker-list, .qe-panel'));
+  ['touchstart','touchmove','touchend','mousemove','wheel'].forEach(evName => {
+    window.addEventListener(evName, (ev) => {
+      if (_isUiScrollTarget(ev.target)) return;
+      _kpWakeRender(500);
+    }, { passive: true, capture: true });
+  });
+  ['mousedown','mouseup','click','input','change','keydown','resize'].forEach(evName => {
+    window.addEventListener(evName, () => _kpWakeRender(550), { passive: true, capture: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) _kpWakeRender(700);
+  });
+
+  function mainLoop(ts) {
+    _kpRafId = 0;
+    if (document.hidden) return;
+    _kpInLoop = true;
+    try {
+    const rawDt = (ts - lastFrameTs) / 1000;
+    const dt = Math.min(0.1, Math.max(0, rawDt));
+    lastFrameTs = ts;
+
+    if (state.exporting) return;
+
+    if (state.previewQuality === 'auto') {
+      if (state.playing) {
+        if (rawDt > 0.044) {
+          slowFrameStreak++; fastFrameStreak = 0;
+          if (slowFrameStreak >= 4 && !state.autoDownshift) {
+            state.autoDownshift = true;
+            resizeStageCanvas();
+          }
+        } else if (rawDt < 0.026) {
+          fastFrameStreak++; slowFrameStreak = 0;
+          if (fastFrameStreak >= 25 && state.autoDownshift) {
+            state.autoDownshift = false;
+            resizeStageCanvas();
+          }
+        }
+      } else if (state.autoDownshift) {
+        state.autoDownshift = false;
+        slowFrameStreak = 0; fastFrameStreak = 0;
+        resizeStageCanvas();
+      }
+    }
+
+    if (state.playing) {
+      const prevT = state.currentTime;
+      state.currentTime += dt;
+      if (state.currentTime >= state.duration) {
+        if (state.loop) {
+          state.currentTime = 0;
+          VOAudio.syncPlay(0);
+        } else {
+          state.currentTime = state.duration;
+          state.playing = false;
+          VOAudio.stopAll();
+          document.getElementById('playBtn').textContent = '▶ Play';
+        }
+      } else {
+        triggerCrossedSFX(prevT, state.currentTime);
+      }
+      updatePlayheadUI();
+    }
+
+    const activeNeed = state.playing || !!drag || !!videoScrubPreview || ts < _kpRenderUntil;
+    if (!activeNeed) return;
+
+    syncVideosToTime(state.currentTime, state.playing);
+    const cam = getActiveCamera();
+    const is3d = isScene3DActive(cam);
+    if (ts - _kpLastHudTs > 90 || !state.playing) {
+      _kpLastHudTs = ts;
+      const hudTxt = is3d
+        ? \`3D Z:\${Math.round(cam.z != null ? cam.z : 500)} • FOCUS:\${Math.round(cam.focusRange || 800)} • P:\${(cam.pitch || 0).toFixed(0)}° Y:\${(cam.yaw || 0).toFixed(0)}°\`
+        : \`2D • ZOOM \${cam.zoom.toFixed(2)}x • \${Math.round(cam.x)},\${Math.round(cam.y)}\`;
+      if (hudTxt !== _kpLastHudTxt) {
+        _kpLastHudTxt = hudTxt;
+        if (!_kpHudEl) _kpHudEl = document.getElementById('hudCamStats');
+        if (_kpHudEl) _kpHudEl.textContent = hudTxt;
+      }
+    }
+    renderFrame(stageCtx, stageCanvas.width, stageCanvas.height, state.currentTime, cam, false);
+    } finally {
+      _kpInLoop = false;
+    }
+    if (!state.exporting && (state.playing || !!drag || !!videoScrubPreview || performance.now() < _kpRenderUntil)) {
+      _kpRafId = requestAnimationFrame(mainLoop);
+    }
+  }`,
+  'zeroIdleHeatMainLoop'
+);
+
+// Clean up GPU canvases & wake renderer after MediaRecorder fallback stops too
+engineJs = replaceExact(
+  engineJs,
+  `      VOAudio.stopAll();
+      state.exporting = false;
+      state.exportRenderMode = null;
+      activeRecorder = null;
+      document.getElementById('startRenderBtn').disabled = false;`,
+  `      VOAudio.stopAll();
+      try { expCanvas.width = 0; expCanvas.height = 0; } catch (_) {}
+      if (window.__DBS_CARD_CACHE__) {
+        for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+        window.__DBS_CARD_CACHE__.clear();
+      }
+      state.exporting = false;
+      state.exportRenderMode = null;
+      activeRecorder = null;
+      document.getElementById('startRenderBtn').disabled = false;
+      if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(750);`,
+  'mediaRecorderGpuCleanup'
+);
+
+// Strict Device Hardware Max Resolution Clamp inside getExportDims (prevents 4K hangs/OOM!)
+engineJs = replaceExact(
+  engineJs,
+  "    const base = parseInt(resOverride || state.resHeight, 10) || 1080;",
+  "    const _maxDevRes = (window.__KP_DEVICE_PROFILE && window.__KP_DEVICE_PROFILE.maxExportRes) ? window.__KP_DEVICE_PROFILE.maxExportRes : 2160;\n    const base = Math.min(_maxDevRes, parseInt(resOverride || state.resHeight, 10) || 1080);",
+  'strictMaxExportResClamp'
+);
+
+// Non-blocking Background 4K Image Auto-Optimizer hook inside handleImageFileUpload
+engineJs = replaceExact(
+  engineJs,
+  `      state.elements.push(el);
+      selectSingleItem('element', el.id);
+      refreshAllUI();
+    };
+    reader.readAsDataURL(file);`,
+  `      state.elements.push(el);
+      selectSingleItem('element', el.id);
+      refreshAllUI();
+      if (window.__KP_OPTIMIZE_IMAGE_BG) window.__KP_OPTIMIZE_IMAGE_BG(el, reader.result, file.name);
+    };
+    reader.readAsDataURL(file);`,
+  'bgOptimizeUploadedPhoto'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `        if (el && (el.type === 'photo' || el.type === 'suspect' || el.type === 'image')) {
+          el.photoSrc = reader.result;
+          refreshAllUI();
+          return;
+        }`,
+  `        if (el && (el.type === 'photo' || el.type === 'suspect' || el.type === 'image')) {
+          el.photoSrc = reader.result;
+          refreshAllUI();
+          if (window.__KP_OPTIMIZE_IMAGE_BG) window.__KP_OPTIMIZE_IMAGE_BG(el, reader.result, file.name);
+          return;
+        }`,
+  'bgOptimizeAttachedPhoto'
+);
+
+// Non-blocking Background 4K Video Proxy Auto-Optimizer hook inside handleVideoFileUpload
+engineJs = replaceExact(
+  engineJs,
+  `      const targetEl = state.elements.find(e => e.type === 'video' && e.videoKey === vKey);
+      if (targetEl && entry.duration > 0 && !(attachToSelected && Number.isFinite(targetEl.clipDuration) && targetEl.clipDuration > 0)) {
+        targetEl.clipDuration = +Math.min(MAX_TIMELINE_SEC, Math.max(0.5, entry.duration)).toFixed(2);
+        ensureDurationCovers((targetEl.startTime || 0) + targetEl.clipDuration);
+        renderTimeline();
+      }
+      renderInspector();`,
+  `      const targetEl = state.elements.find(e => e.type === 'video' && e.videoKey === vKey);
+      if (targetEl && entry.duration > 0 && !(attachToSelected && Number.isFinite(targetEl.clipDuration) && targetEl.clipDuration > 0)) {
+        targetEl.clipDuration = +Math.min(MAX_TIMELINE_SEC, Math.max(0.5, entry.duration)).toFixed(2);
+        ensureDurationCovers((targetEl.startTime || 0) + targetEl.clipDuration);
+        renderTimeline();
+      }
+      renderInspector();
+      if (targetEl && window.__KP_OPTIMIZE_VIDEO_BG) {
+        window.__KP_OPTIMIZE_VIDEO_BG(targetEl, vKey, v, entry, file);
+      }`,
+  'bgOptimizeUploadedVideo'
+);
+
+// Native Android bridge for Save Project JSON
+engineJs = replaceExact(
+  engineJs,
+  `    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'detective-board-project.json';
+    a.click();`,
+  `    const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
+    if (kpNativeSaveBlob(blob, 'kineplot-project.json', false)) { showToast('Project saved to Downloads/KinePlot'); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'kineplot-project.json';
+    a.click();`,
+  'nativeBridgeSaveProjectJson'
+);
+
+// Wake renderer when refreshAllUI runs
+engineJs = replaceExact(
+  engineJs,
+  "    scheduleAutoSave();\n  }\n\n  function setTool(tool)",
+  "    scheduleAutoSave();\n    if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(750);\n  }\n\n  function setTool(tool)",
+  'wakeOnRefreshAllUI'
+);
+
+// 8H. Android Hardware MediaCodec First Config + Safe Thermal-Paced WebCodecs Export + WakeLock + GPU Disposal
+engineJs = replaceExact(
+  engineJs,
+  `  async function pickSupportedAvcConfig(w, h, fps, bitrate, forceSoftware = false, speedMode = 'fast') {
+    // Fast mode prefers Baseline/Main profiles (no slow B-frames, 0 dropped frames);
+    // Quality mode prefers High Profile. ALWAYS uses latencyMode:'quality' so WebCodecs NEVER drops frames!
+    const highCodecs = [
+      'avc1.640034', 'avc1.640033', 'avc1.640032', 'avc1.64002a', 'avc1.640028',
+      'avc1.4d0033', 'avc1.4d002a', 'avc1.420033', 'avc1.42002a', 'avc1.42001f'
+    ];
+    const fastCodecs = w > 1920
+      ? ['avc1.420033', 'avc1.4d0033', 'avc1.640033', 'avc1.640034', 'avc1.640032']
+      : ['avc1.42002a', 'avc1.4d002a', 'avc1.64002a', 'avc1.640028', 'avc1.42001f'];
+    const codecs = speedMode === 'quality' ? highCodecs : fastCodecs;
+    for (const codec of codecs) {
+      if (!forceSoftware) {
+        const cfg = {
+          codec,
+          width: w,
+          height: h,
+          bitrate,
+          bitrateMode: 'variable',
+          latencyMode: 'quality',
+          framerate: fps,
+          hardwareAcceleration: 'prefer-hardware'
+        };
+        try {
+          const sup = await VideoEncoder.isConfigSupported(cfg);
+          if (sup && sup.supported) return sup.config || cfg;
+        } catch (_) {}
+      }
+      const swCfg = {
+        codec,
+        width: w,
+        height: h,
+        bitrate,
+        latencyMode: 'quality',
+        framerate: fps,
+        hardwareAcceleration: forceSoftware ? 'prefer-software' : 'no-preference'
+      };
+      try {
+        const sup = await VideoEncoder.isConfigSupported(swCfg);
+        if (sup && sup.supported) return sup.config || swCfg;
+      } catch (_) {}
+    }
+    return null;
+  }`,
+  `  async function pickSupportedAvcConfig(w, h, fps, bitrate, forceSoftware = false, speedMode = 'fast') {
+    const isMob = !!window.__KP_MOBILE_SHELL;
+    const highCodecs = [
+      'avc1.640034', 'avc1.640033', 'avc1.640032', 'avc1.64002a', 'avc1.640028',
+      'avc1.4d0033', 'avc1.4d002a', 'avc1.420033', 'avc1.42002a', 'avc1.42001f'
+    ];
+    const fastCodecs = w > 1920
+      ? ['avc1.420033', 'avc1.4d0033', 'avc1.640033', 'avc1.640034', 'avc1.640032']
+      : ['avc1.42002a', 'avc1.4d002a', 'avc1.42001f', 'avc1.4d001f', 'avc1.64002a', 'avc1.640028'];
+    const codecs = (speedMode === 'quality' && !isMob) ? highCodecs : fastCodecs;
+    for (const codec of codecs) {
+      if (!forceSoftware) {
+        const hwCandidates = [
+          { codec, width: w, height: h, bitrate, framerate: fps, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware' },
+          { codec, width: w, height: h, bitrate, bitrateMode: 'variable', framerate: fps, hardwareAcceleration: 'prefer-hardware' }
+        ];
+        for (const cfg of hwCandidates) {
+          try {
+            const sup = await VideoEncoder.isConfigSupported(cfg);
+            if (sup && sup.supported) return sup.config || cfg;
+          } catch (_) {}
+        }
+      }
+      const swCfg = {
+        codec,
+        width: w,
+        height: h,
+        bitrate,
+        latencyMode: 'quality',
+        framerate: fps,
+        hardwareAcceleration: forceSoftware ? 'prefer-software' : 'no-preference'
+      };
+      try {
+        const sup = await VideoEncoder.isConfigSupported(swCfg);
+        if (sup && sup.supported) return sup.config || swCfg;
+      } catch (_) {}
+    }
+    return null;
+  }`,
+  'androidHwMediaCodecAvcConfig'
+);
+
+// Cooperative yield inside AudioEncoder loop (prevents Android UI freeze on long audio tracks)
+engineJs = replaceExact(
+  engineJs,
+  `            audioEncoder.encode(ad);
+            ad.close();
+          }
+          await audioEncoder.flush();`,
+  `            audioEncoder.encode(ad);
+            ad.close();
+            if (((offset / frameSize) & 31) === 31) {
+              if (exportAborted) break;
+              await new Promise(r => setTimeout(r, 0));
+            }
+          }
+          await audioEncoder.flush();`,
+  'cooperativeAudioEncodeYield'
+);
+
+// Mobile-safe MediaCodec queue depth + Screen WakeLock + Thermal-Paced Frame Loop + GPU Cleanup
+engineJs = replaceExact(
+  engineJs,
+  `    const hasExportVideos = state.elements.some(e => e.type === 'video' && e.visible !== false && e.videoKey);
+    const ckptInterval = keyInterval * 4; // Checkpoint every ~8s (4x fewer GPU pipeline flushes!)
+    const maxQueueDepth = w >= 3840 ? 4 : 6; // Safe for NVENC / Intel QuickSync / VideoToolbox surface pools`,
+  `    const hasExportVideos = state.elements.some(e => e.type === 'video' && e.visible !== false && e.videoKey);
+    const ckptInterval = keyInterval * 4;
+    const isMobExp = !!window.__KP_MOBILE_SHELL;
+    const thermalMode = document.getElementById('exportThermalMode')?.value || (isMobExp ? 'balanced' : 'turbo');
+    const maxQueueDepth = isMobExp ? 2 : (w >= 3840 ? 4 : 6); // Android MediaCodec surface pools stay stall-free at <= 2
+    let _wakeLock = null;
+    try { if (navigator.wakeLock && navigator.wakeLock.request) _wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}`,
+  'androidExportQueueAndWakeLock'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `      for (let i = startFrame; i < totalFrames; i++) {
+        if (exportAborted || encErr) break;
+        const t = rangeStart + (i / fps);
+        if (hasExportVideos) await seekVideosForExport(t);
+        const cam = getCameraAt(t, true);
+        renderFrame(expCtx, w, h, t, cam, true);`,
+  `      for (let i = startFrame; i < totalFrames; i++) {
+        if (exportAborted || encErr) break;
+        const _fT0 = performance.now();
+        const t = rangeStart + (i / fps);
+        if (hasExportVideos) await seekVideosForExport(t);
+        const cam = getCameraAt(t, true);
+        renderFrame(expCtx, w, h, t, cam, true);`,
+  'exportFrameTimerStart'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `        const nowWall = performance.now();
+        if (nowWall - lastUiUpdate >= 220 || i === totalFrames - 1) {
+          lastUiUpdate = nowWall;
+          const doneFrames = (i + 1) - startFrame;
+          const elapsedSec = Math.max(0.05, (nowWall - renderWallStart) / 1000);
+          const encFps = doneFrames / elapsedSec;
+          const speedX = (encFps / fps).toFixed(1);
+          const remSec = Math.max(0, (totalFrames - (i + 1)) / Math.max(1, encFps));
+          const pct = Math.min(99, Math.round(((i + 1) / totalFrames) * 100));
+          barEl.style.width = \`\${pct}%\`;
+          statusEl.textContent = \`⚡ Encoding H.264 MP4 (\${w}×\${h}) • \${pct}% • \${speedX}× speed • ETA \${remSec.toFixed(1)}s\`;
+          await new Promise(r => setTimeout(r, 0));
+        }`,
+  `        const nowWall = performance.now();
+        const _fMs = nowWall - _fT0;
+        const _needUi = (nowWall - lastUiUpdate >= 160 || i === totalFrames - 1);
+        if (_needUi) {
+          lastUiUpdate = nowWall;
+          const doneFrames = (i + 1) - startFrame;
+          const elapsedSec = Math.max(0.05, (nowWall - renderWallStart) / 1000);
+          const encFps = doneFrames / elapsedSec;
+          const speedX = (encFps / fps).toFixed(1);
+          const remSec = Math.max(0, (totalFrames - (i + 1)) / Math.max(1, encFps));
+          const pct = Math.min(99, Math.round(((i + 1) / totalFrames) * 100));
+          barEl.style.width = \`\${pct}%\`;
+          const encTag = forceSoftware ? 'SW H.264' : 'HW H.264';
+          statusEl.textContent = \`⚡ \${encTag} (\${w}×\${h}) • \${pct}% • \${speedX}× • ETA \${remSec.toFixed(1)}s\`;
+        }
+        // Cooperative Thermal Pacing: keeps Android UI buttery smooth & prevents SoC overheating
+        if (thermalMode === 'cool') {
+          const restMs = Math.max(12, Math.min(30, Math.round(_fMs * 0.45)));
+          await new Promise(r => setTimeout(r, restMs));
+        } else if (thermalMode === 'balanced') {
+          const restMs = _fMs > 28 ? Math.min(14, Math.round(_fMs * 0.25)) : (_needUi ? 4 : 1);
+          await new Promise(r => setTimeout(r, restMs));
+        } else if (_needUi || (isMobExp && (i & 1) === 1)) {
+          await new Promise(r => setTimeout(r, 0));
+        }`,
+  'exportThermalPacingLoop'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `    } finally {
+      state.viewMode = prevMode;
+      state.exporting = false;
+      document.getElementById('startRenderBtn').disabled = false;
+    }`,
+  `    } finally {
+      try { if (_wakeLock) await _wakeLock.release(); } catch (_) {}
+      try { expCanvas.width = 0; expCanvas.height = 0; } catch (_) {}
+      if (window.__DBS_CARD_CACHE__) {
+        for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+        window.__DBS_CARD_CACHE__.clear();
+      }
+      state.viewMode = prevMode;
+      state.exporting = false;
+      document.getElementById('startRenderBtn').disabled = false;
+      if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(750);
+    }`,
+  'exportGpuCleanupAndWake'
 );
 
 const bootNeedle = "if (!resumed) {\n      loadTemplate('truecrime');\n    }\n    setStudioMode(state.studioMode || '2d');";
@@ -533,7 +1288,28 @@ const bootReplacement = `const kp = window.__KP_PARAMS || {};
       getActiveCamera,
       getTimelineZoom: () => PX_PER_SEC,
       setTimelineZoom: (px) => { PX_PER_SEC = Math.max(0.25, Math.min(220, px)); renderTimeline(); },
+      addTimelineMarker,
+      jumpTimelineMarker,
       invalidateSurface: () => { surfaceCacheKey = ''; },
+      showToast,
+      swapOptimizedVideo: (vKey, newBlob, newUrl, newName) => {
+        const entry = videoCache.get(vKey);
+        if (!entry) return;
+        const oldUrl = entry.url;
+        const rec = { blob: newBlob, mime: newBlob.type || 'video/mp4', name: newName || entry.name };
+        mediaBlobCache.set(vKey, rec);
+        idbPut('media', vKey, rec);
+        entry.url = newUrl;
+        if (entry.el) {
+          const curT = entry.el.currentTime || 0;
+          entry.el.src = newUrl;
+          entry.el.addEventListener('loadedmetadata', () => {
+            try { entry.el.currentTime = Math.min(entry.el.duration || curT, curT); } catch (_) {}
+            if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(600);
+          }, { once: true });
+        }
+        try { if (oldUrl && oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl); } catch (_) {}
+      },
       resetCamera: () => {
         if (state.viewMode === 'edit') {
           Object.assign(state.editCam, { x: 960, y: 540, z: 500, pitch: 0, yaw: 0, rot: 0, zoom: 0.96 });
@@ -900,7 +1676,7 @@ const mobileHtml = `<!DOCTYPE html>
   .stage-hud-top > * { pointer-events: auto; flex-shrink: 0; }
   .hud-pill {
     display: inline-flex; align-items: center; gap: 1.5px;
-    background: rgba(10,12,17,0.82); backdrop-filter: blur(10px);
+    background: rgba(10,12,17,0.82); /* blur disabled for 120fps Android scroll */
     border: 1px solid rgba(255,255,255,0.12); border-radius: 9px; padding: 2px;
   }
   .hud-pill .btn.sm { background: transparent; border-color: transparent; padding: 3px 5px; font-size: 8.5px; color: rgba(245,246,248,0.8); border-radius: 6px; }
@@ -916,7 +1692,7 @@ const mobileHtml = `<!DOCTYPE html>
   .stage-hud-bottom::-webkit-scrollbar { display: none; }
   .stage-hud-bottom > * { pointer-events: auto; flex-shrink: 0; }
   .stage-hud-bottom .btn.sm {
-    background: rgba(10,12,17,0.84); backdrop-filter: blur(8px);
+    background: rgba(10,12,17,0.84); /* blur disabled for 120fps Android scroll */
     border: 1px solid rgba(255,255,255,0.13); font-size: 9px; padding: 4px 7px; border-radius: 7px;
   }
   .stage-hud-bottom .btn.sm.rec-active { background: rgba(229,56,59,0.34); border-color: rgba(229,56,59,0.75); color: #fff; }
@@ -930,7 +1706,7 @@ const mobileHtml = `<!DOCTYPE html>
   .kp-context-bar {
     position: absolute; left: 6px; right: 6px; bottom: 38px; z-index: 14;
     display: none; align-items: center; gap: 4px; padding: 4px 6px;
-    background: rgba(12,14,20,0.92); backdrop-filter: blur(12px);
+    background: rgba(12,14,20,0.92); /* blur disabled for 120fps Android scroll */
     border: 1px solid rgba(76,194,255,0.34); border-radius: 12px;
     overflow-x: auto; scrollbar-width: none;
     box-shadow: 0 8px 24px rgba(0,0,0,0.5);
@@ -947,7 +1723,7 @@ const mobileHtml = `<!DOCTYPE html>
   .kp-dial-bar {
     position: absolute; left: 6px; right: 6px; bottom: 78px; z-index: 15;
     display: none; flex-direction: column; gap: 5px; padding: 7px 9px;
-    background: rgba(12,14,20,0.94); backdrop-filter: blur(14px);
+    background: rgba(12,14,20,0.94); /* blur disabled for 120fps Android scroll */
     border: 1px solid rgba(255,255,255,0.18); border-radius: 13px;
     box-shadow: 0 12px 30px rgba(0,0,0,0.62);
   }
@@ -1408,7 +2184,7 @@ const mobileHtml = `<!DOCTYPE html>
 
   /* Quick-Edit Bottom Sheet & Backdrop */
   .qe-backdrop {
-    position: absolute; inset: 0; z-index: 94; background: rgba(4,5,8,0.6); backdrop-filter: blur(4px);
+    position: absolute; inset: 0; z-index: 94; background: rgba(4,5,8,0.6); /* blur disabled for 120fps Android scroll */
     display: none;
   }
   .qe-backdrop.show { display: block; }
@@ -1460,7 +2236,7 @@ const mobileHtml = `<!DOCTYPE html>
   /* 6. EXPORT BOTTOM SHEET + SEGMENTED PRO CONTROLS */
   .modal-backdrop {
     position: absolute; inset: 0; z-index: 95;
-    background: rgba(4,5,8,0.8); backdrop-filter: blur(7px);
+    background: rgba(4,5,8,0.8); /* blur disabled for 120fps Android scroll */
     display: none; align-items: flex-end; justify-content: center;
   }
   .modal-backdrop.show, .modal-backdrop.open { display: flex; }
@@ -1488,7 +2264,7 @@ const mobileHtml = `<!DOCTYPE html>
   /* 7. UNIVERSAL CUSTOM MOBILE OPTION PICKER SHEET (REPLACES OS <SELECT>!) */
   .kp-picker-bg {
     position: absolute; inset: 0; z-index: 140;
-    background: rgba(4,5,9,0.72); backdrop-filter: blur(6px);
+    background: rgba(4,5,9,0.72); /* blur disabled for 120fps Android scroll */
     display: none; align-items: flex-end; justify-content: center;
   }
   .kp-picker-bg.show { display: flex; }
@@ -1533,7 +2309,7 @@ const mobileHtml = `<!DOCTYPE html>
   /* ANDROID MATERIAL DIALOG */
   .kp-dialog-bg {
     position: absolute; inset: 0; z-index: 150;
-    background: rgba(4,5,8,0.72); backdrop-filter: blur(6px);
+    background: rgba(4,5,8,0.72); /* blur disabled for 120fps Android scroll */
     display: none; align-items: center; justify-content: center; padding: 18px;
   }
   .kp-dialog-bg.show { display: flex; }
@@ -1594,6 +2370,91 @@ const mobileHtml = `<!DOCTYPE html>
   }
 
   .kp-hidden-compat { position: absolute; width: 0; height: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+
+  /* === V4 PRO STUDIO MOBILE ADDITIONS (MARKERS, SNAP, LAYER LOCK/SEARCH, EASING GRAPH) === */
+  .tl-snap-line {
+    position: absolute; top: 0; bottom: 0; width: 1.5px;
+    background: linear-gradient(180deg, #fbbf24 0%, #38bdf8 100%);
+    box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+    pointer-events: none; z-index: 28; display: none;
+  }
+  .tl-marker-flag {
+    position: absolute; top: 1px; width: 16px; height: 18px;
+    transform: translateX(-3px);
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0; background: transparent; border: none;
+    cursor: ew-resize; z-index: 19; user-select: none;
+    filter: drop-shadow(0 1px 2px rgba(0,0,0,0.88));
+  }
+  .tl-marker-stem {
+    position: absolute; top: 20px; bottom: 0; width: 1px;
+    border-left: 1px dashed rgba(251, 191, 36, 0.35);
+    pointer-events: none; z-index: 5;
+  }
+  .layer-search-bar {
+    display: flex; align-items: center; gap: 5px;
+    margin-bottom: 8px;
+  }
+  .layer-search-inp {
+    flex: 1; min-width: 0; background: var(--bg-0);
+    border: 1px solid var(--border); border-radius: 9px;
+    color: var(--text-0); font-size: 11px; padding: 6px 9px; outline: none;
+  }
+  .layer-search-inp:focus { border-color: var(--cyan); }
+  .layer-act.lock-on {
+    color: #fbbf24 !important;
+    background: rgba(251, 191, 36, 0.18);
+    border-radius: 5px;
+  }
+  .layer-item.is-locked {
+    border-color: rgba(251, 191, 36, 0.35);
+  }
+  .ease-mini-wrap {
+    display: flex; align-items: center; gap: 6px; margin-top: 6px;
+  }
+  .ease-mini-canvas {
+    width: 100%; height: 40px; background: var(--bg-0);
+    border: 1px solid var(--border); border-radius: 8px; display: block;
+  }
+
+
+  /* === ANDROID 120FPS SCROLL CONTAINMENT & BACKGROUND 4K OPTIMIZER PILL === */
+  .kp-tray-body, .tl-tracks, .layer-list, .modal, .kp-picker-list, .qe-panel {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  .kp-tray-body, .layer-list, .tl-tracks {
+    contain: layout style;
+  }
+  .sec, .layer-item, .palette-item {
+    contain: layout style;
+  }
+  .kp-seg-btn.kp-res-locked {
+    opacity: 0.36 !important;
+    color: var(--text-2) !important;
+    cursor: not-allowed !important;
+  }
+  .kp-media-opt-pill {
+    position: absolute; top: 8px; left: 50%; transform: translateX(-50%);
+    z-index: 32; pointer-events: none;
+    background: rgba(13, 17, 26, 0.94); border: 1px solid rgba(56, 189, 248, 0.55);
+    color: #bae6fd; border-radius: 20px; padding: 4px 12px;
+    font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+    display: none; align-items: center; gap: 7px;
+    box-shadow: 0 6px 22px rgba(0, 0, 0, 0.65); white-space: nowrap;
+  }
+  .kp-media-opt-pill.show { display: inline-flex; }
+  .kp-opt-dot {
+    width: 7px; height: 7px; border-radius: 50%; background: #38bdf8;
+    animation: kpPulseOpt 1s ease-in-out infinite;
+  }
+  @keyframes kpPulseOpt { 0%,100% { opacity: 0.35; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1.2); } }
+  .kp-dev-card {
+    background: var(--bg-0); border: 1px solid var(--border); border-radius: 10px;
+    padding: 8px 10px; margin-top: 8px; display: flex; align-items: center;
+    justify-content: space-between; gap: 8px; font-size: 10px; color: var(--text-1);
+  }
+
 </style>
 </head>
 <body>
@@ -1656,6 +2517,7 @@ const mobileHtml = `<!DOCTYPE html>
 
           <div class="tool-banner" id="toolBanner"><span>YARN LINK: Tap Source → Tap Target</span><button type="button" class="tb-done" onclick="kpSetToolMode('select')">Done</button></div>
           <canvas id="stageCanvas"></canvas>
+          <div class="kp-media-opt-pill" id="kpMediaOptPill"><span class="kp-opt-dot"></span><span id="kpMediaOptText">Optimizing 4K media...</span></div>
           <div class="stage-toast" id="stageToast"></div>
 
           <!-- ON-STAGE 3D & TRANSFORM SCRUB DIAL -->
@@ -1709,7 +2571,7 @@ const mobileHtml = `<!DOCTYPE html>
           </div>
         </main>
 
-        <!-- 3. REAL 3D V3 MULTI-TRACK TIMELINE -->
+        <!-- 3. REAL 3D V4 MULTI-TRACK TIMELINE -->
         <section class="timeline-panel">
           <div class="tl-transport">
             <div class="tl-grp">
@@ -1723,6 +2585,8 @@ const mobileHtml = `<!DOCTYPE html>
             <div class="tl-grp">
               <button class="btn sm active" id="loopBtn" title="Loop">Loop</button>
               <button class="btn sm" id="liveEditBtn" title="Live Edit">Live</button>
+              <button class="btn sm active" id="tlSnapBtn" title="Magnetic Timeline Snap">🧲</button>
+              <button class="btn sm" id="tlAddMarkerBtn" style="border-color:rgba(251,191,36,0.45);color:#fde047" title="Add Marker Flag">🚩</button>
               <button class="btn sm" id="tlZoomOutBtn">−</button>
               <button class="btn sm" id="tlZoomFitBtn">Fit</button>
               <button class="btn sm" id="tlZoomInBtn">+</button>
@@ -1755,6 +2619,7 @@ const mobileHtml = `<!DOCTYPE html>
                 <div class="tl-ruler" id="tlRuler"></div>
                 <div id="tlRows"></div>
                 <div class="tl-marquee" id="tlMarquee"></div>
+                <div class="tl-snap-line" id="tlSnapLine"></div>
                 <div class="playhead" id="playhead"></div>
               </div>
             </div>
@@ -1885,6 +2750,11 @@ const mobileHtml = `<!DOCTYPE html>
                 <span>SCENE STACK (<span id="layerCount">0</span>)</span>
                 <button class="btn sm cyan" onclick="kpOpenTray('add')">+ Add Layer</button>
               </div>
+              <div class="layer-search-bar">
+                <input type="search" class="layer-search-inp" id="layerSearchInput" placeholder="Filter layers..." />
+                <button class="btn sm" id="layerShowAllBtn" title="Show all hidden layers">👁</button>
+                <button class="btn sm" id="layerUnlockAllBtn" title="Unlock all locked layers">🔓</button>
+              </div>
               <div class="layer-list" id="layerList"></div>
             </div>
 
@@ -1982,6 +2852,13 @@ const mobileHtml = `<!DOCTYPE html>
                     </div>
                   </div>
                 </div>
+                <div class="kp-dev-card">
+                  <div>
+                    <div style="font-weight:700;color:var(--text-0);font-size:10.5px" id="kpDevTitle">Device Hardware Profile</div>
+                    <div style="font-family:var(--font-mono);font-size:9.5px;color:var(--cyan)" id="kpDevMeta">Scanning hardware...</div>
+                  </div>
+                  <button type="button" class="btn sm cyan" onclick="window.__KP_RESCAN_DEVICE && window.__KP_RESCAN_DEVICE()">↻ Re-Scan</button>
+                </div>
               </div>
 
               <!-- SUB-PANE 2: VISUAL DOCUMENTARY TEMPLATES -->
@@ -2061,7 +2938,12 @@ const mobileHtml = `<!DOCTYPE html>
               <select id="exportFps"><option value="24">24</option><option value="30" selected>30</option><option value="60">60</option></select>
               <select id="exportBitrate">
                 <option value="80000000">80M</option><option value="50000000">50M</option><option value="30000000">30M</option>
-                <option value="18000000" selected>18M</option><option value="10000000">10M</option><option value="5000000">5M</option>
+                <option value="18000000">18M</option><option value="10000000" selected>10M</option><option value="5000000">5M</option>
+              </select>
+              <select id="exportThermalMode">
+                <option value="cool">Cool (No Heat)</option>
+                <option value="balanced" selected>Balanced</option>
+                <option value="turbo">Turbo</option>
               </select>
               <select id="exportAudioMode"><option value="sfx">SFX + VO + Music</option><option value="silent">Silent</option></select>
               <select id="exportRangeMode"><option value="full">Full</option><option value="section">Section</option></select>
@@ -2118,15 +3000,21 @@ const mobileHtml = `<!DOCTYPE html>
               <label>Target Bitrate &amp; Encoder Profile</label>
               <div class="kp-seg" data-sync-select="exportBitrate" style="margin-bottom:6px">
                 <button type="button" class="kp-seg-btn" data-val="5000000" onclick="kpPickSelect('exportBitrate','5000000')">5M</button>
-                <button type="button" class="kp-seg-btn" data-val="10000000" onclick="kpPickSelect('exportBitrate','10000000')">10M</button>
-                <button type="button" class="kp-seg-btn active accent" data-val="18000000" onclick="kpPickSelect('exportBitrate','18000000')">18M</button>
+                <button type="button" class="kp-seg-btn active accent" data-val="10000000" onclick="kpPickSelect('exportBitrate','10000000')">10M</button>
+                <button type="button" class="kp-seg-btn" data-val="18000000" onclick="kpPickSelect('exportBitrate','18000000')">18M</button>
                 <button type="button" class="kp-seg-btn" data-val="30000000" onclick="kpPickSelect('exportBitrate','30000000')">30M</button>
                 <button type="button" class="kp-seg-btn" data-val="50000000" onclick="kpPickSelect('exportBitrate','50000000')">50M</button>
                 <button type="button" class="kp-seg-btn" data-val="80000000" onclick="kpPickSelect('exportBitrate','80000000')">80M</button>
               </div>
-              <div class="kp-seg" data-sync-select="exportSpeedMode">
-                <button type="button" class="kp-seg-btn active" data-val="fast" onclick="kpPickSelect('exportSpeedMode','fast')">Fast Zero-Drop H.264</button>
+              <div class="kp-seg" data-sync-select="exportSpeedMode" style="margin-bottom:6px">
+                <button type="button" class="kp-seg-btn active" data-val="fast" onclick="kpPickSelect('exportSpeedMode','fast')">HW Zero-Drop H.264</button>
                 <button type="button" class="kp-seg-btn" data-val="quality" onclick="kpPickSelect('exportSpeedMode','quality')">High Profile Master</button>
+              </div>
+              <label style="margin-top:4px">Phone Thermal &amp; Smoothness Pacing</label>
+              <div class="kp-seg" data-sync-select="exportThermalMode">
+                <button type="button" class="kp-seg-btn" data-val="cool" onclick="kpPickSelect('exportThermalMode','cool')">❄️ Cool (No Heat)</button>
+                <button type="button" class="kp-seg-btn active accent" data-val="balanced" onclick="kpPickSelect('exportThermalMode','balanced')">⚡ Balanced</button>
+                <button type="button" class="kp-seg-btn" data-val="turbo" onclick="kpPickSelect('exportThermalMode','turbo')">🚀 Turbo</button>
               </div>
             </div>
 
@@ -2407,6 +3295,16 @@ function kpCloseSelectPicker() {
 function kpPickSelect(selectId, val) {
   const sel = document.getElementById(selectId);
   if (!sel) return;
+  if ((selectId === 'exportRes' || selectId === 'resSelect') && window.__KP_DEVICE_PROFILE) {
+    const reqRes = parseInt(val, 10);
+    const maxRes = window.__KP_DEVICE_PROFILE.maxExportRes || 1080;
+    if (reqRes > maxRes) {
+      if (window.__KP_ENGINE && window.__KP_ENGINE.showToast) {
+        window.__KP_ENGINE.showToast(\`🔒 \${reqRes >= 2160 ? '4K' : reqRes + 'p'} locked — this phone supports up to \${maxRes}p smoothly\`);
+      }
+      return;
+    }
+  }
   haptic(10);
   sel.value = String(val);
   sel.dispatchEvent(new Event('input', { bubbles: true }));
@@ -2894,7 +3792,7 @@ function kpSyncProjectPills() {
 }
 
 function kpSyncExportPills() {
-  ['exportRenderMode', 'exportFormat', 'exportRes', 'exportFps', 'exportAudioMode', 'exportBitrate', 'exportSpeedMode', 'exportRangeMode'].forEach(kpSyncSegmentedControl);
+  ['exportRenderMode', 'exportFormat', 'exportRes', 'exportFps', 'exportAudioMode', 'exportBitrate', 'exportSpeedMode', 'exportThermalMode', 'exportRangeMode'].forEach(kpSyncSegmentedControl);
 }
 
 function kpBuildProjectTemplateCards() {
@@ -3273,6 +4171,7 @@ function kpSyncHubMetadata() {
 async function kpShareLastExport() {
   const ex = window.__KP_LAST_EXPORT;
   if (!ex || !ex.blob) return;
+  if (window.__KP_NATIVE_SAVE_BLOB && window.__KP_NATIVE_SAVE_BLOB(ex.blob, ex.filename || 'kineplot-export.mp4', true)) return;
   try {
     const file = new File([ex.blob], ex.filename || 'kineplot-export.mp4', { type: ex.mime || 'video/mp4' });
     if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
@@ -3288,6 +4187,7 @@ async function kpShareLastExport() {
 function kpSaveCopyLastExport() {
   const ex = window.__KP_LAST_EXPORT;
   if (!ex || !ex.blob) return;
+  if (window.__KP_NATIVE_SAVE_BLOB && window.__KP_NATIVE_SAVE_BLOB(ex.blob, ex.filename || 'kineplot-export.mp4', false)) return;
   const url = URL.createObjectURL(ex.blob);
   const a = document.createElement('a');
   a.href = url;
@@ -3759,9 +4659,311 @@ window.addEventListener('DOMContentLoaded', () => {
     }, { passive: true });
   }
 });
+
+/* =========================================================
+   FIRST-LAUNCH DEVICE SCANNER, STRICT 4K LOCK & BACKGROUND 4K MEDIA OPTIMIZER
+   ========================================================= */
+const KP_DEV_PROF_KEY = 'kineplot_device_profile_v1';
+
+async function kpProbeWebCodecsRes(w, h) {
+  if (typeof VideoEncoder === 'undefined') return false;
+  const codecs = ['avc1.420033', 'avc1.4d0033', 'avc1.640033', 'avc1.42002a'];
+  for (const codec of codecs) {
+    try {
+      const sup = await VideoEncoder.isConfigSupported({
+        codec, width: w, height: h, bitrate: 12000000, framerate: 30,
+        latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware'
+      });
+      if (sup && sup.supported) return true;
+    } catch (_) {}
+  }
+  return false;
+}
+
+function kpQuickCanvasBenchMs() {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 640; c.height = 360;
+    const ctx = c.getContext('2d');
+    const t0 = performance.now();
+    for (let i = 0; i < 12; i++) {
+      ctx.fillStyle = '#181c23';
+      ctx.fillRect(0, 0, 640, 360);
+      ctx.shadowColor = 'rgba(0,0,0,0.5)';
+      ctx.shadowBlur = 12;
+      ctx.fillStyle = '#f5f0e1';
+      ctx.fillRect(40 + i * 8, 40, 220, 180);
+      ctx.shadowBlur = 0;
+    }
+    const ms = (performance.now() - t0) / 12;
+    c.width = 0; c.height = 0;
+    return +ms.toFixed(2);
+  } catch (_) { return 12; }
+}
+
+function kpApplyDeviceProfileToUI(prof, isFirstScan = false) {
+  if (!prof) return;
+  window.__KP_DEVICE_PROFILE = prof;
+  const maxRes = prof.maxExportRes || 1080;
+
+  const tEl = document.getElementById('kpDevTitle');
+  const mEl = document.getElementById('kpDevMeta');
+  if (tEl) tEl.textContent = \`\${prof.model || 'Android'} (\${(prof.tier || 'mid').toUpperCase()} TIER)\`;
+  if (mEl) {
+    const ramGb = (prof.totalRamMB / 1024).toFixed(1);
+    mEl.textContent = \`\${ramGb}GB RAM • \${prof.cpuCores} Cores • Max \${maxRes >= 2160 ? '4K' : maxRes + 'p'}\${maxRes < 2160 ? ' (4K Locked)' : ''}\`;
+  }
+
+  ['exportRes', 'resSelect'].forEach(selId => {
+    const sel = document.getElementById(selId);
+    if (sel && parseInt(sel.value, 10) > maxRes) {
+      sel.value = String(maxRes);
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    document.querySelectorAll(\`[data-sync-select="\${selId}"] .kp-seg-btn\`).forEach(btn => {
+      const v = parseInt(btn.dataset.val, 10);
+      const locked = v > maxRes;
+      btn.classList.toggle('kp-res-locked', locked);
+      if (locked) {
+        if (!btn.dataset.origLbl) btn.dataset.origLbl = btn.textContent;
+        btn.textContent = '🔒 ' + btn.dataset.origLbl.replace(/^🔒\\s*/, '');
+        btn.title = \`Locked: this phone hardware supports up to \${maxRes}p smoothly\`;
+      } else if (btn.dataset.origLbl) {
+        btn.textContent = btn.dataset.origLbl;
+      }
+    });
+  });
+
+  if (isFirstScan) {
+    const bestRes = String(Math.min(1080, maxRes));
+    kpPickSelect('resSelect', bestRes);
+    kpPickSelect('exportRes', bestRes);
+    kpPickSelect('previewQualSelect', prof.tier === 'low' ? 'smooth' : 'auto');
+    kpPickSelect('exportThermalMode', (prof.tier === 'low' || prof.tier === 'mid') ? 'cool' : 'balanced');
+    kpPickSelect('exportBitrate', maxRes <= 720 ? '5000000' : '10000000');
+    kpPickSelect('fpsSelect', '30');
+    kpPickSelect('exportFps', '30');
+    if (window.__KP_ENGINE && window.__KP_ENGINE.showToast) {
+      window.__KP_ENGINE.showToast(\`✅ Optimized for your phone: Max \${maxRes >= 2160 ? '4K' : maxRes + 'p'} • \${prof.tier === 'low' || prof.tier === 'mid' ? 'Cool Mode' : 'Balanced'}\`);
+    }
+  }
+}
+
+async function kpRunDeviceScanAndOptimize(forceRescan = false) {
+  let saved = null;
+  if (!forceRescan) {
+    try {
+      const raw = localStorage.getItem(KP_DEV_PROF_KEY);
+      if (raw) saved = JSON.parse(raw);
+    } catch (_) {}
+  }
+  if (saved && saved.maxExportRes && !forceRescan) {
+    kpApplyDeviceProfileToUI(saved, false);
+    return saved;
+  }
+
+  let nativeCap = null;
+  try {
+    if (window.KinePlotAndroid && window.KinePlotAndroid.getDeviceCapabilities) {
+      nativeCap = JSON.parse(window.KinePlotAndroid.getDeviceCapabilities());
+    }
+  } catch (_) {}
+
+  const totalRamMB = nativeCap?.totalRamMB || ((navigator.deviceMemory || 4) * 1024);
+  const lowRam = Boolean(nativeCap?.lowRam || totalRamMB < 3400);
+  const cpuCores = nativeCap?.cpuCores || navigator.hardwareConcurrency || 4;
+  const benchMs = kpQuickCanvasBenchMs();
+  const wc4k = await kpProbeWebCodecsRes(3840, 2160);
+  const wc2k = await kpProbeWebCodecsRes(2560, 1440);
+  const hw4k = nativeCap ? Boolean(nativeCap.hw4k && wc4k) : wc4k;
+  const hw2k = nativeCap ? Boolean(nativeCap.hw2k && wc2k) : wc2k;
+
+  let maxExportRes = 1080;
+  if (!lowRam && hw4k && totalRamMB >= 7200 && benchMs < 18) {
+    maxExportRes = 2160;
+  } else if (!lowRam && hw2k && totalRamMB >= 5400 && benchMs < 26) {
+    maxExportRes = 1440;
+  } else if (lowRam || totalRamMB < 3400) {
+    maxExportRes = 720;
+  }
+
+  const tier = maxExportRes >= 2160 ? 'flagship' : (maxExportRes >= 1440 ? 'high' : (maxExportRes >= 1080 ? 'mid' : 'low'));
+  const prof = {
+    scannedAt: Date.now(),
+    model: nativeCap?.model || 'Android Phone',
+    totalRamMB: Math.round(totalRamMB),
+    lowRam,
+    cpuCores,
+    hw4k,
+    hw2k,
+    benchMs,
+    maxExportRes,
+    maxMediaDim: maxExportRes >= 2160 ? 2560 : (maxExportRes <= 720 ? 1280 : 1920),
+    maxVideoH: maxExportRes >= 2160 ? 2160 : (maxExportRes <= 720 ? 720 : 1080),
+    tier
+  };
+  try { localStorage.setItem(KP_DEV_PROF_KEY, JSON.stringify(prof)); } catch (_) {}
+  kpApplyDeviceProfileToUI(prof, true);
+  return prof;
+}
+
+window.__KP_RESCAN_DEVICE = () => kpRunDeviceScanAndOptimize(true);
+window.addEventListener('kineplot-engine-ready', () => {
+  setTimeout(() => kpRunDeviceScanAndOptimize(false), 120);
+});
+
+let _kpBgOptCount = 0;
+function kpSetOptPill(text) {
+  const pill = document.getElementById('kpMediaOptPill');
+  const txt = document.getElementById('kpMediaOptText');
+  if (!pill || !txt) return;
+  if (!text) {
+    pill.classList.remove('show');
+  } else {
+    txt.textContent = text;
+    pill.classList.add('show');
+  }
+}
+
+window.__KP_OPTIMIZE_IMAGE_BG = function(el, dataUrl, fileName) {
+  const prof = window.__KP_DEVICE_PROFILE || { maxMediaDim: 1920 };
+  const maxDim = prof.maxMediaDim || 1920;
+  setTimeout(() => {
+    const img = new Image();
+    img.onload = () => {
+      const iw = img.naturalWidth || 0, ih = img.naturalHeight || 0;
+      if (Math.max(iw, ih) <= maxDim) return;
+      _kpBgOptCount++;
+      kpSetOptPill(\`Optimizing \${iw}×\${ih} photo in background...\`);
+      setTimeout(() => {
+        try {
+          const sc = maxDim / Math.max(iw, ih);
+          const nw = Math.max(64, Math.round(iw * sc));
+          const nh = Math.max(64, Math.round(ih * sc));
+          const oc = document.createElement('canvas');
+          oc.width = nw; oc.height = nh;
+          const octx = oc.getContext('2d');
+          octx.imageSmoothingEnabled = true;
+          octx.imageSmoothingQuality = 'high';
+          octx.drawImage(img, 0, 0, nw, nh);
+          const isPng = String(fileName || '').toLowerCase().endsWith('.png') || String(dataUrl).startsWith('data:image/png');
+          const optUrl = isPng ? oc.toDataURL('image/png') : oc.toDataURL('image/jpeg', 0.86);
+          oc.width = 0; oc.height = 0;
+          el.photoSrc = optUrl;
+          if (window.__KP_ENGINE) {
+            window.__KP_ENGINE.refreshAllUI();
+            window.__KP_ENGINE.showToast(\`✅ Optimized photo to \${nw}×\${nh}\`);
+          }
+        } catch (err) {
+          console.warn('BG photo optimize skipped:', err);
+        } finally {
+          _kpBgOptCount = Math.max(0, _kpBgOptCount - 1);
+          if (_kpBgOptCount === 0) kpSetOptPill(null);
+        }
+      }, 30);
+    };
+    img.src = dataUrl;
+  }, 40);
+};
+
+window.__KP_OPTIMIZE_VIDEO_BG = function(el, vKey, origVideoEl, entry, file) {
+  const prof = window.__KP_DEVICE_PROFILE || { maxVideoH: 1080 };
+  const maxH = prof.maxVideoH || 1080;
+  const vw = origVideoEl.videoWidth || 0;
+  const vh = origVideoEl.videoHeight || 0;
+  const dur = entry.duration || origVideoEl.duration || 0;
+  if (!vw || !vh || Math.min(vw, vh) <= maxH || dur <= 0.1 || dur > 180) return;
+
+  if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined' || typeof window.Mp4Muxer === 'undefined') return;
+  _kpBgOptCount++;
+  const scale = maxH / Math.min(vw, vh);
+  const tw = Math.max(128, Math.round((vw * scale) / 2) * 2);
+  const th = Math.max(128, Math.round((vh * scale) / 2) * 2);
+  const proxyFps = 24;
+  kpSetOptPill(\`Optimizing 4K video → \${tw}×\${th} (0%)\`);
+
+  (async () => {
+    const decVid = document.createElement('video');
+    const decUrl = URL.createObjectURL(file);
+    decVid.src = decUrl;
+    decVid.muted = true;
+    decVid.playsInline = true;
+    decVid.preload = 'auto';
+    const c = document.createElement('canvas');
+    c.width = tw; c.height = th;
+    const ctx = c.getContext('2d', { alpha: false });
+    try {
+      await new Promise((res, rej) => {
+        decVid.onloadeddata = res;
+        decVid.onerror = rej;
+        setTimeout(res, 4000);
+      });
+      const cfg = {
+        codec: 'avc1.42002a', width: tw, height: th,
+        bitrate: maxH <= 720 ? 3500000 : 6500000,
+        framerate: proxyFps, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware'
+      };
+      const sup = await VideoEncoder.isConfigSupported(cfg);
+      if (!sup || !sup.supported) return;
+
+      const target = new window.Mp4Muxer.ArrayBufferTarget();
+      const muxer = new window.Mp4Muxer.Muxer({
+        target, video: { codec: 'avc', width: tw, height: th }, fastStart: 'in-memory'
+      });
+      const enc = new VideoEncoder({
+        output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+        error: () => {}
+      });
+      enc.configure(sup.config || cfg);
+
+      const totalFrames = Math.max(1, Math.round(dur * proxyFps));
+      const frameDurUs = Math.round(1_000_000 / proxyFps);
+      for (let i = 0; i < totalFrames; i++) {
+        const t = Math.min(dur - 0.02, i / proxyFps);
+        await new Promise((resolve) => {
+          let done = false;
+          const fin = () => { if (!done) { done = true; decVid.onseeked = null; resolve(); } };
+          decVid.onseeked = fin;
+          try { decVid.currentTime = t; } catch (_) { fin(); }
+          setTimeout(fin, 400);
+        });
+        ctx.drawImage(decVid, 0, 0, tw, th);
+        const vf = new VideoFrame(c, { timestamp: i * frameDurUs, duration: frameDurUs });
+        enc.encode(vf, { keyFrame: i % (proxyFps * 2) === 0 });
+        vf.close();
+        if (enc.encodeQueueSize > 2) {
+          await new Promise(r => setTimeout(r, 14));
+        } else {
+          await new Promise(r => setTimeout(r, 8));
+        }
+        if (i % 6 === 0 || i === totalFrames - 1) {
+          const pct = Math.min(99, Math.round(((i + 1) / totalFrames) * 100));
+          kpSetOptPill(\`Optimizing 4K video → \${tw}×\${th} (\${pct}%)\`);
+        }
+      }
+      await enc.flush();
+      enc.close();
+      muxer.finalize();
+      const optBlob = new Blob([target.buffer], { type: 'video/mp4' });
+      const optUrl = URL.createObjectURL(optBlob);
+      if (window.__KP_ENGINE && window.__KP_ENGINE.swapOptimizedVideo) {
+        window.__KP_ENGINE.swapOptimizedVideo(vKey, optBlob, optUrl, file.name);
+        window.__KP_ENGINE.showToast(\`✅ 4K video optimized to \${tw}×\${th} proxy\`);
+      }
+    } catch (err) {
+      console.warn('BG video optimize skipped:', err);
+    } finally {
+      try { c.width = 0; c.height = 0; } catch (_) {}
+      try { URL.revokeObjectURL(decUrl); } catch (_) {}
+      _kpBgOptCount = Math.max(0, _kpBgOptCount - 1);
+      if (_kpBgOptCount === 0) kpSetOptPill(null);
+    }
+  })();
+};
+
 </script>
 
-<!-- REAL LATEST DETECTIVE BOARD STUDIO PRO 3D V3 ENGINE -->
+<!-- REAL LATEST DETECTIVE BOARD STUDIO PRO 3D V4 ENGINE -->
 <script>
 ${engineJs}
 </script>
@@ -3769,4 +4971,4 @@ ${engineJs}
 </html>`;
 
 fs.writeFileSync(OUT_HTML, mobileHtml, 'utf8');
-console.log('Built Pro Split-Deck KinePlot Mobile Studio (3D V3 Engine):', OUT_HTML, `(${Math.round(mobileHtml.length / 1024)} KB)`);
+console.log('Built Pro Split-Deck KinePlot Mobile Studio (3D V4 Engine):', OUT_HTML, `(${Math.round(mobileHtml.length / 1024)} KB)`);
