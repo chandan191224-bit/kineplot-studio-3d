@@ -208,6 +208,8 @@ public class VectorIcons {
             }
         }
 
+        @Override public int getIntrinsicWidth() { return Math.round(18f * dp); }
+        @Override public int getIntrinsicHeight() { return Math.round(18f * dp); }
         @Override public void setAlpha(int alpha) { p.setAlpha(alpha); }
         @Override public void setColorFilter(ColorFilter cf) { p.setColorFilter(cf); }
         @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
