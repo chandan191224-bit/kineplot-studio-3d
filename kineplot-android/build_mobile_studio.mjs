@@ -3049,7 +3049,7 @@ const mobileHtml = `<!DOCTYPE html>
           <div class="tl-transport">
             <div class="tl-grp">
               <button class="btn sm primary" id="playBtn">▶</button>
-              <button class="btn sm" id="stopBtn" title="0:00">⏮</button>
+              <button class="btn sm" id="stopBtn" title="0:00" style="display:none">⏮</button>
               <button class="btn sm" id="stepBackBtn">◀</button>
               <button class="btn sm" id="stepFwdBtn">▶</button>
               <div class="timecode" id="timecodeDisplay">00:00.00</div>
