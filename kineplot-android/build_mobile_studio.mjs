@@ -1511,6 +1511,22 @@ engineJs = replaceExact(
   'zeroHangVideoSeekForExport'
 );
 
+// V4.24A. Disable RAM/IDB export checkpoint duplication on Mobile (prevents 100% RAM spike & IDB hang!)
+engineJs = replaceExact(
+  engineJs,
+  "    const saveCheckpoints = getExportResumeEnabled();",
+  "    const saveCheckpoints = window.__KP_MOBILE_SHELL ? false : getExportResumeEnabled();",
+  'disableMobileExportCheckpoints'
+);
+
+// V4.24B. Never blindly re-launch a 2nd/3rd full export if finalization/save threw or user aborted
+engineJs = replaceExact(
+  engineJs,
+  "          } catch (err) {\r\n            console.warn('Hardware WebCodecs MP4 error, auto-retrying with safe Software H.264:', err);",
+  "          } catch (err) {\r\n            if (exportAborted || (err && err._kpNoRetry)) { document.getElementById('exportStatus').textContent = '⚠️ Export stopped: ' + (err && err.message ? err.message : 'Save error'); return; }\r\n            console.warn('Hardware WebCodecs MP4 error, auto-retrying with safe Software H.264:', err);",
+  'noBlindRetryAfterFinalize'
+);
+
 // V4.23B. Native Constant-RAM Disk-Streaming MP4 Muxer (handles 10MB -> 2GB+ / multi-hour exports using ~4MB flat RAM!)
 engineJs = replaceExact(
   engineJs,
@@ -1535,7 +1551,7 @@ engineJs = replaceExact(
     const target = _diskStreamId
       ? new window.Mp4Muxer.StreamTarget({
           chunked: true,
-          chunkSize: 4 * 1024 * 1024,
+          chunkSize: 1024 * 1024,
           onData: (data, position) => {
             if (_diskStreamErr || !_diskStreamId) return;
             const chunkCopy = new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
@@ -1560,17 +1576,48 @@ engineJs = replaceExact(
   'nativeDiskStreamingMuxerTarget'
 );
 
-// Finalize Disk Stream -> Publish straight to Downloads/KinePlot/ without allocating a giant Blob in RAM!
+// V4.24C. Anti-Freeze Watchdogged MediaCodec Flush + Disk Stream Finalize (fixes 100% hang/freeze/crash on Android!)
 engineJs = replaceExact(
   engineJs,
-  "      muxer.finalize();\r\n\r\n      // Deliver & download MP4 IMMEDIATELY before any background IndexedDB cleanup!\r\n      const blob = new Blob([target.buffer], { type: 'video/mp4' });\r\n      const fname = `detective-board-${w}x${h}-${fps}fps.mp4`;\r\n      downloadBlob(blob, fname);\r\n      barEl.style.width = '100%';\r\n      statusEl.textContent = `✅ MP4 Complete! ${encodedVideoFrames}/${totalFrames} frames • ${fname} (${(blob.size / 1024 / 1024).toFixed(1)} MB)`;",
-  `      muxer.finalize();
+  "      statusEl.textContent = `Finalizing MP4 (${encodedVideoFrames}/${totalFrames} frames)...`;\r\n      videoEncoder.ondequeue = null;\r\n      await videoEncoder.flush();\r\n      try { if (videoEncoder.state !== 'closed') videoEncoder.close(); } catch (_) {}\r\n      muxer.finalize();\r\n\r\n      // Deliver & download MP4 IMMEDIATELY before any background IndexedDB cleanup!\r\n      const blob = new Blob([target.buffer], { type: 'video/mp4' });\r\n      const fname = `detective-board-${w}x${h}-${fps}fps.mp4`;\r\n      downloadBlob(blob, fname);\r\n      barEl.style.width = '100%';\r\n      statusEl.textContent = `✅ MP4 Complete! ${encodedVideoFrames}/${totalFrames} frames • ${fname} (${(blob.size / 1024 / 1024).toFixed(1)} MB)`;",
+  `      statusEl.textContent = \`Finalizing MP4 (\${encodedVideoFrames}/\${totalFrames} frames)...\`;
+      // 1. Pause all video decoders before MediaCodec EOS so hardware decoder & encoder never deadlock
+      for (const [, _ve] of videoCache.entries()) {
+        try { if (_ve && _ve.el && !_ve.el.paused) _ve.el.pause(); } catch (_) {}
+      }
+      videoEncoder.ondequeue = null;
+      // 2. Drain remaining encodeQueue gently (up to 4s) before calling flush()
+      const _drainStart = performance.now();
+      while (videoEncoder.state === 'configured' && videoEncoder.encodeQueueSize > 0 && (performance.now() - _drainStart) < 4000) {
+        await new Promise(r => setTimeout(r, 25));
+      }
+      // 3. Guard videoEncoder.flush() with a 10s watchdog so buggy Android MediaCodec EOS never hangs the phone
+      if (videoEncoder.state === 'configured') {
+        await Promise.race([
+          videoEncoder.flush().catch(() => {}),
+          new Promise(r => setTimeout(r, 10000))
+        ]);
+      }
+      try { if (videoEncoder.state !== 'closed') videoEncoder.close(); } catch (_) {}
+      // 4. Release export canvas & GPU card cache BEFORE mux/save so Android has maximum free RAM
+      try { expCanvas.width = 0; expCanvas.height = 0; } catch (_) {}
+      if (window.__DBS_CARD_CACHE__) {
+        for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+        window.__DBS_CARD_CACHE__.clear();
+      }
+      await new Promise(r => setTimeout(r, 120));
+      muxer.finalize();
       if (_diskStreamId) {
-        statusEl.textContent = \`Saving streamed MP4 to Downloads/KinePlot/...\`;
+        statusEl.textContent = \`Saving MP4 to Downloads/KinePlot/...\`;
         await _diskWriteChain;
-        if (_diskStreamErr) throw _diskStreamErr;
+        if (_diskStreamErr) { _diskStreamErr._kpNoRetry = true; throw _diskStreamErr; }
         const closeRes = await fetch('/__kp_stream/close?id=' + encodeURIComponent(_diskStreamId) + '&name=' + encodeURIComponent(_fnameOut), { method: 'POST' });
-        const closeJson = await closeRes.json();
+        const closeJson = await closeRes.json().catch(() => ({}));
+        if (!closeRes.ok || !closeJson.ok) {
+          const e = new Error('Could not finalize MP4 in Downloads/KinePlot');
+          e._kpNoRetry = true;
+          throw e;
+        }
         const finalBytes = (closeJson && closeJson.size > 0) ? closeJson.size : _diskBytesWritten;
         _diskStreamId = null;
         barEl.style.width = '100%';
@@ -1819,7 +1866,7 @@ engineJs = replaceExact(
             await new Promise(r => setTimeout(r, Math.max(6 + Math.round(vidPad * 0.5), slowExtra)));
           }
           // Backpressure on 4MB disk stream writes so JS heap never grows above 4MB
-          if (_diskStreamId && (i % 30 === 0)) { await _diskWriteChain; }
+          if (_diskStreamId && (i % 15 === 0)) { await _diskWriteChain; }
         } else if (_needUi) {
           await new Promise(r => setTimeout(r, 0));
         }`,
@@ -1841,11 +1888,13 @@ engineJs = replaceExact(
         for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
         window.__DBS_CARD_CACHE__.clear();
       }
-      restoreMediaAfterExport();
       state.viewMode = prevMode;
       state.exporting = false;
       document.getElementById('startRenderBtn').disabled = false;
-      if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(750);
+      setTimeout(() => {
+        try { restoreMediaAfterExport(); } catch (_) {}
+        if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(450);
+      }, 450);
     }`,
   'exportGpuCleanupAndWake'
 );

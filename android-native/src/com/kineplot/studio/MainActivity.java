@@ -429,14 +429,21 @@ public class MainActivity extends Activity {
                 cv.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
                 cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
                 cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/KinePlot");
+                cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
                 ContentResolver cr = getContentResolver();
                 Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
                 if (uri == null) return null;
                 try (OutputStream out = cr.openOutputStream(uri)) {
-                    if (out == null) return null;
+                    if (out == null) { cr.delete(uri, null, null); return null; }
                     copyFixedBytes(in, out, contentLength);
                     out.flush();
+                } catch (Exception writeErr) {
+                    try { cr.delete(uri, null, null); } catch (Exception ignored) {}
+                    return null;
                 }
+                ContentValues doneCv = new ContentValues();
+                doneCv.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                cr.update(uri, doneCv, null, null);
                 return uri;
             } else {
                 File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "KinePlot");
@@ -592,15 +599,23 @@ public class MainActivity extends Activity {
                 String fullUrl = parts.length > 1 ? parts[1] : "/";
 
                 long contentLength = 0;
+                boolean expectContinue = false;
                 String hdrLine;
                 while ((hdrLine = readHeaderLine(bis)) != null && !hdrLine.isEmpty()) {
                     int col = hdrLine.indexOf(':');
                     if (col > 0) {
                         String k = hdrLine.substring(0, col).trim().toLowerCase(Locale.US);
+                        String v = hdrLine.substring(col + 1).trim();
                         if ("content-length".equals(k)) {
-                            try { contentLength = Long.parseLong(hdrLine.substring(col + 1).trim()); } catch (Exception ignored) {}
+                            try { contentLength = Long.parseLong(v); } catch (Exception ignored) {}
+                        } else if ("expect".equals(k) && v.toLowerCase(Locale.US).contains("100-continue")) {
+                            expectContinue = true;
                         }
                     }
+                }
+                if (expectContinue) {
+                    s.getOutputStream().write("HTTP/1.1 100 Continue\r\n\r\n".getBytes("UTF-8"));
+                    s.getOutputStream().flush();
                 }
 
                 String rawPath = fullUrl;
@@ -630,6 +645,7 @@ public class MainActivity extends Activity {
                         return;
                     }
                     if ("/__kp_stream/close".equals(rawPath)) {
+                        s.setSoTimeout(0);
                         String id = qp.getOrDefault("id", "");
                         long size = host.closeAndPublishDiskStream(id, qp.get("name"));
                         if (size >= 0) sendJson(s.getOutputStream(), 200, "{\"ok\":true,\"size\":" + size + "}");
