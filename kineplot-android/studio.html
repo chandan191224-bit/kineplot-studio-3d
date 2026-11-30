@@ -867,11 +867,7 @@
   .layer-act { background: rgba(255,255,255,0.04); border: 1px solid transparent; border-radius: 6px; color: var(--text-1); cursor: pointer; padding: 3px 6px; font-size: 11px; flex-shrink: 0; }
   .layer-act:hover { color: #fff; border-color: var(--border-hi); }
 
-  /* Smart Non-Covering Quick-Edit Bottom Sheet (Preview Always 100% Visible & Full Brightness!) */
-  body.kp-qe-open .stage-wrap {
-    align-items: flex-start !important;
-    padding-top: 42px;
-  }
+  /* Solid Opaque Non-Covering Quick-Edit Bottom Sheet (Zero Layout Shift, Zero Transparency!) */
   .qe-backdrop {
     position: absolute; inset: 0; z-index: 94; background: transparent;
     display: none;
@@ -879,20 +875,18 @@
   .qe-backdrop.show { display: block; }
   .qe-panel {
     position: absolute; left: 0; right: 0; bottom: 0; z-index: 96; display: none;
-    width: 100%; max-height: 46dvh; overflow-y: auto;
+    width: 100%; max-height: 44dvh; overflow-y: auto;
     -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
-    background: rgba(16,19,26,0.97); border-top: 1px solid var(--border-hi);
+    background: #10131A; opacity: 1 !important; border-top: 1px solid var(--border-hi);
     border-radius: 20px 20px 0 0; padding: 10px 13px calc(16px + var(--safe-bottom));
-    box-shadow: 0 -14px 36px rgba(0,0,0,0.62);
+    box-shadow: 0 -14px 36px rgba(0,0,0,0.75);
     color: var(--text-0); font-size: 11px;
-    transition: opacity 0.14s ease;
   }
   .qe-panel::before {
     content: ""; display: block; width: 36px; height: 4px; border-radius: 99px;
     background: rgba(255,255,255,0.22); margin: 0 auto 8px;
   }
   .qe-panel.show { display: block; }
-  .qe-panel.qe-scrubbing { opacity: 0.72; }
   .qe-head { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px solid var(--border); }
   .qe-badge { font-family: var(--font-mono); font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 5px; background: var(--accent-soft); border: 1px solid rgba(229,56,59,0.5); color: #FCA5A5; text-transform: uppercase; flex-shrink: 0; }
   .qe-title-inp { flex: 1; min-width: 0; padding: 6px 8px; font-size: 11.5px; font-weight: 600; }
@@ -4010,27 +4004,10 @@ window.addEventListener('kineplot-engine-ready', () => {
 });
 
 
-/* === SMART QUICK-EDIT PREVIEW MANAGER === */
+/* === QUICK-EDIT SWIPE-DOWN DISMISS === */
 window.addEventListener('kineplot-engine-ready', () => {
   const qe = document.getElementById('quickEditMenu') || document.querySelector('.qe-panel');
   if (!qe) return;
-  let _lastQeOpen = null;
-  const syncQeBody = () => {
-    const isOpen = qe.classList.contains('show');
-    if (isOpen === _lastQeOpen) return;
-    _lastQeOpen = isOpen;
-    document.body.classList.toggle('kp-qe-open', isOpen);
-    if (!isOpen && qe.classList.contains('qe-scrubbing')) qe.classList.remove('qe-scrubbing');
-  };
-  new MutationObserver(syncQeBody).observe(qe, { attributes: true, attributeFilter: ['class'] });
-  syncQeBody();
-
-  // Live preview peek while dragging sliders inside Quick Edit
-  const setScrub = (on) => qe.classList.toggle('qe-scrubbing', on);
-  qe.addEventListener('touchstart', (e) => { if (e.target && e.target.type === 'range') setScrub(true); }, { passive: true });
-  qe.addEventListener('mousedown', (e) => { if (e.target && e.target.type === 'range') setScrub(true); }, { passive: true });
-  ['touchend', 'touchcancel', 'mouseup'].forEach(ev => window.addEventListener(ev, () => setScrub(false), { passive: true }));
-
   // Swipe down from top of Quick Edit when scrolled to top -> smoothly dismiss
   let qeY0 = null;
   qe.addEventListener('touchstart', (e) => {
