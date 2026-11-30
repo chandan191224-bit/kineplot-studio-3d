@@ -1279,11 +1279,11 @@
               <button class="btn sm" id="addElKfQuickBtn">◆ El</button>
               <button class="btn sm" id="autoKfBtn">● Auto</button>
               <button class="btn sm" id="kpPinchModeBtn" onclick="kpCyclePinchMode()">Pinch: Zoom</button>
-              <button class="btn sm" id="kpDialToggleBtn" onclick="kpToggleDial()">3D Dial</button>
+              <button class="btn sm" id="kpDialToggleBtn" onclick="kpToggleDial()" style="display:none">3D Dial</button>
             </div>
             <div style="display:flex;gap:4px;align-items:center;">
               <button class="btn sm" id="frameSelectedBtn" title="Focus Selected">Focus</button>
-              <button class="btn sm" id="resetCamBtn" title="Wide Shot"><span id="hudCamStats">1.00×</span></button>
+              <button class="btn sm" id="resetCamBtn" title="Wide Shot" style="display:none"><span id="hudCamStats">1.00×</span></button>
             </div>
           </div>
         </main>
@@ -1296,8 +1296,8 @@
               <button class="btn sm" id="stopBtn" title="0:00">⏮</button>
               <button class="btn sm" id="stepBackBtn">◀</button>
               <button class="btn sm" id="stepFwdBtn">▶</button>
-              <div class="timecode" id="timecodeDisplay">00:00.00 / 00:12.00</div>
-              <input type="number" id="durationInput" value="12" min="3" max="3600" step="1" title="Duration (seconds)" />
+              <div class="timecode" id="timecodeDisplay">00:00.00</div>
+              <input type="number" id="durationInput" value="12" min="3" max="3600" step="1" title="Duration (seconds)" style="display:none" />
             </div>
             <div class="tl-grp">
               <button class="btn sm active" id="loopBtn" title="Loop">Loop</button>
@@ -17283,7 +17283,7 @@ window.addEventListener('kineplot-engine-ready', () => {
       const cs = Math.floor((s % 1) * 100);
       return `${String(m).padStart(2,'0')}:${String(sec).padStart(2,'0')}.${String(cs).padStart(2,'0')}`;
     };
-    if (_kpTcEl) _kpTcEl.textContent = `${fmt(state.currentTime)} / ${fmt(state.duration)}`;
+    if (_kpTcEl) _kpTcEl.textContent = fmt(state.currentTime);
     if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER();
     if (!_kpTrayEl) _kpTrayEl = document.getElementById('kpTray');
     const trayOpen = !_kpTrayEl || _kpTrayEl.classList.contains('open');
