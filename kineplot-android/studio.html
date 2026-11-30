@@ -3071,7 +3071,7 @@ window.addEventListener('DOMContentLoaded', () => {
   if (canvas) {
     let stageMode = 'idle';
     let lpTimer = null;
-    let startX = 0, startY = 0, movedPx = 0;
+    let startX = 0, startY = 0, startTs = 0, movedPx = 0;
     let lastTapTs = 0, lastTapX = 0, lastTapY = 0;
     let two0 = null;
 
@@ -3082,6 +3082,8 @@ window.addEventListener('DOMContentLoaded', () => {
     };
 
     canvas.addEventListener('touchstart', (e) => {
+      // Prevent Android WebView ghost mousedown/mouseup & native scroll hijacking!
+      if (e.cancelable) e.preventDefault();
       if (e.touches.length === 2) {
         clearLp();
         if (stageMode === 'one') dispatchStage('mouseup', startX, startY);
@@ -3097,40 +3099,30 @@ window.addEventListener('DOMContentLoaded', () => {
           cam: cam ? { ...cam } : null,
           changed: false
         };
-        e.preventDefault();
         return;
       }
       if (e.touches.length !== 1) return;
       const t = e.touches[0];
       stageMode = 'one';
-      startX = t.clientX; startY = t.clientY; movedPx = 0;
-
-      const now = performance.now();
-      if (now - lastTapTs < 280 && Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY) < 28) {
-        lastTapTs = 0;
-        clearLp();
-        dispatchStage('dblclick', t.clientX, t.clientY);
-        stageMode = 'cancel';
-        return;
-      }
-      lastTapTs = now; lastTapX = t.clientX; lastTapY = t.clientY;
+      startX = t.clientX; startY = t.clientY; startTs = performance.now(); movedPx = 0;
 
       const sub = window.__KP_CANVAS_SUBTOOL || 'select';
       if (sub !== 'pan' && sub !== 'link' && sub !== 'orbit' && sub !== 'lasso') {
         lpTimer = setTimeout(() => {
           lpTimer = null;
-          if (stageMode !== 'one' || movedPx > 9) return;
+          if (stageMode !== 'one' || movedPx > 6) return;
           dispatchStage('mouseup', startX, startY);
           stageMode = 'cancel';
           haptic(14);
           dispatchStage('contextmenu', startX, startY, { button: 2 });
-        }, 430);
+        }, 650);
       }
 
       const opts = sub === 'pan' ? { button: 1 }
         : sub === 'lasso' ? { shiftKey: true }
         : kpMultiMode ? { ctrlKey: true }
         : {};
+      if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(600);
       dispatchStage('mousedown', t.clientX, t.clientY, opts);
     }, { passive: false });
 
@@ -3186,19 +3178,21 @@ window.addEventListener('DOMContentLoaded', () => {
       }
 
       if (e.touches.length === 1 && stageMode === 'one') {
-        e.preventDefault();
+        if (e.cancelable) e.preventDefault();
         const t = e.touches[0];
         movedPx = Math.max(movedPx, Math.hypot(t.clientX - startX, t.clientY - startY));
-        if (movedPx > 9) clearLp();
+        if (movedPx > 6) clearLp();
         const sub = window.__KP_CANVAS_SUBTOOL || 'select';
         const opts = sub === 'lasso' ? { shiftKey: true } : kpMultiMode ? { ctrlKey: true } : {};
+        if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(500);
         dispatchStage('mousemove', t.clientX, t.clientY, opts);
       }
     }, { passive: false });
 
     canvas.addEventListener('touchend', (e) => {
       clearLp();
-      if (stageMode === 'two' && e.touches.length === 0) {
+      // Immediately exit pinch mode as soon as <2 fingers remain so subsequent 1-finger drag is NEVER blocked!
+      if (stageMode === 'two' && e.touches.length < 2) {
         if (two0 && two0.changed && two0.latest && window.__KP_ENGINE) {
           const eng = window.__KP_ENGINE;
           const st = eng.getState();
@@ -3210,14 +3204,34 @@ window.addEventListener('DOMContentLoaded', () => {
       }
       if (stageMode === 'one' && e.touches.length === 0) {
         const t = e.changedTouches[0];
+        const ex = t ? t.clientX : startX;
+        const ey = t ? t.clientY : startY;
         const sub = window.__KP_CANVAS_SUBTOOL || 'select';
         const opts = sub === 'lasso' ? { shiftKey: true } : kpMultiMode ? { ctrlKey: true } : {};
-        dispatchStage('mouseup', t ? t.clientX : startX, t ? t.clientY : startY, opts);
+        dispatchStage('mouseup', ex, ey, opts);
         stageMode = 'idle';
         kpSyncSelectionUI();
+        // Trigger dblclick ONLY on a true quick tap (never interrupts tap-then-drag!)
+        const now = performance.now();
+        if (movedPx < 8 && (now - startTs) < 240) {
+          if (now - lastTapTs < 300 && Math.hypot(ex - lastTapX, ey - lastTapY) < 28) {
+            lastTapTs = 0;
+            dispatchStage('dblclick', ex, ey);
+          } else {
+            lastTapTs = now; lastTapX = ex; lastTapY = ey;
+          }
+        } else {
+          lastTapTs = 0;
+        }
+      } else if (e.touches.length === 0) {
+        stageMode = 'idle';
       }
     }, { passive: true });
-    canvas.addEventListener('touchcancel', () => { clearLp(); stageMode = 'idle'; two0 = null; });
+    canvas.addEventListener('touchcancel', () => {
+      clearLp();
+      if (stageMode === 'one') dispatchStage('mouseup', startX, startY);
+      stageMode = 'idle'; two0 = null;
+    });
   }
 
   /* ---------------------------------------------------------
@@ -11806,20 +11820,23 @@ window.addEventListener('kineplot-engine-ready', () => {
         const _by = -_shh - _pad;
         if (Math.hypot(_rx - 28 * _u, _ry - (_by - 34 * _u)) <= 24 * _u) return { el, part: 'spin3d' };
         if (Math.hypot(_rx - (-28 * _u), _ry - (_by - 34 * _u)) <= 24 * _u) return { el, part: 'rotate' };
-        const _cHit = 24 * _u;
-        if (
-          Math.hypot(Math.abs(_rx) - (_shw + _pad), Math.abs(_ry) - (_shh + _pad)) <= _cHit ||
-          Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= Math.max(24, 24 * _u / Math.max(0.1, sc))
-        ) {
-          const diagSame = (_rx * _ry) >= 0;
-          return { el, part: 'resize', cursor: diagSame ? 'nwse-resize' : 'nesw-resize' };
-        }
-        if (!is2DLocked()) {
-          if (Math.abs(Math.abs(_rx) - (_shw + _pad)) <= 18 * _u && Math.abs(_ry) <= 20 * _u) return { el, part: 'resizeX', cursor: 'ew-resize' };
-          if (Math.abs(Math.abs(_ry) - (_shh + _pad)) <= 18 * _u && Math.abs(_rx) <= 20 * _u) return { el, part: 'resizeY', cursor: 'ns-resize' };
+        // Always keep inner 45% of element reserved for dragging ('move') even on small/zoomed-out cards!
+        const _inCenterSafe = Math.abs(_rx) <= _shw * 0.45 && Math.abs(_ry) <= _shh * 0.45;
+        if (!_inCenterSafe) {
+          const _cHit = Math.min(24 * _u, Math.max(10 * _u, Math.min(_shw, _shh) * 0.45));
+          if (Math.hypot(Math.abs(_rx) - (_shw + _pad), Math.abs(_ry) - (_shh + _pad)) <= _cHit) {
+            const diagSame = (_rx * _ry) >= 0;
+            return { el, part: 'resize', cursor: diagSame ? 'nwse-resize' : 'nesw-resize' };
+          }
+          if (!is2DLocked()) {
+            const _eHit = Math.min(16 * _u, Math.max(8 * _u, Math.min(_shw, _shh) * 0.35));
+            if (Math.abs(Math.abs(_rx) - (_shw + _pad)) <= _eHit && Math.abs(_ry) <= _eHit * 1.15) return { el, part: 'resizeX', cursor: 'ew-resize' };
+            if (Math.abs(Math.abs(_ry) - (_shh + _pad)) <= _eHit && Math.abs(_rx) <= _eHit * 1.15) return { el, part: 'resizeY', cursor: 'ns-resize' };
+          }
         }
       }
-      if (Math.abs(lx) <= hw && Math.abs(ly) <= hh) return { el, part: 'move' };
+      const _mobMargin = window.__KP_MOBILE_SHELL ? (8 * getStageWorldUnitsPerCssPx(activeCam) / Math.max(0.15, sc)) : 0;
+      if (Math.abs(lx) <= hw + _mobMargin && Math.abs(ly) <= hh + _mobMargin) return { el, part: 'move' };
     }
     return null;
   }
@@ -11984,6 +12001,8 @@ window.addEventListener('kineplot-engine-ready', () => {
       }
       if (is2DLocked() && hit.part !== 'resize') {
         drag = { mode: 'locked2dHint', startX: sx, startY: sy, warned: false };
+      } else if (hit.el.locked) {
+        showToast('🔒 Layer is locked — unlock it in Layers to move');
       } else if (!hit.el.locked) {
         pushHistory();
         const selList = state.selectedType === 'multi' ? getSelectedElementsList() : [hit.el];
