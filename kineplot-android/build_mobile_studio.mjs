@@ -4403,7 +4403,7 @@ function kpOpenQuickCamSheet() {
   const bd = document.getElementById('quickEditBackdrop');
   if (!eng || !st || !qe) return;
   haptic(10);
-  const cam = eng.getActiveCamera() || { x: 960, y: 540, z: 500, zoom: 1, pitch: 0, yaw: 0, rot: 0, focusRange: 800, fov: 500 };
+  const cam = eng.getCameraAt(st.currentTime, false) || { x: 960, y: 540, z: 500, zoom: 1, pitch: 0, yaw: 0, rot: 0, focusRange: 800, fov: 500 };
 
   const row = (id, label, min, max, step, val) => \`
     <div class="qe-slider-row">
@@ -4440,13 +4440,10 @@ function kpOpenQuickCamSheet() {
   qe.classList.add('show');
 
   const applyCamPatch = (patch, recordHist = false) => {
-    const cur = eng.getActiveCamera() || {};
+    const cur = eng.getCameraAt(st.currentTime, false) || { x: 960, y: 540, z: 500, zoom: 1, pitch: 0, yaw: 0, rot: 0, focusRange: 800, fov: 500 };
     const next = { ...cur, ...patch };
-    if (st.viewMode === 'edit') {
-      Object.assign(st.editCam, next);
-    } else {
-      eng.upsertCameraKeyframeAtCurrent(next, recordHist, false);
-    }
+    // Always modify ONLY the recording camera (never st.editCam), so board & elements stay 100% still in Free View!
+    eng.upsertCameraKeyframeAtCurrent(next, recordHist, false);
     if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(600);
   };
 
@@ -4474,7 +4471,7 @@ function kpOpenQuickCamSheet() {
 
   document.getElementById('kpQcamCloseBtn')?.addEventListener('click', () => eng.closeQuickEditMenu());
   document.getElementById('kpQcamKfBtn')?.addEventListener('click', () => {
-    eng.upsertCameraKeyframeAtCurrent(eng.getActiveCamera(), true, true);
+    eng.upsertCameraKeyframeAtCurrent(eng.getCameraAt(st.currentTime, false), true, true);
     eng.showToast('◆ Camera Keyframe Saved');
   });
   document.getElementById('kpQcamFocusBtn')?.addEventListener('click', () => {
@@ -4482,7 +4479,9 @@ function kpOpenQuickCamSheet() {
     setTimeout(kpOpenQuickCamSheet, 40);
   });
   document.getElementById('kpQcamResetBtn')?.addEventListener('click', () => {
-    eng.resetCamera();
+    eng.upsertCameraKeyframeAtCurrent({ x: 960, y: 540, z: 500, focusRange: 800, fadeRange: 300, pitch: 0, yaw: 0, zoom: 1, rot: 0, fov: 500, ease: 'easeInOutCubic' }, true, false);
+    eng.refreshAllUI();
+    eng.showToast('↺ Camera Reset');
     setTimeout(kpOpenQuickCamSheet, 40);
   });
 }
