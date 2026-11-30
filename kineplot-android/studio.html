@@ -4014,10 +4014,13 @@ window.addEventListener('kineplot-engine-ready', () => {
 window.addEventListener('kineplot-engine-ready', () => {
   const qe = document.getElementById('quickEditMenu') || document.querySelector('.qe-panel');
   if (!qe) return;
+  let _lastQeOpen = null;
   const syncQeBody = () => {
     const isOpen = qe.classList.contains('show');
+    if (isOpen === _lastQeOpen) return;
+    _lastQeOpen = isOpen;
     document.body.classList.toggle('kp-qe-open', isOpen);
-    if (!isOpen) qe.classList.remove('qe-scrubbing');
+    if (!isOpen && qe.classList.contains('qe-scrubbing')) qe.classList.remove('qe-scrubbing');
   };
   new MutationObserver(syncQeBody).observe(qe, { attributes: true, attributeFilter: ['class'] });
   syncQeBody();
