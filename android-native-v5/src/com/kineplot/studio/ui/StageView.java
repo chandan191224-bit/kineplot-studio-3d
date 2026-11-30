@@ -40,6 +40,7 @@ public class StageView extends View {
     public StageView(Context context) {
         super(context);
         this.renderer = new BoardRenderer(context);
+        this.renderer.setOnAsyncFrameReady(this::postInvalidate);
         setLayerType(LAYER_TYPE_HARDWARE, null);
 
         scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {

@@ -46,22 +46,31 @@ public class BoardRenderer {
             return Math.max(1, value.getByteCount() / 1024);
         }
     };
-    private final Map<String, MediaMetadataRetriever> videoRetrievers = new HashMap<>();
+    private final Map<String, FastSequentialVideoDecoder> videoDecoders = new HashMap<>();
     private final Map<String, Bitmap> videoFrameCache = new HashMap<>();
     private final Map<String, Long> videoLastUs = new HashMap<>();
+    private final Map<String, Boolean> videoBusy = new HashMap<>();
+    private final java.util.concurrent.ExecutorService previewDecodePool = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private Runnable onAsyncFrameReady;
 
     public BoardRenderer(Context context) {
         this.ctx = context.getApplicationContext();
     }
 
+    public void setOnAsyncFrameReady(Runnable cb) {
+        this.onAsyncFrameReady = cb;
+    }
+
     public void releaseMediaCaches() {
         imageCache.evictAll();
-        for (MediaMetadataRetriever mmr : videoRetrievers.values()) {
-            try { mmr.release(); } catch (Exception ignored) {}
+        previewDecodePool.shutdownNow();
+        for (FastSequentialVideoDecoder dec : videoDecoders.values()) {
+            try { dec.release(); } catch (Exception ignored) {}
         }
-        videoRetrievers.clear();
+        videoDecoders.clear();
         videoFrameCache.clear();
         videoLastUs.clear();
+        videoBusy.clear();
     }
 
     public Matrix buildBoardMatrix(int width, int height, ProjectModel.Project proj, ProjectModel.CameraState cam) {
@@ -568,26 +577,49 @@ public class BoardRenderer {
         long targetUs = Math.max(0L, (long) (localSec * 1_000_000L));
         Long prevUs = videoLastUs.get(uriStr);
         Bitmap cached = videoFrameCache.get(uriStr);
-        long tolUs = isExport ? 16_000L : 80_000L;
-        if (cached != null && !cached.isRecycled() && prevUs != null && Math.abs(prevUs - targetUs) < tolUs) {
-            return cached;
-        }
-        try {
-            MediaMetadataRetriever mmr = videoRetrievers.get(uriStr);
-            if (mmr == null) {
-                mmr = new MediaMetadataRetriever();
-                mmr.setDataSource(ctx, Uri.parse(uriStr));
-                videoRetrievers.put(uriStr, mmr);
+
+        if (isExport) {
+            // Fast sequential hardware MediaCodec decode (forward-only, zero per-frame GOP re-seek!)
+            if (cached != null && !cached.isRecycled() && prevUs != null && Math.abs(prevUs - targetUs) < 16_000L) {
+                return cached;
             }
-            int opt = isExport ? MediaMetadataRetriever.OPTION_CLOSEST : MediaMetadataRetriever.OPTION_CLOSEST_SYNC;
-            Bitmap bmp = mmr.getScaledFrameAtTime(targetUs, opt, 960, 540);
-            if (bmp == null) bmp = mmr.getFrameAtTime(targetUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC);
+            FastSequentialVideoDecoder dec = videoDecoders.get(uriStr);
+            if (dec == null) {
+                dec = new FastSequentialVideoDecoder(ctx, uriStr);
+                videoDecoders.put(uriStr, dec);
+            }
+            Bitmap bmp = dec.getFrameAtUs(targetUs, true);
             if (bmp != null) {
                 videoFrameCache.put(uriStr, bmp);
                 videoLastUs.put(uriStr, targetUs);
                 return bmp;
             }
-        } catch (Exception ignored) {}
+            return cached;
+        }
+
+        // LIVE PREVIEW: NEVER block UI thread! Return latest cached frame at 60fps & decode next frame async!
+        boolean needFetch = (cached == null || cached.isRecycled() || prevUs == null || Math.abs(prevUs - targetUs) >= 48_000L);
+        if (needFetch && !Boolean.TRUE.equals(videoBusy.get(uriStr))) {
+            videoBusy.put(uriStr, Boolean.TRUE);
+            previewDecodePool.execute(() -> {
+                try {
+                    FastSequentialVideoDecoder dec = videoDecoders.get(uriStr);
+                    if (dec == null) {
+                        dec = new FastSequentialVideoDecoder(ctx, uriStr);
+                        videoDecoders.put(uriStr, dec);
+                    }
+                    Bitmap bmp = dec.getFrameAtUs(targetUs, false);
+                    if (bmp != null) {
+                        videoFrameCache.put(uriStr, bmp);
+                        videoLastUs.put(uriStr, targetUs);
+                        if (onAsyncFrameReady != null) onAsyncFrameReady.run();
+                    }
+                } catch (Exception ignored) {
+                } finally {
+                    videoBusy.put(uriStr, Boolean.FALSE);
+                }
+            });
+        }
         return cached;
     }
 }
