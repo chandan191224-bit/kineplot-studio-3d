@@ -1126,6 +1126,31 @@
     justify-content: space-between; gap: 8px; font-size: 10px; color: var(--text-1);
   }
 
+
+  .kp-risk-card {
+    border-radius: 11px; padding: 9px 11px; margin-bottom: 10px;
+    font-size: 10.5px; line-height: 1.45; border: 1px solid rgba(74,222,128,0.28);
+    background: rgba(20,83,45,0.22); color: #DCFCE7;
+  }
+  .kp-risk-card.warn {
+    border-color: rgba(251,191,36,0.45); background: rgba(120,53,15,0.28); color: #FEF3C7;
+  }
+  .kp-risk-card.danger {
+    border-color: rgba(248,113,113,0.58); background: rgba(127,29,29,0.34); color: #FEE2E2;
+  }
+  .kp-risk-head { font-weight: 800; font-size: 11px; display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 3px; }
+  .kp-risk-rec { margin-top: 5px; padding-top: 5px; border-top: 1px solid rgba(255,255,255,0.1); font-size: 10px; color: #E2E8F0; }
+  .kp-risk-actions { display: flex; gap: 6px; margin-top: 7px; }
+  .kp-risk-apply {
+    flex: 1; padding: 7px 10px; border-radius: 8px; border: none; cursor: pointer;
+    background: linear-gradient(135deg, #38BDF8, #22C55E); color: #061018;
+    font-weight: 800; font-size: 10.5px;
+  }
+  .kp-risk-anyway {
+    padding: 7px 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(15,23,42,0.7); color: #FCA5A5; font-weight: 700; font-size: 10px; cursor: pointer;
+  }
+
 </style>
 </head>
 <body>
@@ -1620,7 +1645,8 @@
               <select id="exportRangeMode"><option value="full">Full</option><option value="section">Section</option></select>
             </div>
 
-            <div id="exportSummary" style="background:#0A0C10;padding:8px 10px;border-radius:9px;border:1px solid var(--border);font-family:var(--font-mono);color:var(--cyan);font-size:10px;margin-bottom:9px"></div>
+            <div id="exportSummary" style="background:#0A0C10;padding:8px 10px;border-radius:9px;border:1px solid var(--border);font-family:var(--font-mono);color:var(--cyan);font-size:10px;margin-bottom:8px"></div>
+            <div id="kpExportRiskCard" class="kp-risk-card"></div>
 
             <div class="row2">
               <div class="field">
@@ -3350,7 +3376,7 @@ window.addEventListener('DOMContentLoaded', () => {
 /* =========================================================
    FIRST-LAUNCH DEVICE SCANNER, STRICT 4K LOCK & BACKGROUND 4K MEDIA OPTIMIZER
    ========================================================= */
-const KP_DEV_PROF_KEY = 'kineplot_device_profile_v4';
+const KP_DEV_PROF_KEY = 'kineplot_device_profile_v5';
 
 async function kpProbeWebCodecsRes(w, h) {
   if (typeof VideoEncoder === 'undefined') return false;
@@ -3571,6 +3597,9 @@ async function kpRunDeviceScanAndOptimize(forceRescan = false) {
     maxFps: (tier === 'high' || tier === 'flagship') && benchMs <= 16 && totalRamMB >= 5500 ? 60 : 30,
     maxBitrate: tier === 'low' ? 10000000 : (tier === 'mid' ? 18000000 : 30000000),
     allowTurbo: (tier === 'high' || tier === 'flagship') && totalRamMB >= 5500,
+    safeMaxFileMB: Math.max(45, Math.min(320, Math.round(availRamMB * 0.16))),
+    warnFileMB: Math.max(30, Math.min(210, Math.round(availRamMB * 0.10))),
+    safeMaxDurationSec: tier === 'low' ? 120 : (tier === 'mid' ? 240 : 420),
     tier
   };
   try { localStorage.setItem(KP_DEV_PROF_KEY, JSON.stringify(prof)); } catch (_) {}
@@ -3743,6 +3772,189 @@ window.__KP_OPTIMIZE_VIDEO_BG = function(el, vKey, origVideoEl, entry, file) {
     }
   })();
 };
+
+
+/* === KINEPLOT REAL-TIME EXPORT RISK ANALYZER & SMART SAFE SUGGESTIONS === */
+let _kpLastRiskReport = null;
+let _kpAllowRiskyOnce = false;
+
+function kpAnalyzeExportRisk() {
+  const card = document.getElementById('kpExportRiskCard');
+  if (!card) return null;
+  const eng = window.__KP_ENGINE;
+  const st = eng ? eng.getState() : null;
+  const prof = window.__KP_DEVICE_PROFILE || {
+    tier: 'mid', totalRamMB: 4096, availRamMB: 1600, maxExportRes: 1080,
+    maxFps: 30, maxBitrate: 18000000, allowTurbo: false,
+    safeMaxFileMB: 160, warnFileMB: 100, safeMaxDurationSec: 240
+  };
+
+  const res = parseInt(document.getElementById('exportRes')?.value || '1080', 10);
+  const fps = parseInt(document.getElementById('exportFps')?.value || '30', 10);
+  const bitrate = parseInt(document.getElementById('exportBitrate')?.value || '10000000', 10);
+  const thermal = document.getElementById('exportThermalMode')?.value || 'balanced';
+  const rangeMode = document.getElementById('exportRangeMode')?.value || 'full';
+  const totalDur = st ? (st.duration || 12) : 12;
+  let durSec = totalDur;
+  if (rangeMode === 'section') {
+    const inS = Math.max(0, parseFloat(document.getElementById('exportInSec')?.value || '0') || 0);
+    const outS = Math.min(totalDur, parseFloat(document.getElementById('exportOutSec')?.value || String(totalDur)) || totalDur);
+    durSec = Math.max(0.5, outS - inS);
+  }
+
+  const audioMode = document.getElementById('exportAudioMode')?.value || 'sfx';
+  const audioBps = audioMode === 'silent' ? 0 : 192000;
+  const calcMB = (br, sec) => +(((sec * (br + audioBps)) / 8) / (1024 * 1024)).toFixed(1);
+  const estMB = calcMB(bitrate, durSec);
+
+  const safeMaxMB = prof.safeMaxFileMB || 160;
+  const warnMB = prof.warnFileMB || Math.round(safeMaxMB * 0.62);
+  const safeDur = prof.safeMaxDurationSec || 240;
+  const vidCount = st ? st.elements.filter(e => e.type === 'video' && e.visible !== false).length : 0;
+
+  const issues = [];
+  let level = 'safe';
+
+  if (estMB >= safeMaxMB) {
+    level = 'danger';
+    issues.push(`Estimated file size (~${estMB} MB) exceeds your phone's safe ${safeMaxMB} MB memory budget — high risk of freeze, overheating, or crash.`);
+  } else if (estMB >= warnMB) {
+    level = 'warn';
+    issues.push(`Large file (~${estMB} MB, safe limit ${safeMaxMB} MB) may cause phone heating or slower export.`);
+  }
+
+  if (durSec > safeDur) {
+    if (level === 'safe') level = 'warn';
+    issues.push(`Long export (${Math.round(durSec)}s > ${safeDur}s safe continuous run) can trigger thermal throttling.`);
+  }
+  if (res >= 2160 && durSec > 90) {
+    level = 'danger';
+    issues.push('Long 4K export on mobile can overheat and stall the hardware encoder.');
+  } else if (res >= 1440 && durSec > 180 && prof.tier !== 'flagship') {
+    level = 'danger';
+    issues.push('Long 2K export on this device risks memory pressure and lag.');
+  }
+  if (fps >= 60 && durSec > 90 && level === 'safe') {
+    level = 'warn';
+    issues.push('60 fps doubles GPU heat on exports longer than 90 seconds.');
+  }
+  if (vidCount >= 3 && thermal === 'turbo') {
+    if (level === 'safe') level = 'warn';
+    issues.push(`${vidCount} video layers in Turbo mode may heat up your phone.`);
+  }
+
+  const rec = { res, fps, bitrate, thermal, suggestSectionSec: 0 };
+  if (level !== 'safe') {
+    rec.thermal = 'cool';
+    if (rec.fps > 30) rec.fps = 30;
+    if (calcMB(rec.bitrate, durSec) > warnMB || durSec > safeDur) {
+      if (rec.fps > 24 && (durSec > safeDur || calcMB(rec.bitrate, durSec) > safeMaxMB)) rec.fps = 24;
+      const brLadder = [30000000, 18000000, 10000000, 5000000].filter(b => b <= (prof.maxBitrate || 18000000));
+      for (const b of brLadder) {
+        if (b <= rec.bitrate) {
+          rec.bitrate = b;
+          if (calcMB(rec.bitrate, durSec) <= warnMB) break;
+        }
+      }
+    }
+    if (calcMB(rec.bitrate, durSec) > safeMaxMB || (rec.res >= 2160 && durSec > 90) || (rec.res >= 1440 && durSec > 180)) {
+      if (rec.res >= 2160) rec.res = 1080;
+      else if (rec.res >= 1440) rec.res = 1080;
+      else if (rec.res >= 1080 && calcMB(rec.bitrate, durSec) > safeMaxMB) rec.res = 720;
+    }
+    const recMB = calcMB(rec.bitrate, durSec);
+    if (recMB > safeMaxMB) {
+      rec.suggestSectionSec = Math.max(30, Math.floor((safeMaxMB * 0.8 * 1024 * 1024 * 8) / (rec.bitrate + audioBps)));
+    }
+    rec.estMB = recMB;
+  } else {
+    rec.estMB = estMB;
+  }
+
+  _kpLastRiskReport = { level, estMB, safeMaxMB, warnMB, durSec, issues, rec };
+
+  card.className = 'kp-risk-card' + (level === 'danger' ? ' danger' : (level === 'warn' ? ' warn' : ''));
+  if (level === 'safe') {
+    card.innerHTML = `<div class="kp-risk-head"><span>🟢 Safe & Smooth for Your Phone</span><span>~${estMB} MB / ${safeMaxMB} MB max</span></div><div>Zero crash or overheating risk detected for these settings.</div>`;
+  } else {
+    const icon = level === 'danger' ? '🔴 High Crash / Heat Risk' : '🟡 Heat / Lag Caution';
+    const changes = [];
+    if (rec.res !== res) changes.push(`${rec.res >= 2160 ? '4K' : rec.res + 'p'}`);
+    if (rec.fps !== fps) changes.push(`${rec.fps} fps`);
+    if (rec.bitrate !== bitrate) changes.push(`${Math.round(rec.bitrate / 1e6)}M Bitrate`);
+    if (rec.thermal !== thermal) changes.push('Cool Mode');
+    const secTip = rec.suggestSectionSec ? ` • Export in ~${Math.round(rec.suggestSectionSec / 60 * 10) / 10} min sections (Range: Section)` : '';
+    const recLine = changes.length
+      ? `Recommended: <b>${changes.join(' • ')}</b> → ~${rec.estMB} MB${secTip}`
+      : `Recommended: <b>Cool Mode${secTip || ' • keep phone cool'}</b>`;
+    card.innerHTML = `
+      <div class="kp-risk-head"><span>${icon}</span><span>~${estMB} MB / ${safeMaxMB} MB</span></div>
+      <div>${issues[0]}</div>
+      <div class="kp-risk-rec">${recLine}</div>
+      <div class="kp-risk-actions">
+        <button type="button" class="kp-risk-apply" onclick="kpApplyRecommendedSafeSettings()">✨ Apply Safe Settings</button>
+        ${level === 'danger' ? '<button type="button" class="kp-risk-anyway" onclick="kpProceedRiskyExport()">Export Anyway</button>' : ''}
+      </div>`;
+  }
+  return _kpLastRiskReport;
+}
+
+window.kpAnalyzeExportRisk = kpAnalyzeExportRisk;
+
+window.kpApplyRecommendedSafeSettings = function() {
+  if (!_kpLastRiskReport || !_kpLastRiskReport.rec) return;
+  const r = _kpLastRiskReport.rec;
+  kpPickSelect('exportRes', String(r.res));
+  kpPickSelect('exportFps', String(r.fps));
+  kpPickSelect('exportBitrate', String(r.bitrate));
+  kpPickSelect('exportThermalMode', r.thermal);
+  if (r.suggestSectionSec > 0) {
+    kpPickSelect('exportRangeMode', 'section');
+    const inEl = document.getElementById('exportInSec');
+    const outEl = document.getElementById('exportOutSec');
+    if (inEl) inEl.value = '0';
+    if (outEl) {
+      outEl.value = String(r.suggestSectionSec);
+      outEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  }
+  kpAnalyzeExportRisk();
+  if (window.__KP_ENGINE && window.__KP_ENGINE.showToast) {
+    window.__KP_ENGINE.showToast(`✅ Applied safe settings (~${r.estMB} MB)`);
+  }
+};
+
+window.kpProceedRiskyExport = function() {
+  _kpAllowRiskyOnce = true;
+  document.getElementById('startRenderBtn')?.click();
+};
+
+window.addEventListener('kineplot-engine-ready', () => {
+  const openBtn = document.getElementById('openExportBtn');
+  if (openBtn) openBtn.addEventListener('click', () => setTimeout(kpAnalyzeExportRisk, 40));
+  ['exportRes', 'exportFps', 'exportBitrate', 'exportThermalMode', 'exportAudioMode', 'exportRangeMode', 'exportInSec', 'exportOutSec'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.addEventListener('change', () => setTimeout(kpAnalyzeExportRisk, 20));
+      el.addEventListener('input', () => setTimeout(kpAnalyzeExportRisk, 20));
+    }
+  });
+  const startBtn = document.getElementById('startRenderBtn');
+  if (startBtn) {
+    startBtn.addEventListener('click', (ev) => {
+      if (_kpAllowRiskyOnce) { _kpAllowRiskyOnce = false; return; }
+      const rep = kpAnalyzeExportRisk();
+      if (rep && rep.level === 'danger') {
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+        document.getElementById('kpExportRiskCard')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        if (window.__KP_ENGINE && window.__KP_ENGINE.showToast) {
+          window.__KP_ENGINE.showToast('⚠️ High crash/heat risk — tap Apply Safe Settings or Export Anyway');
+        }
+      }
+    }, true);
+  }
+});
 
 </script>
 
