@@ -26,9 +26,10 @@ import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * 100% Native Android Hardware H.264 Exporter:
- * MediaCodec (COLOR_FormatSurface) + Surface.lockHardwareCanvas() + MediaMuxer direct-to-disk.
- * Zero WebView, zero JS RAM buffer, constant ~20MB footprint for 10MB -> 2GB+ exports!
+ * 100% Native Android Hardware H.264 Exporter (v5.1):
+ * - Deterministic exact constant-frame-rate PTS (writtenFrames * frameDurUs) -> ZERO slow motion ever!
+ * - Zero-copy MediaCodec Surface + lockHardwareCanvas() + MediaMuxer direct-to-disk
+ * - Non-blocking 0us drain polling & adaptive thermal pacing for fast exports!
  */
 public class NativeVideoExporter {
 
@@ -69,9 +70,10 @@ public class NativeVideoExporter {
         BoardRenderer renderer = new BoardRenderer(ctx);
         boolean muxerStarted = false;
         int videoTrackIndex = -1;
+        int writtenFrames = 0;
 
         try {
-            cb.onProgress(0, "Initializing hardware H.264 encoder (" + width + "×" + height + ")...");
+            cb.onProgress(0, "Starting Native HW H.264 (" + width + "×" + height + " @ " + fps + "fps)...");
 
             MediaFormat format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height);
             format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
@@ -88,7 +90,7 @@ public class NativeVideoExporter {
             MediaCodec.BufferInfo bufferInfo = new MediaCodec.BufferInfo();
 
             long startWall = System.currentTimeMillis();
-            int sleepMs = "cool".equals(thermalMode) ? 14 : ("balanced".equals(thermalMode) ? 6 : 0);
+            int baseSleepMs = "cool".equals(thermalMode) ? 8 : 0;
 
             for (int i = 0; i < totalFrames; i++) {
                 if (cancelled.get()) {
@@ -100,7 +102,7 @@ public class NativeVideoExporter {
                 float t = Math.min(project.durationSec, i / (float) fps);
                 ProjectModel.CameraState cam = project.evaluateCamera(t);
 
-                // Zero-copy GPU Skia render directly into MediaCodec's hardware Surface!
+                // Zero-copy GPU Skia render directly into MediaCodec's hardware Surface
                 Canvas c = inputSurface.lockHardwareCanvas();
                 try {
                     renderer.renderFrame(c, width, height, project, cam, t, null, false, true);
@@ -108,12 +110,13 @@ public class NativeVideoExporter {
                     inputSurface.unlockCanvasAndPost(c);
                 }
 
-                // Drain encoded H.264 packets straight into MediaMuxer on disk
-                int[] state = drainEncoder(encoder, muxer, bufferInfo, false, muxerStarted, videoTrackIndex, i * frameDurUs);
-                muxerStarted = state[0] == 1;
-                videoTrackIndex = state[1];
+                // Drain with 0us timeout (fast!) and stamp EXACT constant-frame-rate PTS
+                int[] st = drainEncoder(encoder, muxer, bufferInfo, false, muxerStarted, videoTrackIndex, writtenFrames, frameDurUs);
+                muxerStarted = st[0] == 1;
+                videoTrackIndex = st[1];
+                writtenFrames = st[2];
 
-                if (i % 4 == 0 || i == totalFrames - 1) {
+                if (i % 5 == 0 || i == totalFrames - 1) {
                     int pct = Math.min(98, Math.round(((i + 1) * 100f) / totalFrames));
                     float elapsed = Math.max(0.1f, (System.currentTimeMillis() - startWall) / 1000f);
                     float speedX = ((i + 1) / elapsed) / fps;
@@ -121,14 +124,16 @@ public class NativeVideoExporter {
                 }
 
                 long fMs = System.currentTimeMillis() - f0;
-                if (sleepMs > 0 || fMs > 45) {
-                    try { Thread.sleep(Math.min(35, sleepMs + (fMs > 45 ? 8 : 0))); } catch (InterruptedException ignored) {}
+                if (baseSleepMs > 0) {
+                    try { Thread.sleep(baseSleepMs); } catch (InterruptedException ignored) {}
+                } else if ("balanced".equals(thermalMode) && fMs > 65) {
+                    try { Thread.sleep(4); } catch (InterruptedException ignored) {}
                 }
             }
 
             cb.onProgress(99, "Finalizing MP4 & saving to Downloads/KinePlot/...");
             encoder.signalEndOfInputStream();
-            drainEncoder(encoder, muxer, bufferInfo, true, muxerStarted, videoTrackIndex, totalFrames * frameDurUs);
+            drainEncoder(encoder, muxer, bufferInfo, true, muxerStarted, videoTrackIndex, writtenFrames, frameDurUs);
 
             try { encoder.stop(); } catch (Exception ignored) {}
             try { encoder.release(); encoder = null; } catch (Exception ignored) {}
@@ -160,8 +165,9 @@ public class NativeVideoExporter {
     }
 
     private int[] drainEncoder(MediaCodec encoder, MediaMuxer muxer, MediaCodec.BufferInfo info,
-                               boolean endOfStream, boolean muxerStarted, int trackIndex, long fallbackPtsUs) {
-        final long timeoutUs = endOfStream ? 15_000L : 1_500L;
+                               boolean endOfStream, boolean muxerStarted, int trackIndex,
+                               int writtenFrames, long frameDurUs) {
+        final long timeoutUs = endOfStream ? 15_000L : 0L;
         int eosSpins = 0;
         while (true) {
             int outIdx = encoder.dequeueOutputBuffer(info, timeoutUs);
@@ -179,14 +185,16 @@ public class NativeVideoExporter {
                 if (buf != null && (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0 && muxerStarted) {
                     buf.position(info.offset);
                     buf.limit(info.offset + info.size);
-                    if (info.presentationTimeUs <= 0) info.presentationTimeUs = fallbackPtsUs;
+                    // CRITICAL FIX: Override wall-clock Surface.unlockCanvasAndPost() timestamp with EXACT constant-fps PTS!
+                    info.presentationTimeUs = writtenFrames * frameDurUs;
                     muxer.writeSampleData(trackIndex, buf, info);
+                    writtenFrames++;
                 }
                 encoder.releaseOutputBuffer(outIdx, false);
                 if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break;
             }
         }
-        return new int[]{muxerStarted ? 1 : 0, trackIndex};
+        return new int[]{muxerStarted ? 1 : 0, trackIndex, writtenFrames};
     }
 
     private Uri publishToDownloads(Context ctx, File srcFile, String filename) {
