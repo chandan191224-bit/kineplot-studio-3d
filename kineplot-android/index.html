@@ -2907,8 +2907,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
 /* === KINEPLOT FIRST-LAUNCH WELCOME & HARDWARE OPTIMIZER (ONE-TIME ONLY) === */
 (function kpInitFirstLaunchOnboarding() {
-  const OB_KEY = 'kineplot_onboarded_v2';
-  const PROF_KEY = 'kineplot_device_profile_v2';
+  const OB_KEY = 'kineplot_onboarded_v3';
+  const PROF_KEY = 'kineplot_device_profile_v3';
 
   function applyHubResLocks(prof) {
     if (!prof) return;
@@ -2916,11 +2916,11 @@ window.addEventListener('DOMContentLoaded', () => {
       const txt = (b.textContent || '').trim();
       if ((txt.includes('4K') || txt.includes('2160')) && prof.maxExportRes < 2160) {
         b.classList.add('kp-res-locked');
-        b.title = '4K locked to prevent hangs on this phone';
+        b.title = '4K not supported smoothly on this phone hardware';
       }
       if ((txt.includes('2K') || txt.includes('1440')) && prof.maxExportRes < 1440) {
         b.classList.add('kp-res-locked');
-        b.title = '2K locked to prevent hangs on this phone';
+        b.title = '2K not supported smoothly on this phone hardware';
       }
     });
   }
@@ -2943,56 +2943,70 @@ window.addEventListener('DOMContentLoaded', () => {
     } catch (_) { return 18; }
   }
 
-  async function stressTestEncodeRes(w, h) {
-    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return false;
-    const codec = w >= 3840 ? 'avc1.640033' : (w >= 2560 ? 'avc1.640032' : 'avc1.64002a');
-    const cfg = {
-      codec, width: w, height: h,
-      bitrate: w >= 3840 ? 18000000 : (w >= 2560 ? 12000000 : 8000000),
-      framerate: 30, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware'
-    };
-    try {
-      const sup = await VideoEncoder.isConfigSupported(cfg);
-      if (!sup || !sup.supported) return false;
-    } catch (_) { return false; }
+  // Real multi-profile hardware VideoEncoder stress test: returns winning codec string or null
+  async function stressTestHardwareCodec(w, h) {
+    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
+    const candidates = w >= 3840
+      ? ['avc1.420033', 'avc1.4d0033', 'avc1.640033', 'avc1.640034']
+      : (w >= 2560
+          ? ['avc1.420032', 'avc1.4d0032', 'avc1.640032', 'avc1.420033', 'avc1.640033']
+          : ['avc1.42002a', 'avc1.4d002a', 'avc1.64002a']);
+    const bitrate = w >= 3840 ? 18000000 : (w >= 2560 ? 12000000 : 8000000);
+    const maxAvgMs = w >= 3840 ? 220 : (w >= 2560 ? 160 : 120);
 
-    return await new Promise((resolve) => {
-      let finished = false;
-      let outputs = 0;
-      const c = document.createElement('canvas');
-      c.width = w; c.height = h;
-      const ctx = c.getContext('2d', { alpha: false });
-      let enc = null;
-      const done = (ok) => {
-        if (finished) return;
-        finished = true;
-        clearTimeout(timer);
-        try { if (enc && enc.state !== 'closed') enc.close(); } catch (_) {}
-        try { c.width = 0; c.height = 0; } catch (_) {}
-        resolve(ok);
+    for (const codec of candidates) {
+      const cfg = {
+        codec, width: w, height: h, bitrate, framerate: 30,
+        latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware'
       };
-      const timer = setTimeout(() => done(false), 1400);
+      let supportedCfg = null;
       try {
-        enc = new VideoEncoder({
-          output: () => { outputs++; },
-          error: () => done(false)
-        });
-        enc.configure(cfg);
-        const t0 = performance.now();
-        for (let i = 0; i < 4; i++) {
-          ctx.fillStyle = i % 2 ? '#121826' : '#1e293b';
-          ctx.fillRect(0, 0, w, h);
-          const vf = new VideoFrame(c, { timestamp: i * 33333, duration: 33333 });
-          enc.encode(vf, { keyFrame: i === 0 });
-          vf.close();
-        }
-        enc.flush().then(() => {
-          const avgMs = (performance.now() - t0) / 4;
-          const maxAllowedMs = w >= 3840 ? 110 : 95;
-          done(outputs >= 3 && avgMs <= maxAllowedMs);
-        }).catch(() => done(false));
-      } catch (_) { done(false); }
-    });
+        const sup = await VideoEncoder.isConfigSupported(cfg);
+        if (sup && sup.supported) supportedCfg = sup.config || cfg;
+      } catch (_) {}
+      if (!supportedCfg) continue;
+
+      const passed = await new Promise((resolve) => {
+        let finished = false, outputs = 0, enc = null;
+        const c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        const ctx = c.getContext('2d', { alpha: false });
+        const done = (ok) => {
+          if (finished) return;
+          finished = true;
+          clearTimeout(timer);
+          try { if (enc && enc.state !== 'closed') enc.close(); } catch (_) {}
+          try { c.width = 0; c.height = 0; } catch (_) {}
+          resolve(ok);
+        };
+        const timer = setTimeout(() => done(false), 2600);
+        try {
+          enc = new VideoEncoder({
+            output: () => { outputs++; },
+            error: () => done(false)
+          });
+          enc.configure(supportedCfg);
+          const t0 = performance.now();
+          (async () => {
+            for (let i = 0; i < 4; i++) {
+              if (finished) return;
+              ctx.fillStyle = i % 2 ? '#121826' : '#1e293b';
+              ctx.fillRect(0, 0, w, h);
+              const vf = new VideoFrame(c, { timestamp: i * 33333, duration: 33333 });
+              enc.encode(vf, { keyFrame: i === 0 });
+              vf.close();
+              await new Promise(r => setTimeout(r, 12));
+            }
+            await enc.flush();
+            const avgMs = (performance.now() - t0) / 4;
+            done(outputs >= 3 && avgMs <= maxAvgMs);
+          })().catch(() => done(false));
+        } catch (_) { done(false); }
+      });
+
+      if (passed) return codec;
+    }
+    return null;
   }
 
   // Already optimized before? Skip welcome screen forever (until uninstall / clear app data)
@@ -3013,7 +3027,6 @@ window.addEventListener('DOMContentLoaded', () => {
   const goBtn = document.getElementById('kpObGoBtn');
   if (!overlay) return;
 
-  // Show welcome overlay immediately before Home screen
   document.getElementById('splash')?.classList.add('hidden');
   overlay.classList.add('show');
 
@@ -3026,7 +3039,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
   (async () => {
     setProg(15, 'Scanning CPU cores, RAM & memory...');
-    await sleep(220);
+    await sleep(200);
 
     let cap = null;
     try {
@@ -3037,32 +3050,36 @@ window.addEventListener('DOMContentLoaded', () => {
 
     const totalRamMB = cap?.totalRamMB || ((navigator.deviceMemory || 4) * 1024);
     const availRamMB = cap?.availRamMB || Math.round(totalRamMB * 0.42);
-    const lowRam = Boolean(cap?.lowRam || totalRamMB < 3600);
+    const lowRam = Boolean(cap?.lowRam || totalRamMB < 3400);
     const cpuCores = cap?.cpuCores || navigator.hardwareConcurrency || 4;
 
-    setProg(38, 'Inspecting Android hardware video codecs...');
-    await sleep(240);
+    setProg(35, 'Inspecting Android hardware video codecs...');
+    await sleep(200);
 
-    setProg(58, 'Benchmarking 2D/3D GPU rendering speed...');
+    setProg(52, 'Benchmarking 2D/3D GPU rendering speed...');
     const benchMs = quickCanvasBench();
-    await sleep(240);
+    await sleep(180);
 
-    setProg(78, 'Stress-testing freeze-free export limits...');
-    let pass4k = false, pass2k = false;
-    if (!lowRam && totalRamMB >= 11000 && availRamMB >= 3200 && (!cap || cap.hw4k)) {
-      pass4k = await stressTestEncodeRes(3840, 2160);
+    setProg(72, 'Testing real 2K / 4K hardware video encoder...');
+    let hwCodec4k = null, hwCodec2k = null, hwCodec1080 = null;
+    // Test actual hardware encoder whenever device is not low-RAM and Android reports HW support!
+    if (!lowRam && totalRamMB >= 3600 && (!cap || cap.hw4k)) {
+      hwCodec4k = await stressTestHardwareCodec(3840, 2160);
     }
-    if (!pass4k && !lowRam && totalRamMB >= 7600 && availRamMB >= 2200 && (!cap || cap.hw2k)) {
-      pass2k = await stressTestEncodeRes(2560, 1440);
+    if (!lowRam && totalRamMB >= 3600 && (!cap || cap.hw2k || cap.hw4k)) {
+      hwCodec2k = hwCodec4k ? hwCodec4k : await stressTestHardwareCodec(2560, 1440);
+    }
+    if (!lowRam) {
+      hwCodec1080 = await stressTestHardwareCodec(1920, 1080);
     }
 
     let maxExportRes = 1080;
-    if (pass4k && benchMs < 16) maxExportRes = 2160;
-    else if (pass2k && benchMs < 22) maxExportRes = 1440;
-    else if (lowRam || totalRamMB < 3600) maxExportRes = 720;
+    if (hwCodec4k) maxExportRes = 2160;
+    else if (hwCodec2k) maxExportRes = 1440;
+    else if (lowRam || totalRamMB < 3400) maxExportRes = 720;
 
-    setProg(94, 'Applying optimal studio & thermal settings...');
-    await sleep(240);
+    setProg(94, 'Saving calibrated studio & thermal settings...');
+    await sleep(200);
 
     const tier = maxExportRes >= 2160 ? 'flagship' : (maxExportRes >= 1440 ? 'high' : (maxExportRes >= 1080 ? 'mid' : 'low'));
     const editProxyDim = tier === 'low' ? 960 : (tier === 'mid' ? 1280 : 1600);
@@ -3074,9 +3091,12 @@ window.addEventListener('DOMContentLoaded', () => {
       availRamMB: Math.round(availRamMB),
       lowRam,
       cpuCores,
-      hw4k: pass4k,
-      hw2k: pass2k || pass4k,
-      hw1080: maxExportRes >= 1080,
+      hw4k: Boolean(hwCodec4k),
+      hw2k: Boolean(hwCodec2k || hwCodec4k),
+      hw1080: Boolean(hwCodec1080 || maxExportRes >= 1080),
+      hwCodec4k: hwCodec4k || '',
+      hwCodec2k: hwCodec2k || '',
+      hwCodec1080: hwCodec1080 || '',
       benchMs,
       maxExportRes,
       maxMediaDim: maxExportRes >= 2160 ? 3840 : (maxExportRes >= 1440 ? 2560 : (maxExportRes >= 1080 ? 1920 : 1280)),
@@ -3086,17 +3106,17 @@ window.addEventListener('DOMContentLoaded', () => {
 
     try {
       localStorage.setItem(PROF_KEY, JSON.stringify(prof));
-      localStorage.setItem('kineplot_device_profile_v1', JSON.stringify(prof));
+      localStorage.setItem('kineplot_device_profile_v2', JSON.stringify(prof));
     } catch (_) {}
     applyHubResLocks(prof);
 
     setProg(100, 'Optimization complete!');
-    if (subEl) subEl.textContent = 'KinePlot is tuned for your phone. Unsupported heavy resolutions are safely locked so exports stay smooth and never hang.';
+    if (subEl) subEl.textContent = 'KinePlot tested your phone\'s real hardware encoder and saved your optimal settings for smooth editing and freeze-free exports.';
     const resEl = document.getElementById('kpObRes');
     const prxEl = document.getElementById('kpObProxy');
     const thmEl = document.getElementById('kpObThermal');
     const trEl = document.getElementById('kpObTier');
-    if (resEl) resEl.textContent = maxExportRes >= 2160 ? '4K UHD' : (maxExportRes >= 1440 ? '2K QHD' : (maxExportRes >= 1080 ? '1080p FHD' : '720p HD'));
+    if (resEl) resEl.textContent = maxExportRes >= 2160 ? '4K UHD ✓' : (maxExportRes >= 1440 ? '2K QHD ✓' : (maxExportRes >= 1080 ? '1080p FHD' : '720p HD'));
     if (prxEl) prxEl.textContent = editProxyDim + 'px Smooth';
     if (thmEl) thmEl.textContent = thermalLabel;
     if (trEl) trEl.textContent = Math.round(totalRamMB / 1024) + 'GB • ' + tier.toUpperCase();

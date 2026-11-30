@@ -623,7 +623,7 @@ engineJs = replaceExact(
 engineJs = replaceExact(
   engineJs,
   "        if (window.__DBS_CARD_CACHE__.size > 160) window.__DBS_CARD_CACHE__.clear();",
-  `        const _maxCards = window.__KP_MOBILE_SHELL ? (state.exporting ? 12 : 28) : 140;
+  `        const _maxCards = window.__KP_MOBILE_SHELL ? (state.exporting ? (w >= 3840 ? 4 : (w >= 2560 ? 8 : 12)) : 28) : 140;
         if (window.__DBS_CARD_CACHE__.size >= _maxCards) {
           for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
           window.__DBS_CARD_CACHE__.clear();
@@ -1325,7 +1325,14 @@ engineJs = replaceExact(
     const fastCodecs = w > 1920
       ? ['avc1.420033', 'avc1.4d0033', 'avc1.640033', 'avc1.640034', 'avc1.640032']
       : ['avc1.42002a', 'avc1.4d002a', 'avc1.42001f', 'avc1.4d001f', 'avc1.64002a', 'avc1.640028'];
-    const codecs = (speedMode === 'quality' && !isMob) ? highCodecs : fastCodecs;
+    const _prof = window.__KP_DEVICE_PROFILE || {};
+    const _proven = w >= 3840 ? _prof.hwCodec4k : (w >= 2560 ? _prof.hwCodec2k : _prof.hwCodec1080);
+    const baseList = (speedMode === 'quality' && !isMob) ? highCodecs : fastCodecs;
+    const codecs = _proven ? [_proven, ...baseList.filter(c => c !== _proven)] : baseList;
+    if (isMob) {
+      const safeCap = w >= 3840 ? 22000000 : (w >= 2560 ? 14000000 : 12000000);
+      bitrate = Math.min(bitrate, safeCap);
+    }
     for (const codec of codecs) {
       if (!forceSoftware) {
         const hwCandidates = [
@@ -1413,6 +1420,11 @@ engineJs = replaceExact(
             }
           }
           if (exportAborted || encErr) break;
+        }
+        // Periodic GPU card cache flush every 60 frames during 2K/4K mobile export so RAM stays rock-flat
+        if (isMobExp && w >= 2560 && i > startFrame && (i % 60 === 0) && window.__DBS_CARD_CACHE__) {
+          for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+          window.__DBS_CARD_CACHE__.clear();
         }
         const _fT0 = performance.now();
         const t = rangeStart + (i / fps);
@@ -4956,7 +4968,7 @@ window.addEventListener('DOMContentLoaded', () => {
 /* =========================================================
    FIRST-LAUNCH DEVICE SCANNER, STRICT 4K LOCK & BACKGROUND 4K MEDIA OPTIMIZER
    ========================================================= */
-const KP_DEV_PROF_KEY = 'kineplot_device_profile_v2';
+const KP_DEV_PROF_KEY = 'kineplot_device_profile_v3';
 
 async function kpProbeWebCodecsRes(w, h) {
   if (typeof VideoEncoder === 'undefined') return false;
@@ -5064,65 +5076,76 @@ async function kpRunDeviceScanAndOptimize(forceRescan = false) {
 
   const totalRamMB = nativeCap?.totalRamMB || ((navigator.deviceMemory || 4) * 1024);
   const availRamMB = nativeCap?.availRamMB || Math.round(totalRamMB * 0.42);
-  const lowRam = Boolean(nativeCap?.lowRam || totalRamMB < 3600);
+  const lowRam = Boolean(nativeCap?.lowRam || totalRamMB < 3400);
   const cpuCores = nativeCap?.cpuCores || navigator.hardwareConcurrency || 4;
   const benchMs = kpQuickCanvasBenchMs();
 
-  async function kpStressEncodeRes(w, h) {
-    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return false;
-    const codec = w >= 3840 ? 'avc1.640033' : (w >= 2560 ? 'avc1.640032' : 'avc1.64002a');
-    const cfg = { codec, width: w, height: h, bitrate: w >= 3840 ? 18000000 : 12000000, framerate: 30, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware' };
-    try {
-      const sup = await VideoEncoder.isConfigSupported(cfg);
-      if (!sup || !sup.supported) return false;
-    } catch (_) { return false; }
-    return await new Promise((resolve) => {
-      let doneFlag = false, outs = 0, enc = null;
-      const c = document.createElement('canvas'); c.width = w; c.height = h;
-      const ctx = c.getContext('2d', { alpha: false });
-      const fin = (ok) => {
-        if (doneFlag) return;
-        doneFlag = true; clearTimeout(tm);
-        try { if (enc && enc.state !== 'closed') enc.close(); } catch (_) {}
-        try { c.width = 0; c.height = 0; } catch (_) {}
-        resolve(ok);
-      };
-      const tm = setTimeout(() => fin(false), 1400);
+  async function kpStressHardwareCodec(w, h) {
+    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
+    const candidates = w >= 3840
+      ? ['avc1.420033', 'avc1.4d0033', 'avc1.640033', 'avc1.640034']
+      : (w >= 2560
+          ? ['avc1.420032', 'avc1.4d0032', 'avc1.640032', 'avc1.420033', 'avc1.640033']
+          : ['avc1.42002a', 'avc1.4d002a', 'avc1.64002a']);
+    const bitrate = w >= 3840 ? 18000000 : (w >= 2560 ? 12000000 : 8000000);
+    const maxAvgMs = w >= 3840 ? 220 : (w >= 2560 ? 160 : 120);
+    for (const codec of candidates) {
+      const cfg = { codec, width: w, height: h, bitrate, framerate: 30, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware' };
+      let supportedCfg = null;
       try {
-        enc = new VideoEncoder({ output: () => { outs++; }, error: () => fin(false) });
-        enc.configure(cfg);
-        const t0 = performance.now();
-        for (let i = 0; i < 4; i++) {
-          ctx.fillStyle = i % 2 ? '#121826' : '#1e293b'; ctx.fillRect(0, 0, w, h);
-          const vf = new VideoFrame(c, { timestamp: i * 33333, duration: 33333 });
-          enc.encode(vf, { keyFrame: i === 0 }); vf.close();
-        }
-        enc.flush().then(() => {
-          const avgMs = (performance.now() - t0) / 4;
-          fin(outs >= 3 && avgMs <= (w >= 3840 ? 110 : 95));
-        }).catch(() => fin(false));
-      } catch (_) { fin(false); }
-    });
+        const sup = await VideoEncoder.isConfigSupported(cfg);
+        if (sup && sup.supported) supportedCfg = sup.config || cfg;
+      } catch (_) {}
+      if (!supportedCfg) continue;
+      const ok = await new Promise((resolve) => {
+        let doneFlag = false, outs = 0, enc = null;
+        const c = document.createElement('canvas'); c.width = w; c.height = h;
+        const ctx = c.getContext('2d', { alpha: false });
+        const fin = (v) => {
+          if (doneFlag) return;
+          doneFlag = true; clearTimeout(tm);
+          try { if (enc && enc.state !== 'closed') enc.close(); } catch (_) {}
+          try { c.width = 0; c.height = 0; } catch (_) {}
+          resolve(v);
+        };
+        const tm = setTimeout(() => fin(false), 2600);
+        try {
+          enc = new VideoEncoder({ output: () => { outs++; }, error: () => fin(false) });
+          enc.configure(supportedCfg);
+          const t0 = performance.now();
+          (async () => {
+            for (let i = 0; i < 4; i++) {
+              if (doneFlag) return;
+              ctx.fillStyle = i % 2 ? '#121826' : '#1e293b'; ctx.fillRect(0, 0, w, h);
+              const vf = new VideoFrame(c, { timestamp: i * 33333, duration: 33333 });
+              enc.encode(vf, { keyFrame: i === 0 }); vf.close();
+              await new Promise(r => setTimeout(r, 12));
+            }
+            await enc.flush();
+            fin(outs >= 3 && ((performance.now() - t0) / 4) <= maxAvgMs);
+          })().catch(() => fin(false));
+        } catch (_) { fin(false); }
+      });
+      if (ok) return codec;
+    }
+    return null;
   }
 
-  let pass4k = false, pass2k = false;
-  if (!lowRam && totalRamMB >= 11000 && availRamMB >= 3200 && (!nativeCap || nativeCap.hw4k)) {
-    pass4k = await kpStressEncodeRes(3840, 2160);
+  let hwCodec4k = null, hwCodec2k = null, hwCodec1080 = null;
+  if (!lowRam && totalRamMB >= 3600 && (!nativeCap || nativeCap.hw4k)) {
+    hwCodec4k = await kpStressHardwareCodec(3840, 2160);
   }
-  if (!pass4k && !lowRam && totalRamMB >= 7600 && availRamMB >= 2200 && (!nativeCap || nativeCap.hw2k)) {
-    pass2k = await kpStressEncodeRes(2560, 1440);
+  if (!lowRam && totalRamMB >= 3600 && (!nativeCap || nativeCap.hw2k || nativeCap.hw4k)) {
+    hwCodec2k = hwCodec4k ? hwCodec4k : await kpStressHardwareCodec(2560, 1440);
   }
-  const hw4k = pass4k;
-  const hw2k = pass2k || pass4k;
+  if (!lowRam) hwCodec1080 = await kpStressHardwareCodec(1920, 1080);
+  const hw4k = Boolean(hwCodec4k);
+  const hw2k = Boolean(hwCodec2k || hwCodec4k);
 
   let maxExportRes = 1080;
-  if (pass4k && benchMs < 16) {
-    maxExportRes = 2160;
-  } else if (pass2k && benchMs < 22) {
-    maxExportRes = 1440;
-  } else if (lowRam || totalRamMB < 3600) {
-    maxExportRes = 720;
-  }
+  if (hwCodec4k) maxExportRes = 2160;
+  else if (hwCodec2k) maxExportRes = 1440;
+  else if (lowRam || totalRamMB < 3400) maxExportRes = 720;
 
   const tier = maxExportRes >= 2160 ? 'flagship' : (maxExportRes >= 1440 ? 'high' : (maxExportRes >= 1080 ? 'mid' : 'low'));
   const prof = {
@@ -5133,6 +5156,9 @@ async function kpRunDeviceScanAndOptimize(forceRescan = false) {
     cpuCores,
     hw4k,
     hw2k,
+    hwCodec4k: hwCodec4k || '',
+    hwCodec2k: hwCodec2k || '',
+    hwCodec1080: hwCodec1080 || '',
     benchMs,
     maxExportRes,
     maxMediaDim: maxExportRes >= 2160 ? 2560 : (maxExportRes <= 720 ? 1280 : 1920),
