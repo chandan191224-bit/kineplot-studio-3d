@@ -1409,6 +1409,79 @@ engineJs = replaceExact(
   'independentSplitClipVerticalShift'
 );
 
+
+// V4.22 Same-Layer Zero-Overlap Enforcement (Horizontal Drag + Left/Right Trim)
+engineJs = replaceExact(
+  engineJs,
+  "    const laneRowMap = new Map();\n    items.forEach(({ kind, item, groupMembers, name, dispIdx, inGroup }) => {",
+  `    const getSameLanePeers = (k, it) => {
+      if (!it || !it.trackLaneId) return [];
+      const arr = k === 'element' ? state.elements : (k === 'connection' ? state.connections : []);
+      return arr
+        .filter(p => p.id !== it.id && p.trackLaneId === it.trackLaneId && (p.groupId || null) === (it.groupId || null))
+        .map(p => ({ id: p.id, s: p.startTime || 0, e: getElementEndTime(p) }))
+        .sort((a, b) => a.s - b.s);
+    };
+    const resolveNoOverlapStart = (k, it, wantS, dur) => {
+      const peers = getSameLanePeers(k, it);
+      if (!peers.length) return +Math.max(0, Math.min(MAX_TIMELINE_SEC - dur, wantS)).toFixed(2);
+      const fits = (st) => st >= 0 && st + dur <= MAX_TIMELINE_SEC && !peers.some(p => st < p.e - 0.005 && st + dur > p.s + 0.005);
+      const clamped = Math.max(0, Math.min(MAX_TIMELINE_SEC - dur, wantS));
+      if (fits(clamped)) return +clamped.toFixed(2);
+      const cands = [];
+      for (const p of peers) {
+        if (fits(p.s - dur)) cands.push(p.s - dur);
+        if (fits(p.e)) cands.push(p.e);
+      }
+      if (fits(0)) cands.push(0);
+      if (cands.length) {
+        cands.sort((a, b) => Math.abs(a - clamped) - Math.abs(b - clamped));
+        return +cands[0].toFixed(2);
+      }
+      return +(it.startTime || 0).toFixed(2);
+    };
+    const laneRowMap = new Map();
+    items.forEach(({ kind, item, groupMembers, name, dispIdx, inGroup }) => {`,
+  'addSameLaneCollisionHelpers'
+);
+
+// Clamp Left Trim (hLeft) so it cannot cross previous peer's end on the same layer
+engineJs = replaceExact(
+  engineJs,
+  "            const snappedS = snapTimelineTime(origStart + dt, m, item.id);\r\n            dt = Math.max(isVid ? -origOff : -origStart, Math.min(origEnd - origStart - 0.2, snappedS - origStart));",
+  `            const snappedS = snapTimelineTime(origStart + dt, m, item.id);
+            const _prevPeers = getSameLanePeers(kind, item).filter(p => p.e <= origStart + 0.05);
+            const _minLaneS = _prevPeers.length ? _prevPeers[_prevPeers.length - 1].e : 0;
+            const _minDt = Math.max(isVid ? -origOff : -origStart, _minLaneS - origStart);
+            dt = Math.max(_minDt, Math.min(origEnd - origStart - 0.2, snappedS - origStart));`,
+  'clampLeftTrimNoOverlap'
+);
+
+// Clamp Right Trim (hRight) so it cannot cross next peer's start on the same layer
+engineJs = replaceExact(
+  engineJs,
+  "            const rawEnd = Math.max(sT + 0.2, Math.min(MAX_TIMELINE_SEC, sT + origDur + dt));\r\n            const snappedEnd = snapTimelineTime(rawEnd, m, item.id);\r\n            item.clipDuration = +Math.max(0.2, snappedEnd - sT).toFixed(2);",
+  `            const _nextPeers = getSameLanePeers(kind, item).filter(p => p.s >= sT + 0.15);
+            const _maxLaneE = _nextPeers.length ? _nextPeers[0].s : MAX_TIMELINE_SEC;
+            const rawEnd = Math.max(sT + 0.2, Math.min(_maxLaneE, sT + origDur + dt));
+            const snappedEnd = Math.min(_maxLaneE, snapTimelineTime(rawEnd, m, item.id));
+            item.clipDuration = +Math.max(0.2, snappedEnd - sT).toFixed(2);`,
+  'clampRightTrimNoOverlap'
+);
+
+// Clamp Horizontal Bar Drag on the same layer (only when not dragging vertically onto another row!)
+engineJs = replaceExact(
+  engineJs,
+  "            const rawBarT = Math.max(0, Math.min(MAX_TIMELINE_SEC - 0.3, origT + dt));\r\n            item.startTime = snapTimelineTime(rawBarT, m, item.id);",
+  `            const rawBarT = Math.max(0, Math.min(MAX_TIMELINE_SEC - 0.3, origT + dt));
+            const snappedBarT = snapTimelineTime(rawBarT, m, item.id);
+            const barDur = isBoardItem ? Math.max(0.2, getElementEndTime(item) - (item.startTime || 0)) : (item.duration || 1);
+            item.startTime = (isBoardItem && !verticalMoved)
+              ? resolveNoOverlapStart(kind, item, snappedBarT, barDur)
+              : snappedBarT;`,
+  'clampHorizontalDragNoOverlap'
+);
+
 // Native Android bridge for Save Project JSON
 engineJs = replaceExact(
   engineJs,
