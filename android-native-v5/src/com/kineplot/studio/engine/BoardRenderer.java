@@ -3,6 +3,7 @@ package com.kineplot.studio.engine;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.BitmapShader;
 import android.graphics.Camera;
 import android.graphics.Canvas;
 import android.graphics.Color;
@@ -12,11 +13,9 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RadialGradient;
-import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
-import android.media.MediaMetadataRetriever;
 import android.net.Uri;
 import android.util.LruCache;
 
@@ -29,18 +28,29 @@ import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class BoardRenderer {
+    public static final int HANDLE_NONE = 0;
+    public static final int HANDLE_ROTATE = 1;
+    public static final int HANDLE_RESIZE_BR = 2;
+    public static final int HANDLE_RESIZE_TL = 3;
+
     private final Context ctx;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Camera cam3d = new Camera();
+    private final Camera elCam3d = new Camera();
     private final Matrix viewMatrix = new Matrix();
     private final Matrix invMatrix = new Matrix();
+    private final Matrix elTiltMatrix = new Matrix();
 
-    // Bounded memory caches (prevents OOM even with many photos & videos)
-    private final LruCache<String, Bitmap> imageCache = new LruCache<String, Bitmap>(24 * 1024) {
+    private BitmapShader corkShader;
+
+    private final LruCache<String, Bitmap> imageCache = new LruCache<String, Bitmap>(28 * 1024) {
         @Override
         protected int sizeOf(String key, Bitmap value) {
             return Math.max(1, value.getByteCount() / 1024);
@@ -50,16 +60,34 @@ public class BoardRenderer {
     private final Map<String, Bitmap> videoFrameCache = new HashMap<>();
     private final Map<String, Long> videoLastUs = new HashMap<>();
     private final Map<String, Boolean> videoBusy = new HashMap<>();
-    private final java.util.concurrent.ExecutorService previewDecodePool = java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final ExecutorService previewDecodePool = Executors.newSingleThreadExecutor();
     private Runnable onAsyncFrameReady;
 
     public BoardRenderer(Context context) {
         this.ctx = context.getApplicationContext();
+        initCorkPattern();
     }
 
-    public void setOnAsyncFrameReady(Runnable cb) {
-        this.onAsyncFrameReady = cb;
+    private void initCorkPattern() {
+        Bitmap tile = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(tile);
+        c.drawColor(0xFF7A5432);
+        Paint p = new Paint();
+        Random rng = new Random(1337);
+        int[] tones = {0xFF6B4628, 0xFF8C623B, 0xFF5D3A1F, 0xFF9C7248, 0xFF4F3018};
+        for (int i = 0; i < 620; i++) {
+            p.setColor(tones[rng.nextInt(tones.length)]);
+            p.setAlpha(90 + rng.nextInt(120));
+            float x = rng.nextFloat() * 128f;
+            float y = rng.nextFloat() * 128f;
+            float rx = 1.5f + rng.nextFloat() * 5.5f;
+            float ry = 1.0f + rng.nextFloat() * 3.5f;
+            c.drawOval(new RectF(x, y, x + rx, y + ry), p);
+        }
+        corkShader = new BitmapShader(tile, Shader.TileMode.REPEAT, Shader.TileMode.REPEAT);
     }
+
+    public void setOnAsyncFrameReady(Runnable cb) { this.onAsyncFrameReady = cb; }
 
     public void releaseMediaCaches() {
         imageCache.evictAll();
@@ -104,6 +132,28 @@ public class BoardRenderer {
         return new float[]{0f, 0f};
     }
 
+    public int hitTestHandle(float sx, float sy, int width, int height, ProjectModel.Project proj,
+                             ProjectModel.CameraState cam, ProjectModel.BoardElement el, float timeSec) {
+        if (el == null) return HANDLE_NONE;
+        float[] pt = screenToBoard(sx, sy, width, height, proj, cam);
+        float[] tr = el.evaluateTransform(timeSec);
+        float dx = pt[0] - tr[0];
+        float dy = pt[1] - tr[1];
+        double rad = Math.toRadians(-tr[3]);
+        float lx = (float) (dx * Math.cos(rad) - dy * Math.sin(rad));
+        float ly = (float) (dx * Math.sin(rad) + dy * Math.cos(rad));
+        float hw = el.width * 0.5f * tr[4] + 8f;
+        float hh = el.height * 0.5f * tr[4] + 8f;
+
+        // Top-center rotation knob
+        if (Math.hypot(lx, ly - (-hh - 36f)) <= 28f) return HANDLE_ROTATE;
+        // Bottom-right resize knob
+        if (Math.hypot(lx - hw, ly - hh) <= 28f) return HANDLE_RESIZE_BR;
+        // Top-left resize knob
+        if (Math.hypot(lx - (-hw), ly - (-hh)) <= 28f) return HANDLE_RESIZE_TL;
+        return HANDLE_NONE;
+    }
+
     public ProjectModel.BoardElement hitTest(float sx, float sy, int width, int height, ProjectModel.Project proj, ProjectModel.CameraState cam, float timeSec) {
         float[] pt = screenToBoard(sx, sy, width, height, proj, cam);
         float bx = pt[0], by = pt[1];
@@ -112,12 +162,13 @@ public class BoardRenderer {
         for (ProjectModel.BoardElement el : sorted) {
             if (!el.visible) continue;
             if (timeSec < el.startSec || timeSec > el.endSec) continue;
-            float dx = bx - el.x;
-            float dy = by - el.y;
-            double rad = Math.toRadians(-el.rotation);
+            float[] tr = el.evaluateTransform(timeSec);
+            float dx = bx - tr[0];
+            float dy = by - tr[1];
+            double rad = Math.toRadians(-tr[3]);
             float lx = (float) (dx * Math.cos(rad) - dy * Math.sin(rad));
             float ly = (float) (dx * Math.sin(rad) + dy * Math.cos(rad));
-            if (Math.abs(lx) <= el.width * 0.5f && Math.abs(ly) <= el.height * 0.5f) {
+            if (Math.abs(lx) <= el.width * 0.5f * tr[4] && Math.abs(ly) <= el.height * 0.5f * tr[4]) {
                 return el;
             }
         }
@@ -127,65 +178,69 @@ public class BoardRenderer {
     public void renderFrame(Canvas canvas, int width, int height, ProjectModel.Project proj,
                             ProjectModel.CameraState cam, float timeSec,
                             String selectedId, boolean showGuides, boolean isExport) {
-        // 1. Background surface (Corkboard / Dark Grid / Slate)
+        // 1. Background Surface
         drawBoardBackground(canvas, width, height, proj.boardStyle);
 
         canvas.save();
         Matrix m = buildBoardMatrix(width, height, proj, cam);
         canvas.concat(m);
 
-        // Subtle board grid lines in world space
-        drawWorldGrid(canvas, proj.boardStyle);
+        // World Grid
+        if (proj.gridOpacity > 0.02f) {
+            drawWorldGrid(canvas, proj.boardStyle, proj.gridOpacity);
+        }
 
-        // Map visible elements for yarn connectors
         List<ProjectModel.BoardElement> activeEls = new ArrayList<>();
         Map<String, ProjectModel.BoardElement> elMap = new HashMap<>();
+        Map<String, float[]> trMap = new HashMap<>();
         for (ProjectModel.BoardElement el : proj.elements) {
             if (!el.visible) continue;
             if (timeSec < el.startSec || timeSec > el.endSec) continue;
             activeEls.add(el);
             elMap.put(el.id, el);
+            trMap.put(el.id, el.evaluateTransform(timeSec));
         }
         Collections.sort(activeEls, Comparator.comparingInt(e -> e.layerOrder));
 
         // 2. Render Elements
         for (ProjectModel.BoardElement el : activeEls) {
-            drawElement(canvas, el, timeSec, isExport);
+            drawElement(canvas, el, trMap.get(el.id), timeSec, isExport, proj.is3D);
         }
 
-        // 3. Render Yarn Connectors on top of elements
+        // 3. Render Yarn Connectors pinned to transformed tops
         for (ProjectModel.YarnConnection conn : proj.connections) {
             ProjectModel.BoardElement a = elMap.get(conn.fromId);
             ProjectModel.BoardElement b = elMap.get(conn.toId);
             if (a != null && b != null) {
-                drawYarnConnection(canvas, a, b, conn);
+                drawYarnConnection(canvas, a, trMap.get(a.id), b, trMap.get(b.id), conn);
             }
         }
 
-        // 4. Selection Gizmo (editor only)
+        // 4. Selection Gizmo with Resize & Rotate Handles (editor only)
         if (!isExport && selectedId != null && elMap.containsKey(selectedId)) {
-            drawSelectionBox(canvas, elMap.get(selectedId));
+            drawSelectionBox(canvas, elMap.get(selectedId), trMap.get(selectedId));
         }
 
         canvas.restore();
 
         // 5. Cinematic Vignette
-        paint.reset();
-        paint.setAntiAlias(true);
-        paint.setShader(new RadialGradient(
-                width * 0.5f, height * 0.5f, Math.max(width, height) * 0.72f,
-                new int[]{0x00000000, 0x30000000, 0xB8000000},
-                new float[]{0.35f, 0.72f, 1.0f},
-                Shader.TileMode.CLAMP
-        ));
-        canvas.drawRect(0, 0, width, height, paint);
-        paint.setShader(null);
+        if (proj.vignetteStrength > 0.02f) {
+            int edgeAlpha = Math.max(0, Math.min(235, Math.round(proj.vignetteStrength * 235)));
+            paint.reset();
+            paint.setAntiAlias(true);
+            paint.setShader(new RadialGradient(
+                    width * 0.5f, height * 0.5f, Math.max(width, height) * 0.72f,
+                    new int[]{0x00000000, (edgeAlpha / 3) << 24, edgeAlpha << 24},
+                    new float[]{0.32f, 0.70f, 1.0f},
+                    Shader.TileMode.CLAMP
+            ));
+            canvas.drawRect(0, 0, width, height, paint);
+            paint.setShader(null);
+        }
 
-        // 6. Rule-of-thirds guides (editor only)
+        // 6. Rule-of-thirds guides
         if (!isExport && showGuides) {
-            linePaint.reset();
-            linePaint.setColor(0x38FFFFFF);
-            linePaint.setStrokeWidth(1.5f);
+            linePaint.reset(); linePaint.setColor(0x40FFFFFF); linePaint.setStrokeWidth(1.5f);
             canvas.drawLine(width / 3f, 0, width / 3f, height, linePaint);
             canvas.drawLine(width * 2f / 3f, 0, width * 2f / 3f, height, linePaint);
             canvas.drawLine(0, height / 3f, width, height / 3f, linePaint);
@@ -196,121 +251,112 @@ public class BoardRenderer {
     private void drawBoardBackground(Canvas canvas, int w, int h, String style) {
         paint.reset();
         if ("dark_grid".equals(style)) {
-            paint.setShader(new RadialGradient(w * 0.5f, h * 0.5f, Math.max(w, h) * 0.7f,
-                    0xFF1A2230, 0xFF0B0F17, Shader.TileMode.CLAMP));
+            paint.setShader(new RadialGradient(w * 0.5f, h * 0.5f, Math.max(w, h) * 0.7f, 0xFF1A2332, 0xFF0A0E16, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+        } else if ("blueprint".equals(style)) {
+            paint.setShader(new RadialGradient(w * 0.5f, h * 0.5f, Math.max(w, h) * 0.7f, 0xFF103159, 0xFF07162B, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+        } else if ("chalkboard".equals(style)) {
+            paint.setShader(new RadialGradient(w * 0.5f, h * 0.5f, Math.max(w, h) * 0.7f, 0xFF203329, 0xFF0D1712, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
         } else if ("slate".equals(style)) {
-            paint.setShader(new RadialGradient(w * 0.5f, h * 0.5f, Math.max(w, h) * 0.7f,
-                    0xFF23272F, 0xFF101318, Shader.TileMode.CLAMP));
+            paint.setShader(new RadialGradient(w * 0.5f, h * 0.5f, Math.max(w, h) * 0.7f, 0xFF262B35, 0xFF11141A, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+        } else if ("studio_black".equals(style)) {
+            canvas.drawColor(0xFF05070B);
         } else {
-            // Classic Detective Corkboard
-            paint.setShader(new RadialGradient(w * 0.5f, h * 0.5f, Math.max(w, h) * 0.7f,
-                    0xFF8C6239, 0xFF422A16, Shader.TileMode.CLAMP));
+            // Realistic Procedural Corkboard + warm overhead lamp
+            paint.setShader(corkShader);
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(new RadialGradient(w * 0.5f, h * 0.42f, Math.max(w, h) * 0.72f,
+                    0x38FFD9A0, 0x99241308, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
         }
-        canvas.drawRect(0, 0, w, h, paint);
         paint.setShader(null);
     }
 
-    private void drawWorldGrid(Canvas canvas, String style) {
-        linePaint.reset();
-        linePaint.setAntiAlias(true);
-        linePaint.setStrokeWidth(1.2f);
-        linePaint.setColor("cork".equals(style) ? 0x16000000 : 0x1E7CA8FF);
-        float step = 100f;
-        for (float x = -1400; x <= 1400; x += step) {
-            canvas.drawLine(x, -900, x, 900, linePaint);
-        }
-        for (float y = -900; y <= 900; y += step) {
-            canvas.drawLine(-1400, y, 1400, y, linePaint);
-        }
+    private void drawWorldGrid(Canvas canvas, String style, float alpha) {
+        linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setStrokeWidth(1.2f);
+        int a = Math.max(4, Math.min(180, Math.round(alpha * 180)));
+        int rgb = "cork".equals(style) ? 0x000000 : ("blueprint".equals(style) ? 0x81D4FA : 0x7CA8FF);
+        linePaint.setColor((a << 24) | rgb);
+        for (float x = -1400; x <= 1400; x += 100f) canvas.drawLine(x, -900, x, 900, linePaint);
+        for (float y = -900; y <= 900; y += 100f) canvas.drawLine(-1400, y, 1400, y, linePaint);
     }
 
-    private void drawElement(Canvas canvas, ProjectModel.BoardElement el, float timeSec, boolean isExport) {
-        canvas.save();
-        canvas.translate(el.x, el.y);
-        canvas.rotate(el.rotation);
+    private void drawElement(Canvas canvas, ProjectModel.BoardElement el, float[] tr, float timeSec, boolean isExport, boolean is3D) {
+        float x = tr[0], y = tr[1], z = tr[2], rot = tr[3], sc = tr[4], op = tr[5];
+        if (op <= 0.01f || sc <= 0.01f) return;
+
+        int saveCount = canvas.save();
+        float zScale = is3D ? Math.max(0.4f, 1f + (z / 800f)) : 1f;
+        canvas.translate(x, y);
+        if (is3D && (Math.abs(el.tiltX) > 0.1f || Math.abs(el.tiltY) > 0.1f)) {
+            elCam3d.save();
+            elCam3d.rotateX(el.tiltX);
+            elCam3d.rotateY(el.tiltY);
+            elCam3d.getMatrix(elTiltMatrix);
+            elCam3d.restore();
+            canvas.concat(elTiltMatrix);
+        }
+        canvas.rotate(rot);
+        canvas.scale(sc * zScale, sc * zScale);
 
         float hw = el.width * 0.5f;
         float hh = el.height * 0.5f;
         RectF rect = new RectF(-hw, -hh, hw, hh);
 
-        // Drop shadow for cards
-        if (!"marker_circle".equals(el.type) && !"text".equals(el.type)) {
-            paint.reset();
-            paint.setAntiAlias(true);
-            paint.setColor(0x66000000);
-            canvas.drawRoundRect(new RectF(-hw + 8, -hh + 12, hw + 8, hh + 12), 6, 6, paint);
+        if (op < 0.99f) {
+            canvas.saveLayerAlpha(-hw - 30, -hh - 30, hw + 30, hh + 30, Math.round(op * 255));
+        }
+
+        boolean hasCardShadow = !"marker_circle".equals(el.type) && !"stamp".equals(el.type)
+                && !"highlighter".equals(el.type) && !"arrow".equals(el.type) && !"text".equals(el.type);
+        if (hasCardShadow) {
+            paint.reset(); paint.setAntiAlias(true); paint.setColor(0x66000000);
+            float shOff = 10f + Math.max(0f, z * 0.08f);
+            canvas.drawRoundRect(new RectF(-hw + shOff, -hh + shOff + 4, hw + shOff, hh + shOff + 4), 6, 6, paint);
         }
 
         switch (el.type) {
-            case "polaroid":
-                drawPolaroid(canvas, rect, el);
-                break;
-            case "sticky":
-                drawSticky(canvas, rect, el);
-                break;
-            case "dossier":
-                drawDossier(canvas, rect, el);
-                break;
-            case "audio_card":
-                drawAudioCard(canvas, rect, el, timeSec);
-                break;
-            case "radar":
-                drawRadarCard(canvas, rect, el, timeSec);
-                break;
-            case "marker_circle":
-                drawMarkerCircle(canvas, rect, el, timeSec);
-                break;
-            case "image":
-                drawImageCard(canvas, rect, el);
-                break;
-            case "video":
-                drawVideoCard(canvas, rect, el, timeSec, isExport);
-                break;
-            default:
-                drawTextBadge(canvas, rect, el);
-                break;
+            case "polaroid": drawPolaroid(canvas, rect, el); break;
+            case "sticky": drawSticky(canvas, rect, el); break;
+            case "dossier": drawDossier(canvas, rect, el); break;
+            case "audio_card": drawAudioCard(canvas, rect, el, timeSec); break;
+            case "radar": drawRadarCard(canvas, rect, el, timeSec); break;
+            case "marker_circle": drawMarkerCircle(canvas, rect, el, timeSec); break;
+            case "stamp": drawStamp(canvas, rect, el); break;
+            case "highlighter": drawHighlighter(canvas, rect, el, timeSec); break;
+            case "newspaper": drawNewspaper(canvas, rect, el); break;
+            case "arrow": drawArrow(canvas, rect, el, timeSec); break;
+            case "image": drawImageCard(canvas, rect, el); break;
+            case "video": drawVideoCard(canvas, rect, el, timeSec, isExport); break;
+            default: drawTextBadge(canvas, rect, el); break;
         }
-
-        canvas.restore();
+        canvas.restoreToCount(saveCount);
     }
 
     private void drawPushPin(Canvas canvas, float cx, float cy, int color) {
-        paint.reset();
-        paint.setAntiAlias(true);
-        paint.setColor(0x55000000);
-        canvas.drawCircle(cx + 3, cy + 4, 8, paint);
-        paint.setColor(color);
-        canvas.drawCircle(cx, cy, 8, paint);
-        paint.setColor(0x99FFFFFF);
-        canvas.drawCircle(cx - 2.5f, cy - 2.5f, 2.8f, paint);
+        paint.reset(); paint.setAntiAlias(true);
+        paint.setColor(0x55000000); canvas.drawCircle(cx + 3, cy + 4, 8, paint);
+        paint.setColor(color); canvas.drawCircle(cx, cy, 8, paint);
+        paint.setColor(0xAAFFFFFF); canvas.drawCircle(cx - 2.5f, cy - 2.5f, 2.8f, paint);
     }
 
     private void drawPolaroid(Canvas canvas, RectF r, ProjectModel.BoardElement el) {
-        paint.reset(); paint.setAntiAlias(true);
-        paint.setColor(0xFFF3EFE6);
+        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFFF3EFE6);
         canvas.drawRoundRect(r, 4, 4, paint);
-
         RectF photo = new RectF(r.left + 14, r.top + 16, r.right - 14, r.bottom - 56);
-        paint.setColor(0xFF1A2524);
-        canvas.drawRect(photo, paint);
-
-        // Silhouette portrait
+        paint.setColor(0xFF1A2524); canvas.drawRect(photo, paint);
         paint.setColor(0xFF334945);
         canvas.drawCircle(photo.centerX(), photo.centerY() - 18, Math.min(photo.width(), photo.height()) * 0.22f, paint);
         canvas.drawOval(new RectF(photo.centerX() - 48, photo.centerY() + 14, photo.centerX() + 48, photo.bottom + 26), paint);
-
-        // Red stamp strip
-        paint.setColor(0xFFD32F2F);
+        paint.setColor(el.accentColor != 0 ? el.accentColor : 0xFFD32F2F);
         canvas.drawRect(r.left + 14, r.bottom - 62, r.right - 14, r.bottom - 42, paint);
-        textPaint.reset(); textPaint.setAntiAlias(true);
-        textPaint.setColor(Color.WHITE);
-        textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        textPaint.setTextSize(12);
-        textPaint.setTextAlign(Paint.Align.CENTER);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(Color.WHITE);
+        textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); textPaint.setTextSize(12); textPaint.setTextAlign(Paint.Align.CENTER);
         canvas.drawText(el.body.isEmpty() ? "EVIDENCE" : el.body, r.centerX(), r.bottom - 48, textPaint);
-
-        textPaint.setColor(0xFF222222);
-        textPaint.setTextSize(16);
+        textPaint.setColor(0xFF222222); textPaint.setTextSize(16);
         canvas.drawText(el.title, r.centerX(), r.bottom - 16, textPaint);
         drawPushPin(canvas, r.centerX(), r.top + 10, 0xFFE53935);
     }
@@ -318,75 +364,93 @@ public class BoardRenderer {
     private void drawSticky(Canvas canvas, RectF r, ProjectModel.BoardElement el) {
         paint.reset(); paint.setAntiAlias(true);
         paint.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom, 0xFFFFF59D, 0xFFFBC02D, Shader.TileMode.CLAMP));
-        canvas.drawRect(r, paint);
-        paint.setShader(null);
-
-        textPaint.reset(); textPaint.setAntiAlias(true);
-        textPaint.setColor(0xFF261F10);
-        textPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD));
-        textPaint.setTextSize(20);
+        canvas.drawRect(r, paint); paint.setShader(null);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(0xFF261F10);
+        textPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD)); textPaint.setTextSize(20);
         canvas.drawText(el.title, r.left + 18, r.top + 44, textPaint);
-
-        textPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC));
-        textPaint.setTextSize(15);
-        String[] lines = el.body.split("\n");
+        textPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC)); textPaint.setTextSize(15);
         float y = r.top + 74;
-        for (String line : lines) {
-            canvas.drawText(line, r.left + 18, y, textPaint);
-            y += 22;
-        }
+        for (String line : el.body.split("\n")) { canvas.drawText(line, r.left + 18, y, textPaint); y += 22; }
         drawPushPin(canvas, r.centerX(), r.top + 12, 0xFFE53935);
     }
 
     private void drawDossier(Canvas canvas, RectF r, ProjectModel.BoardElement el) {
-        paint.reset(); paint.setAntiAlias(true);
-        paint.setColor(0xFFF5F1E6);
+        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFFF5F1E6);
         canvas.drawRoundRect(r, 3, 3, paint);
-
-        // Top classified header
-        textPaint.reset(); textPaint.setAntiAlias(true);
-        textPaint.setColor(0xFFB71C1C);
-        textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        textPaint.setTextSize(15);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(0xFFB71C1C);
+        textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); textPaint.setTextSize(15);
         canvas.drawText(el.title, r.left + 16, r.top + 38, textPaint);
-
-        // Yellow highlighter band
-        paint.setColor(0xAAFFEE58);
-        canvas.drawRect(r.left + 14, r.top + 72, r.right - 22, r.top + 96, paint);
-
-        textPaint.setColor(0xFF242424);
-        textPaint.setTypeface(Typeface.MONOSPACE);
-        textPaint.setTextSize(12);
-        String[] lines = el.body.split("\n");
+        paint.setColor(0xAAFFEE58); canvas.drawRect(r.left + 14, r.top + 72, r.right - 22, r.top + 96, paint);
+        textPaint.setColor(0xFF242424); textPaint.setTypeface(Typeface.MONOSPACE); textPaint.setTextSize(12);
         float y = r.top + 66;
-        for (String line : lines) {
-            canvas.drawText(line, r.left + 16, y, textPaint);
-            y += 24;
-        }
-        // Redaction bar
-        paint.setColor(0xFF111111);
-        canvas.drawRect(r.left + 16, r.bottom - 48, r.left + 115, r.bottom - 32, paint);
+        for (String line : el.body.split("\n")) { canvas.drawText(line, r.left + 16, y, textPaint); y += 24; }
+        paint.setColor(0xFF111111); canvas.drawRect(r.left + 16, r.bottom - 48, r.left + 115, r.bottom - 32, paint);
         drawPushPin(canvas, r.centerX(), r.top + 10, 0xFFE53935);
     }
 
-    private void drawAudioCard(Canvas canvas, RectF r, ProjectModel.BoardElement el, float timeSec) {
-        paint.reset(); paint.setAntiAlias(true);
-        paint.setColor(0xFF141B29);
-        canvas.drawRoundRect(r, 6, 6, paint);
-        linePaint.reset(); linePaint.setAntiAlias(true);
-        linePaint.setStyle(Paint.Style.STROKE); linePaint.setStrokeWidth(2f); linePaint.setColor(0xFF2A3B58);
-        canvas.drawRoundRect(r, 6, 6, linePaint);
+    private void drawNewspaper(Canvas canvas, RectF r, ProjectModel.BoardElement el) {
+        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFFEAE3D2);
+        canvas.drawRect(r, paint);
+        paint.setColor(0xFF1A1A1A);
+        canvas.drawRect(r.left + 14, r.top + 36, r.right - 14, r.top + 39, paint);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(0xFF141414);
+        textPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD)); textPaint.setTextSize(18);
+        textPaint.setTextAlign(Paint.Align.CENTER);
+        canvas.drawText(el.title, r.centerX(), r.top + 28, textPaint);
+        textPaint.setTextAlign(Paint.Align.LEFT); textPaint.setTextSize(12);
+        textPaint.setTypeface(Typeface.SERIF);
+        float y = r.top + 62;
+        for (String line : el.body.split("\n")) { canvas.drawText(line, r.left + 16, y, textPaint); y += 20; }
+        drawPushPin(canvas, r.centerX(), r.top + 10, 0xFFE53935);
+    }
 
-        textPaint.reset(); textPaint.setAntiAlias(true);
-        textPaint.setColor(0xFF64B5F6);
+    private void drawStamp(Canvas canvas, RectF r, ProjectModel.BoardElement el) {
+        int col = el.accentColor != 0 ? el.accentColor : 0xFFD50000;
+        linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setStyle(Paint.Style.STROKE);
+        linePaint.setStrokeWidth(5f); linePaint.setColor(col);
+        canvas.drawRoundRect(r, 8, 8, linePaint);
+        linePaint.setStrokeWidth(2f);
+        canvas.drawRoundRect(new RectF(r.left + 6, r.top + 6, r.right - 6, r.bottom - 6), 5, 5, linePaint);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(col);
         textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        textPaint.setTextSize(13);
-        canvas.drawText("● WIRE TAP • " + el.title, r.left + 16, r.top + 28, textPaint);
+        textPaint.setTextAlign(Paint.Align.CENTER); textPaint.setTextSize(26);
+        canvas.drawText(el.title, r.centerX(), r.centerY() + 9, textPaint);
+    }
 
-        // Animated waveform
+    private void drawHighlighter(Canvas canvas, RectF r, ProjectModel.BoardElement el, float timeSec) {
+        float prog = Math.max(0f, Math.min(1f, (timeSec - el.startSec) / 0.55f));
+        paint.reset(); paint.setAntiAlias(true);
+        paint.setColor(0xAAFFEE58);
+        canvas.drawRoundRect(new RectF(r.left, r.top, r.left + r.width() * prog, r.bottom), 4, 4, paint);
+    }
+
+    private void drawArrow(Canvas canvas, RectF r, ProjectModel.BoardElement el, float timeSec) {
+        float prog = Math.max(0f, Math.min(1f, (timeSec - el.startSec) / 0.45f));
+        int col = el.accentColor != 0 ? el.accentColor : 0xFFFF3D00;
+        linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setStyle(Paint.Style.STROKE);
+        linePaint.setStrokeWidth(7f); linePaint.setStrokeCap(Paint.Cap.ROUND); linePaint.setColor(col);
+        float xEnd = r.left + r.width() * prog;
+        canvas.drawLine(r.left, r.centerY(), xEnd, r.centerY(), linePaint);
+        if (prog > 0.7f) {
+            Path head = new Path();
+            head.moveTo(xEnd - 24, r.centerY() - 18);
+            head.lineTo(xEnd, r.centerY());
+            head.lineTo(xEnd - 24, r.centerY() + 18);
+            canvas.drawPath(head, linePaint);
+        }
+    }
+
+    private void drawAudioCard(Canvas canvas, RectF r, ProjectModel.BoardElement el, float timeSec) {
+        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFF141B29);
+        canvas.drawRoundRect(r, 6, 6, paint);
+        linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setStyle(Paint.Style.STROKE);
+        linePaint.setStrokeWidth(2f); linePaint.setColor(0xFF2A3B58);
+        canvas.drawRoundRect(r, 6, 6, linePaint);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(0xFF64B5F6);
+        textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); textPaint.setTextSize(13);
+        canvas.drawText("● WIRE TAP • " + el.title, r.left + 16, r.top + 28, textPaint);
         float midY = r.top + r.height() * 0.46f;
-        int bars = 36;
-        float barW = (r.width() - 32) / bars;
+        int bars = 36; float barW = (r.width() - 32) / bars;
         paint.setColor(0xFF4FC3F7);
         for (int i = 0; i < bars; i++) {
             float phase = i * 0.45f + timeSec * 5.2f;
@@ -395,40 +459,25 @@ public class BoardRenderer {
             float x = r.left + 16 + i * barW;
             canvas.drawRect(x, midY - bh * 0.5f, x + barW * 0.58f, midY + bh * 0.5f, paint);
         }
-
-        textPaint.setColor(0xFFDDE7F5);
-        textPaint.setTypeface(Typeface.SANS_SERIF);
-        textPaint.setTextSize(12);
+        textPaint.setColor(0xFFDDE7F5); textPaint.setTypeface(Typeface.SANS_SERIF); textPaint.setTextSize(12);
         String quote = el.body.length() > 54 ? el.body.substring(0, 54) + "…" : el.body;
         canvas.drawText(quote, r.left + 16, r.bottom - 22, textPaint);
         drawPushPin(canvas, r.centerX(), r.top + 10, 0xFF29B6F6);
     }
 
     private void drawRadarCard(Canvas canvas, RectF r, ProjectModel.BoardElement el, float timeSec) {
-        paint.reset(); paint.setAntiAlias(true);
-        paint.setColor(0xFF101D29);
+        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFF101D29);
         canvas.drawRoundRect(r, 6, 6, paint);
-
-        linePaint.reset(); linePaint.setAntiAlias(true);
-        linePaint.setColor(0x334FC3F7); linePaint.setStrokeWidth(1f);
+        linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setColor(0x334FC3F7); linePaint.setStrokeWidth(1f);
         for (float x = r.left + 20; x < r.right; x += 28) canvas.drawLine(x, r.top + 12, x, r.bottom - 38, linePaint);
         for (float y = r.top + 18; y < r.bottom - 38; y += 28) canvas.drawLine(r.left + 12, y, r.right - 12, y, linePaint);
-
         float cx = r.centerX(), cy = r.centerY() - 14;
-        linePaint.setStyle(Paint.Style.STROKE);
-        linePaint.setColor(0x884FC3F7); linePaint.setStrokeWidth(1.5f);
+        linePaint.setStyle(Paint.Style.STROKE); linePaint.setColor(0x884FC3F7); linePaint.setStrokeWidth(1.5f);
         canvas.drawCircle(cx, cy, 42, linePaint);
-        float pulse = ((timeSec * 36f) % 52f);
-        linePaint.setColor(0xAAEF5350);
-        canvas.drawCircle(cx, cy, pulse, linePaint);
-
-        paint.setColor(0xFFEF5350);
-        canvas.drawCircle(cx, cy, 5, paint);
-
-        textPaint.reset(); textPaint.setAntiAlias(true);
-        textPaint.setColor(0xFF81D4FA);
-        textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-        textPaint.setTextSize(13);
+        linePaint.setColor(0xAAEF5350); canvas.drawCircle(cx, cy, ((timeSec * 36f) % 52f), linePaint);
+        paint.setColor(0xFFEF5350); canvas.drawCircle(cx, cy, 5, paint);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(0xFF81D4FA);
+        textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); textPaint.setTextSize(13);
         canvas.drawText(el.title, r.left + 14, r.bottom - 22, textPaint);
         textPaint.setTextSize(10); textPaint.setColor(0xAAFFFFFF);
         canvas.drawText(el.body, r.left + 14, r.bottom - 8, textPaint);
@@ -437,25 +486,21 @@ public class BoardRenderer {
 
     private void drawMarkerCircle(Canvas canvas, RectF r, ProjectModel.BoardElement el, float timeSec) {
         float prog = Math.max(0f, Math.min(1f, (timeSec - el.startSec) / 0.65f));
-        linePaint.reset(); linePaint.setAntiAlias(true);
-        linePaint.setStyle(Paint.Style.STROKE);
-        linePaint.setStrokeWidth(7f);
-        linePaint.setStrokeCap(Paint.Cap.ROUND);
+        linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setStyle(Paint.Style.STROKE);
+        linePaint.setStrokeWidth(7f); linePaint.setStrokeCap(Paint.Cap.ROUND);
         linePaint.setColor(el.accentColor != 0 ? el.accentColor : 0xFFD50000);
         canvas.drawArc(r, -110f, 380f * prog, false, linePaint);
     }
 
     private void drawImageCard(Canvas canvas, RectF r, ProjectModel.BoardElement el) {
-        paint.reset(); paint.setAntiAlias(true);
-        paint.setColor(0xFFF4F1EA);
+        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFFF4F1EA);
         canvas.drawRoundRect(r, 4, 4, paint);
         RectF inner = new RectF(r.left + 8, r.top + 8, r.right - 8, r.bottom - 8);
         Bitmap bmp = loadBitmapSafe(el.mediaUri);
         if (bmp != null && !bmp.isRecycled()) {
             canvas.drawBitmap(bmp, null, inner, paint);
         } else {
-            paint.setColor(0xFF263238);
-            canvas.drawRect(inner, paint);
+            paint.setColor(0xFF263238); canvas.drawRect(inner, paint);
             textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(Color.WHITE);
             textPaint.setTextAlign(Paint.Align.CENTER); textPaint.setTextSize(16);
             canvas.drawText(el.title, r.centerX(), r.centerY(), textPaint);
@@ -464,18 +509,15 @@ public class BoardRenderer {
     }
 
     private void drawVideoCard(Canvas canvas, RectF r, ProjectModel.BoardElement el, float timeSec, boolean isExport) {
-        paint.reset(); paint.setAntiAlias(true);
-        paint.setColor(0xFF0E1218);
+        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFF0E1218);
         canvas.drawRoundRect(r, 6, 6, paint);
         RectF inner = new RectF(r.left + 6, r.top + 6, r.right - 6, r.bottom - 6);
-
         float localSec = Math.max(0f, (timeSec - el.startSec) + el.mediaTrimStart);
         Bitmap frame = getVideoFrame(el.mediaUri, localSec, isExport);
         if (frame != null && !frame.isRecycled()) {
             canvas.drawBitmap(frame, null, inner, paint);
         } else {
-            paint.setColor(0xFF1B2330);
-            canvas.drawRect(inner, paint);
+            paint.setColor(0xFF1B2330); canvas.drawRect(inner, paint);
             textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(0xFF90CAF9);
             textPaint.setTextAlign(Paint.Align.CENTER); textPaint.setTextSize(16);
             canvas.drawText("▶ VIDEO • " + el.title, r.centerX(), r.centerY(), textPaint);
@@ -483,39 +525,34 @@ public class BoardRenderer {
     }
 
     private void drawTextBadge(Canvas canvas, RectF r, ProjectModel.BoardElement el) {
-        paint.reset(); paint.setAntiAlias(true);
-        paint.setColor(0xDD111622);
+        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xDD111622);
         canvas.drawRoundRect(r, 8, 8, paint);
-        textPaint.reset(); textPaint.setAntiAlias(true);
-        textPaint.setColor(Color.WHITE);
+        linePaint.reset(); linePaint.setStyle(Paint.Style.STROKE); linePaint.setStrokeWidth(2f);
+        linePaint.setColor(el.accentColor != 0 ? el.accentColor : 0xFF42A5F5);
+        canvas.drawRoundRect(r, 8, 8, linePaint);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(Color.WHITE);
         textPaint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-        textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextSize(26);
+        textPaint.setTextAlign(Paint.Align.CENTER); textPaint.setTextSize(26);
         canvas.drawText(el.title, r.centerX(), r.centerY() + 9, textPaint);
     }
 
-    private void drawYarnConnection(Canvas canvas, ProjectModel.BoardElement a, ProjectModel.BoardElement b, ProjectModel.YarnConnection conn) {
-        float ax = a.x, ay = a.y - a.height * 0.5f + 10;
-        float bx = b.x, by = b.y - b.height * 0.5f + 10;
+    private void drawYarnConnection(Canvas canvas, ProjectModel.BoardElement a, float[] trA,
+                                    ProjectModel.BoardElement b, float[] trB, ProjectModel.YarnConnection conn) {
+        float ax = trA[0], ay = trA[1] - a.height * 0.5f * trA[4] + 10;
+        float bx = trB[0], by = trB[1] - b.height * 0.5f * trB[4] + 10;
         float mx = (ax + bx) * 0.5f;
         float my = (ay + by) * 0.5f + 22f;
 
-        Path path = new Path();
-        path.moveTo(ax, ay);
-        path.quadTo(mx, my, bx, by);
-
-        linePaint.reset(); linePaint.setAntiAlias(true);
-        linePaint.setStyle(Paint.Style.STROKE);
-        linePaint.setStrokeWidth(3.2f);
-        linePaint.setColor(conn.color);
+        Path path = new Path(); path.moveTo(ax, ay); path.quadTo(mx, my, bx, by);
+        linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setStyle(Paint.Style.STROKE);
+        linePaint.setStrokeWidth(3.2f); linePaint.setColor(conn.color);
         if (conn.dashed) linePaint.setPathEffect(new DashPathEffect(new float[]{12, 8}, 0));
         canvas.drawPath(path, linePaint);
 
         if (conn.label != null && !conn.label.isEmpty()) {
             textPaint.reset(); textPaint.setAntiAlias(true);
             textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
-            textPaint.setTextSize(11);
-            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setTextSize(11); textPaint.setTextAlign(Paint.Align.CENTER);
             float tw = textPaint.measureText(conn.label) + 18;
             RectF pill = new RectF(mx - tw * 0.5f, my - 11, mx + tw * 0.5f, my + 11);
             paint.reset(); paint.setAntiAlias(true); paint.setColor(0xE8101622);
@@ -523,22 +560,32 @@ public class BoardRenderer {
             linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setStyle(Paint.Style.STROKE);
             linePaint.setStrokeWidth(1.2f); linePaint.setColor(conn.color);
             canvas.drawRoundRect(pill, 4, 4, linePaint);
-            textPaint.setColor(Color.WHITE);
-            canvas.drawText(conn.label, mx, my + 4, textPaint);
+            textPaint.setColor(Color.WHITE); canvas.drawText(conn.label, mx, my + 4, textPaint);
         }
     }
 
-    private void drawSelectionBox(Canvas canvas, ProjectModel.BoardElement el) {
+    private void drawSelectionBox(Canvas canvas, ProjectModel.BoardElement el, float[] tr) {
         canvas.save();
-        canvas.translate(el.x, el.y);
-        canvas.rotate(el.rotation);
-        float hw = el.width * 0.5f + 6;
-        float hh = el.height * 0.5f + 6;
-        linePaint.reset(); linePaint.setAntiAlias(true);
-        linePaint.setStyle(Paint.Style.STROKE); linePaint.setStrokeWidth(2.6f); linePaint.setColor(0xFF42A5F5);
+        canvas.translate(tr[0], tr[1]);
+        canvas.rotate(tr[3]);
+        float hw = el.width * 0.5f * tr[4] + 8f;
+        float hh = el.height * 0.5f * tr[4] + 8f;
+
+        linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setStyle(Paint.Style.STROKE);
+        linePaint.setStrokeWidth(2.6f); linePaint.setColor(0xFF42A5F5);
         canvas.drawRect(-hw, -hh, hw, hh, linePaint);
-        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFF42A5F5);
-        float s = 7;
+
+        // Top Rotation Stem + Orange Rotate Knob (matching KinePlot V4 gizmo!)
+        linePaint.setColor(0xFFFFB74D);
+        canvas.drawLine(0, -hh, 0, -hh - 36f, linePaint);
+        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFFFF9800);
+        canvas.drawCircle(0, -hh - 36f, 14f, paint);
+        linePaint.setColor(Color.WHITE); linePaint.setStrokeWidth(2f);
+        canvas.drawCircle(0, -hh - 36f, 14f, linePaint);
+
+        // Corner Resize Handles
+        paint.setColor(0xFF42A5F5);
+        float s = 9f;
         canvas.drawRect(-hw - s, -hh - s, -hw + s, -hh + s, paint);
         canvas.drawRect(hw - s, -hh - s, hw + s, -hh + s, paint);
         canvas.drawRect(-hw - s, hh - s, -hw + s, hh + s, paint);
@@ -579,7 +626,6 @@ public class BoardRenderer {
         Bitmap cached = videoFrameCache.get(uriStr);
 
         if (isExport) {
-            // Fast sequential hardware MediaCodec decode (forward-only, zero per-frame GOP re-seek!)
             if (cached != null && !cached.isRecycled() && prevUs != null && Math.abs(prevUs - targetUs) < 16_000L) {
                 return cached;
             }
@@ -597,7 +643,6 @@ public class BoardRenderer {
             return cached;
         }
 
-        // LIVE PREVIEW: NEVER block UI thread! Return latest cached frame at 60fps & decode next frame async!
         boolean needFetch = (cached == null || cached.isRecycled() || prevUs == null || Math.abs(prevUs - targetUs) >= 48_000L);
         if (needFetch && !Boolean.TRUE.equals(videoBusy.get(uriStr))) {
             videoBusy.put(uriStr, Boolean.TRUE);
