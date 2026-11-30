@@ -2907,8 +2907,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
 /* === KINEPLOT FIRST-LAUNCH WELCOME & HARDWARE OPTIMIZER (ONE-TIME ONLY) === */
 (function kpInitFirstLaunchOnboarding() {
-  const OB_KEY = 'kineplot_onboarded_v5';
-  const PROF_KEY = 'kineplot_device_profile_v5';
+  const OB_KEY = 'kineplot_onboarded_v6';
+  const PROF_KEY = 'kineplot_device_profile_v6';
 
   function applyHubResLocks(prof) {
     if (!prof) return;
@@ -3104,9 +3104,13 @@ window.addEventListener('DOMContentLoaded', () => {
       maxFps: (tier === 'high' || tier === 'flagship') && benchMs <= 16 && totalRamMB >= 5500 ? 60 : 30,
       maxBitrate: tier === 'low' ? 10000000 : (tier === 'mid' ? 18000000 : 30000000),
       allowTurbo: (tier === 'high' || tier === 'flagship') && totalRamMB >= 5500,
-      safeMaxFileMB: Math.max(45, Math.min(320, Math.round(availRamMB * 0.16))),
-      warnFileMB: Math.max(30, Math.min(210, Math.round(availRamMB * 0.10))),
-      safeMaxDurationSec: tier === 'low' ? 120 : (tier === 'mid' ? 240 : 420),
+      safeMaxFileMB: Math.max(55, Math.min(360, Math.round(availRamMB * 0.18))),
+      warnFileMB: Math.max(35, Math.min(240, Math.round(availRamMB * 0.12))),
+      safeMaxDurationSec: tier === 'low' ? 120 : (tier === 'mid' ? 240 : (tier === 'high' ? 360 : 480)),
+      defaultRes: maxExportRes,
+      defaultFps: (tier === 'flagship' && benchMs <= 10 && totalRamMB >= 7500) ? 60 : 30,
+      defaultBitrate: maxExportRes >= 2160 ? 18000000 : (maxExportRes >= 1440 ? 18000000 : (maxExportRes >= 1080 ? 10000000 : 5000000)),
+      defaultThermal: (tier === 'low' || availRamMB < 1500) ? 'cool' : 'balanced',
       tier
     };
 
