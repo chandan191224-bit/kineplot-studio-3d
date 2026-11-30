@@ -141,7 +141,10 @@ engineJs = replaceExact(
         createdAt: Date.now(),
         blob
       };
-      await idbPut('exports', id, rec);
+      const isTooBigForIdb = window.KinePlotAndroid && (blob.size || 0) > 35 * 1024 * 1024;
+      if (!isTooBigForIdb) {
+        await idbPut('exports', id, rec);
+      }
       const url = URL.createObjectURL(blob);
       window.__KP_LAST_EXPORT = { ...rec, url };
       window.dispatchEvent(new CustomEvent('kineplot-export-ready', { detail: window.__KP_LAST_EXPORT }));
@@ -150,17 +153,22 @@ engineJs = replaceExact(
   function kpNativeSaveBlob(blob, filename, shareMode = false) {
     if (!window.KinePlotAndroid || !blob) return false;
     try {
+      const mime = blob.type || (filename.endsWith('.png') ? 'image/png' : filename.endsWith('.json') ? 'application/json' : 'video/mp4');
+      if (window.KinePlotAndroid.supportsStreamingSave && window.KinePlotAndroid.supportsStreamingSave() && location.hostname === '127.0.0.1') {
+        const endpoint = '/__kp_save?name=' + encodeURIComponent(filename) + '&mime=' + encodeURIComponent(mime) + '&share=' + (shareMode ? '1' : '0');
+        fetch(endpoint, { method: 'POST', body: blob }).catch((err) => {
+          console.warn('Streaming save error:', err);
+        });
+        return true;
+      }
+      if (blob.size > 8 * 1024 * 1024) return false;
       const r = new FileReader();
       r.onload = () => {
         try {
           const dataUrl = String(r.result || '');
           const b64 = dataUrl.includes(',') ? dataUrl.split(',')[1] : dataUrl;
-          const mime = blob.type || (filename.endsWith('.png') ? 'image/png' : filename.endsWith('.json') ? 'application/json' : 'video/mp4');
-          if (shareMode && window.KinePlotAndroid.shareFile) {
-            window.KinePlotAndroid.shareFile(b64, filename, mime);
-          } else if (window.KinePlotAndroid.saveFile) {
-            window.KinePlotAndroid.saveFile(b64, filename, mime);
-          }
+          if (shareMode && window.KinePlotAndroid.shareFile) window.KinePlotAndroid.shareFile(b64, filename, mime);
+          else if (window.KinePlotAndroid.saveFile) window.KinePlotAndroid.saveFile(b64, filename, mime);
         } catch (err) { console.warn('Native bridge error:', err); }
       };
       r.readAsDataURL(blob);
@@ -3600,13 +3608,29 @@ function kpCloseSelectPicker() {
 function kpPickSelect(selectId, val) {
   const sel = document.getElementById(selectId);
   if (!sel) return;
-  if ((selectId === 'exportRes' || selectId === 'resSelect') && window.__KP_DEVICE_PROFILE) {
-    const reqRes = parseInt(val, 10);
-    const maxRes = window.__KP_DEVICE_PROFILE.maxExportRes || 1080;
-    if (reqRes > maxRes) {
-      if (window.__KP_ENGINE && window.__KP_ENGINE.showToast) {
-        window.__KP_ENGINE.showToast(\`🔒 \${reqRes >= 2160 ? '4K' : reqRes + 'p'} locked — this phone supports up to \${maxRes}p smoothly\`);
+  const _dp = window.__KP_DEVICE_PROFILE;
+  if (_dp) {
+    const _toast = (m) => { if (window.__KP_ENGINE && window.__KP_ENGINE.showToast) window.__KP_ENGINE.showToast(m); };
+    if (selectId === 'exportRes' || selectId === 'resSelect') {
+      const reqRes = parseInt(val, 10), maxRes = _dp.maxExportRes || 1080;
+      if (Number.isFinite(reqRes) && reqRes > maxRes) {
+        _toast(\`🔒 \${reqRes >= 2160 ? '4K' : reqRes + 'p'} locked — safe max for this phone is \${maxRes >= 2160 ? '4K' : maxRes + 'p'}\`);
+        return;
       }
+    } else if (selectId === 'exportFps' || selectId === 'fpsSelect') {
+      const reqF = parseInt(val, 10), maxF = _dp.maxFps || 30;
+      if (Number.isFinite(reqF) && reqF > maxF) {
+        _toast(\`🔒 \${reqF} fps locked to prevent heating/crashes on this phone (max \${maxF} fps)\`);
+        return;
+      }
+    } else if (selectId === 'exportBitrate') {
+      const reqB = parseInt(val, 10), maxB = _dp.maxBitrate || 18000000;
+      if (Number.isFinite(reqB) && reqB > maxB) {
+        _toast(\`🔒 \${Math.round(reqB / 1e6)}M bitrate locked to keep exports crash-free (max \${Math.round(maxB / 1e6)}M)\`);
+        return;
+      }
+    } else if (selectId === 'exportThermalMode' && val === 'turbo' && _dp.allowTurbo === false) {
+      _toast('🔒 Turbo mode locked to prevent overheating on this phone');
       return;
     }
   }
@@ -4968,7 +4992,7 @@ window.addEventListener('DOMContentLoaded', () => {
 /* =========================================================
    FIRST-LAUNCH DEVICE SCANNER, STRICT 4K LOCK & BACKGROUND 4K MEDIA OPTIMIZER
    ========================================================= */
-const KP_DEV_PROF_KEY = 'kineplot_device_profile_v3';
+const KP_DEV_PROF_KEY = 'kineplot_device_profile_v4';
 
 async function kpProbeWebCodecsRes(w, h) {
   if (typeof VideoEncoder === 'undefined') return false;
@@ -5038,6 +5062,29 @@ function kpApplyDeviceProfileToUI(prof, isFirstScan = false) {
       }
     });
   });
+
+  const maxFps = prof.maxFps || ((prof.tier === 'high' || prof.tier === 'flagship') ? 60 : 30);
+  const maxBr = prof.maxBitrate || (prof.tier === 'low' ? 10000000 : (prof.tier === 'mid' ? 18000000 : 30000000));
+  const allowTurbo = prof.allowTurbo !== undefined ? prof.allowTurbo : (prof.tier === 'high' || prof.tier === 'flagship');
+
+  const _lockSeg = (selId, isLockedFn) => {
+    document.querySelectorAll(\`.kp-seg[data-sync-select="\${selId}"] .kp-seg-btn\`).forEach(btn => {
+      const v = btn.dataset.val;
+      if (!btn.dataset.origTxt) btn.dataset.origTxt = btn.textContent.trim();
+      const locked = isLockedFn(v);
+      btn.classList.toggle('kp-locked', locked);
+      btn.setAttribute('aria-disabled', locked ? 'true' : 'false');
+      btn.textContent = locked ? ('🔒 ' + btn.dataset.origTxt.replace(/^🔒\s*/, '')) : btn.dataset.origTxt;
+    });
+  };
+  _lockSeg('exportFps', (v) => parseInt(v, 10) > maxFps);
+  _lockSeg('fpsSelect', (v) => parseInt(v, 10) > maxFps);
+  _lockSeg('exportBitrate', (v) => parseInt(v, 10) > maxBr);
+  _lockSeg('exportThermalMode', (v) => v === 'turbo' && !allowTurbo);
+
+  if (parseInt(document.getElementById('exportFps')?.value || '30', 10) > maxFps) kpPickSelect('exportFps', String(maxFps));
+  if (parseInt(document.getElementById('exportBitrate')?.value || '10000000', 10) > maxBr) kpPickSelect('exportBitrate', String(Math.min(10000000, maxBr)));
+  if (!allowTurbo && document.getElementById('exportThermalMode')?.value === 'turbo') kpPickSelect('exportThermalMode', 'cool');
 
   if (isFirstScan) {
     const bestRes = String(Math.min(1080, maxRes));
@@ -5163,6 +5210,9 @@ async function kpRunDeviceScanAndOptimize(forceRescan = false) {
     maxExportRes,
     maxMediaDim: maxExportRes >= 2160 ? 2560 : (maxExportRes <= 720 ? 1280 : 1920),
     maxVideoH: maxExportRes >= 2160 ? 2160 : (maxExportRes <= 720 ? 720 : 1080),
+    maxFps: (tier === 'high' || tier === 'flagship') && benchMs <= 16 && totalRamMB >= 5500 ? 60 : 30,
+    maxBitrate: tier === 'low' ? 10000000 : (tier === 'mid' ? 18000000 : 30000000),
+    allowTurbo: (tier === 'high' || tier === 'flagship') && totalRamMB >= 5500,
     tier
   };
   try { localStorage.setItem(KP_DEV_PROF_KEY, JSON.stringify(prof)); } catch (_) {}

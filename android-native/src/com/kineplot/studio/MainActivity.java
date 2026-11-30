@@ -31,20 +31,20 @@ import android.widget.Toast;
 import org.json.JSONObject;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
+import java.util.HashMap;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -65,7 +65,7 @@ public class MainActivity extends Activity {
         win.setStatusBarColor(Color.parseColor("#08090C"));
         win.setNavigationBarColor(Color.parseColor("#08090C"));
 
-        assetServer = new LocalAssetServer(getAssets(), PREFERRED_PORT);
+        assetServer = new LocalAssetServer(this, getAssets(), PREFERRED_PORT);
         int port = assetServer.start();
 
         webView = new WebView(this);
@@ -245,15 +245,9 @@ public class MainActivity extends Activity {
                         MediaCodecInfo.CodecCapabilities caps = info.getCapabilitiesForType("video/avc");
                         MediaCodecInfo.VideoCapabilities vc = caps != null ? caps.getVideoCapabilities() : null;
                         if (vc != null) {
-                            if (vc.isSizeSupported(1920, 1080) && vc.areSizeAndRateSupported(1920, 1080, 24.0)) {
-                                hw1080 = true;
-                            }
-                            if (vc.isSizeSupported(2560, 1440) && vc.areSizeAndRateSupported(2560, 1440, 24.0)) {
-                                hw2k = true;
-                            }
-                            if (vc.isSizeSupported(3840, 2160) && vc.areSizeAndRateSupported(3840, 2160, 24.0)) {
-                                hw4k = true;
-                            }
+                            if (vc.isSizeSupported(1920, 1080) && vc.areSizeAndRateSupported(1920, 1080, 24.0)) hw1080 = true;
+                            if (vc.isSizeSupported(2560, 1440) && vc.areSizeAndRateSupported(2560, 1440, 24.0)) hw2k = true;
+                            if (vc.isSizeSupported(3840, 2160) && vc.areSizeAndRateSupported(3840, 2160, 24.0)) hw4k = true;
                         }
                     } catch (Exception ignored) {}
                 }
@@ -282,6 +276,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean supportsStreamingSave() {
+            return true;
+        }
+
+        @JavascriptInterface
         public void saveFile(final String base64Data, final String filename, final String mimeType) {
             ioPool.execute(() -> {
                 Uri saved = writeFileToDownloads(base64Data, filename, mimeType);
@@ -300,19 +299,71 @@ public class MainActivity extends Activity {
                     runOnUiThread(() -> Toast.makeText(MainActivity.this, "Could not prepare file for sharing", Toast.LENGTH_SHORT).show());
                     return;
                 }
-                final Uri shareUri = uri;
-                runOnUiThread(() -> {
-                    try {
-                        Intent share = new Intent(Intent.ACTION_SEND);
-                        share.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "*/*");
-                        share.putExtra(Intent.EXTRA_STREAM, shareUri);
-                        share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        startActivity(Intent.createChooser(share, "Share " + filename));
-                    } catch (Exception e) {
-                        Toast.makeText(MainActivity.this, "Saved to Downloads/KinePlot/" + filename, Toast.LENGTH_LONG).show();
-                    }
-                });
+                launchShareUri(uri, filename, mimeType);
             });
+        }
+    }
+
+    void launchShareUri(final Uri shareUri, final String filename, final String mimeType) {
+        runOnUiThread(() -> {
+            try {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType(mimeType != null && !mimeType.isEmpty() ? mimeType : "*/*");
+                share.putExtra(Intent.EXTRA_STREAM, shareUri);
+                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(share, "Share " + filename));
+            } catch (Exception e) {
+                Toast.makeText(MainActivity.this, "Saved to Downloads/KinePlot/" + filename, Toast.LENGTH_LONG).show();
+            }
+        });
+    }
+
+    // Zero-RAM 64KB chunked binary streaming directly from HTTP POST body into Downloads/KinePlot/
+    Uri streamToDownloads(InputStream in, long contentLength, String rawName, String mimeType) {
+        try {
+            String safeName = (rawName == null || rawName.trim().isEmpty())
+                    ? ("kineplot-" + System.currentTimeMillis() + ".mp4")
+                    : rawName.replaceAll("[^A-Za-z0-9._-]", "_");
+            String mime = (mimeType == null || mimeType.trim().isEmpty()) ? "application/octet-stream" : mimeType;
+
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, safeName);
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/KinePlot");
+                ContentResolver cr = getContentResolver();
+                Uri uri = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) return null;
+                try (OutputStream out = cr.openOutputStream(uri)) {
+                    if (out == null) return null;
+                    copyFixedBytes(in, out, contentLength);
+                    out.flush();
+                }
+                return uri;
+            } else {
+                File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "KinePlot");
+                if (!dir.exists()) dir.mkdirs();
+                File outFile = new File(dir, safeName);
+                try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                    copyFixedBytes(in, fos, contentLength);
+                    fos.flush();
+                }
+                return Uri.fromFile(outFile);
+            }
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void copyFixedBytes(InputStream in, OutputStream out, long contentLength) throws IOException {
+        byte[] buf = new byte[65536];
+        long remaining = contentLength;
+        while (remaining > 0) {
+            int toRead = (int) Math.min(buf.length, remaining);
+            int n = in.read(buf, 0, toRead);
+            if (n == -1) break;
+            out.write(buf, 0, n);
+            remaining -= n;
         }
     }
 
@@ -354,13 +405,15 @@ public class MainActivity extends Activity {
     }
 
     private static class LocalAssetServer {
+        private final MainActivity host;
         private final AssetManager assets;
         private final int preferredPort;
         private ServerSocket serverSocket;
         private volatile boolean running;
         private final ExecutorService workers = Executors.newCachedThreadPool();
 
-        LocalAssetServer(AssetManager assets, int preferredPort) {
+        LocalAssetServer(MainActivity host, AssetManager assets, int preferredPort) {
+            this.host = host;
             this.assets = assets;
             this.preferredPort = preferredPort;
         }
@@ -400,17 +453,88 @@ public class MainActivity extends Activity {
             workers.shutdownNow();
         }
 
+        private static String readHeaderLine(InputStream in) throws IOException {
+            ByteArrayOutputStream line = new ByteArrayOutputStream(128);
+            int prev = -1, cur;
+            while ((cur = in.read()) != -1) {
+                if (cur == '\n') {
+                    byte[] arr = line.toByteArray();
+                    int len = arr.length;
+                    if (len > 0 && arr[len - 1] == '\r') len--;
+                    return new String(arr, 0, len, "UTF-8");
+                }
+                line.write(cur);
+                prev = cur;
+            }
+            return line.size() > 0 ? line.toString("UTF-8") : null;
+        }
+
+        private static Map<String, String> parseQuery(String q) {
+            Map<String, String> m = new HashMap<>();
+            if (q == null || q.isEmpty()) return m;
+            for (String pair : q.split("&")) {
+                int eq = pair.indexOf('=');
+                if (eq > 0) {
+                    try {
+                        m.put(URLDecoder.decode(pair.substring(0, eq), "UTF-8"),
+                              URLDecoder.decode(pair.substring(eq + 1), "UTF-8"));
+                    } catch (Exception ignored) {}
+                }
+            }
+            return m;
+        }
+
         private void handleClient(Socket sock) {
             try (Socket s = sock) {
-                s.setSoTimeout(5000);
-                BufferedReader br = new BufferedReader(new InputStreamReader(s.getInputStream(), "UTF-8"));
-                String reqLine = br.readLine();
+                s.setSoTimeout(30000);
+                BufferedInputStream bis = new BufferedInputStream(s.getInputStream(), 65536);
+                String reqLine = readHeaderLine(bis);
                 if (reqLine == null || reqLine.isEmpty()) return;
                 String[] parts = reqLine.split(" ");
-                String rawPath = parts.length > 1 ? parts[1] : "/";
+                String method = parts.length > 0 ? parts[0] : "GET";
+                String fullUrl = parts.length > 1 ? parts[1] : "/";
+
+                long contentLength = 0;
+                String hdrLine;
+                while ((hdrLine = readHeaderLine(bis)) != null && !hdrLine.isEmpty()) {
+                    int col = hdrLine.indexOf(':');
+                    if (col > 0) {
+                        String k = hdrLine.substring(0, col).trim().toLowerCase(Locale.US);
+                        if ("content-length".equals(k)) {
+                            try { contentLength = Long.parseLong(hdrLine.substring(col + 1).trim()); } catch (Exception ignored) {}
+                        }
+                    }
+                }
+
+                String rawPath = fullUrl;
+                String queryStr = "";
                 int q = rawPath.indexOf('?');
-                if (q >= 0) rawPath = rawPath.substring(0, q);
+                if (q >= 0) {
+                    queryStr = rawPath.substring(q + 1);
+                    rawPath = rawPath.substring(0, q);
+                }
                 rawPath = URLDecoder.decode(rawPath, "UTF-8");
+
+                // Zero-RAM streaming save endpoint: POST /__kp_save?name=...&mime=...&share=0|1
+                if ("POST".equalsIgnoreCase(method) && "/__kp_save".equals(rawPath)) {
+                    Map<String, String> qp = parseQuery(queryStr);
+                    String fname = qp.getOrDefault("name", "kineplot-export.mp4");
+                    String mime = qp.getOrDefault("mime", "video/mp4");
+                    boolean doShare = "1".equals(qp.get("share"));
+                    Uri saved = host.streamToDownloads(bis, contentLength, fname, mime);
+                    if (saved != null) {
+                        if (doShare) {
+                            host.launchShareUri(saved, fname, mime);
+                        } else {
+                            host.runOnUiThread(() -> Toast.makeText(host, "Saved to Downloads/KinePlot/" + fname, Toast.LENGTH_LONG).show());
+                        }
+                        sendJson(s.getOutputStream(), 200, "{\"ok\":true}");
+                    } else {
+                        sendJson(s.getOutputStream(), 500, "{\"ok\":false}");
+                    }
+                    return;
+                }
+
                 while (rawPath.startsWith("/")) rawPath = rawPath.substring(1);
                 if (rawPath.isEmpty()) rawPath = "index.html";
                 if (rawPath.contains("..")) {
@@ -440,6 +564,14 @@ public class MainActivity extends Activity {
                 out.write(body);
                 out.flush();
             } catch (Exception ignored) {}
+        }
+
+        private static void sendJson(OutputStream out, int code, String json) throws IOException {
+            byte[] b = json.getBytes("UTF-8");
+            String hdr = "HTTP/1.1 " + code + " OK\r\nContent-Type: application/json\r\nContent-Length: " + b.length + "\r\nConnection: close\r\n\r\n";
+            out.write(hdr.getBytes("UTF-8"));
+            out.write(b);
+            out.flush();
         }
 
         private static void sendSimple(OutputStream out, int code, String msg) throws IOException {
