@@ -358,6 +358,13 @@ public class BoardRenderer {
         canvas.drawText(el.body.isEmpty() ? "EVIDENCE" : el.body, r.centerX(), r.bottom - 48, textPaint);
         textPaint.setColor(0xFF222222); textPaint.setTextSize(16);
         canvas.drawText(el.title, r.centerX(), r.bottom - 16, textPaint);
+        // Translucent masking tape strip at top-left corner + pushpin
+        canvas.save();
+        canvas.translate(r.left + 26, r.top + 8);
+        canvas.rotate(-22f);
+        paint.setColor(0x88E8DEC0);
+        canvas.drawRect(-26, -7, 26, 7, paint);
+        canvas.restore();
         drawPushPin(canvas, r.centerX(), r.top + 10, 0xFFE53935);
     }
 
@@ -375,8 +382,21 @@ public class BoardRenderer {
     }
 
     private void drawDossier(Canvas canvas, RectF r, ProjectModel.BoardElement el) {
-        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFFF5F1E6);
-        canvas.drawRoundRect(r, 3, 3, paint);
+        // Authentic torn-paper bottom edge path (matching Detective Board V4 paper shader!)
+        Path paper = new Path();
+        paper.moveTo(r.left, r.top);
+        paper.lineTo(r.right, r.top);
+        paper.lineTo(r.right, r.bottom - 6);
+        int teeth = 18;
+        float stepX = r.width() / teeth;
+        for (int ti = teeth - 1; ti >= 0; ti--) {
+            float tx = r.left + ti * stepX;
+            float ty = r.bottom - ((ti % 2 == 0) ? 1f : 7f);
+            paper.lineTo(tx, ty);
+        }
+        paper.close();
+        paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFFF4EFE2);
+        canvas.drawPath(paper, paint);
         textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setTextAlign(Paint.Align.LEFT); textPaint.setColor(0xFFB71C1C);
         textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); textPaint.setTextSize(15);
         canvas.drawText(el.title, r.left + 16, r.top + 38, textPaint);

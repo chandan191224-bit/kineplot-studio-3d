@@ -145,18 +145,18 @@ public class HubActivity extends Activity {
         screenHolder.addView(screenSettings);
         scroll.addView(screenHolder);
         bodyHost.addView(scroll);
-        root.addView(bodyHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        FrameLayout overlayHost = new FrameLayout(this);
+        scroll.setPadding(0, 0, 0, d(86));
+        scroll.setClipToPadding(false);
+        overlayHost.addView(bodyHost, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // 3. EXACT 5-SLOT BOTTOM NAVIGATION BAR (Home | Templates | [ + ] | Projects | Settings)
-        View navLine = new View(this);
-        navLine.setBackgroundColor(BORDER);
-        root.addView(navLine, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(1)));
-
+        // 3. EXACT FLOATING PILL NAVIGATION DOCK (matching index.html .nav-bar: 22dp radius, 60dp height, hairline border!)
         LinearLayout navBar = new LinearLayout(this);
         navBar.setOrientation(LinearLayout.HORIZONTAL);
         navBar.setGravity(Gravity.CENTER_VERTICAL);
-        navBar.setBackgroundColor(SURF_1);
-        navBar.setPadding(d(8), d(7), d(8), d(10));
+        navBar.setBackground(makeBg(0xEB111318, BORDER_HI, 22));
+        navBar.setElevation(12f * dp);
+        navBar.setPadding(d(8), d(6), d(8), d(6));
 
         navBar.addView(makeNavItem(0, "home", "Home"));
         navBar.addView(makeNavItem(1, "templates", "Templates"));
@@ -177,7 +177,11 @@ public class HubActivity extends Activity {
 
         navBar.addView(makeNavItem(2, "folder", "Projects"));
         navBar.addView(makeNavItem(3, "settings", "Settings"));
-        root.addView(navBar);
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(60));
+        navLp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+        navLp.setMargins(d(16), 0, d(16), d(14));
+        overlayHost.addView(navBar, navLp);
+        root.addView(overlayHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         switchTab("home");
         return root;
@@ -187,14 +191,16 @@ public class HubActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
 
-        // STUDIO HERO CARD (.studio-hero)
+        // STUDIO HERO CARD (.studio-hero + live animated HeroAmbientView!)
+        FrameLayout heroFrame = new FrameLayout(this);
+        heroFrame.setBackground(makeBg(0xFF101218, BORDER_HI, 20));
+        heroFrame.setClipToOutline(true);
+        HeroAmbientView ambient = new HeroAmbientView(this);
+        heroFrame.addView(ambient, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         LinearLayout hero = new LinearLayout(this);
         hero.setOrientation(LinearLayout.VERTICAL);
         hero.setPadding(d(16), d(16), d(16), d(16));
-        GradientDrawable heroBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[]{0xFF171A23, 0xFF101218, 0xFF0C0E13});
-        heroBg.setCornerRadius(20 * dp);
-        heroBg.setStroke(Math.max(1, d(1)), BORDER_HI);
-        hero.setBackground(heroBg);
 
         // Hero Top: BOARD STUDIO + [3D Cinema | 2D Canvas]
         LinearLayout heroTop = new LinearLayout(this);
@@ -297,9 +303,10 @@ public class HubActivity extends Activity {
         acts.addView(demoBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, d(46)));
         hero.addView(acts);
 
+        heroFrame.addView(hero, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hlp.bottomMargin = d(12);
-        col.addView(hero, hlp);
+        col.addView(heroFrame, hlp);
 
         // 4-TILE QUICK BENTO STRIP (3D Cine | 9:16 Reel | Templates | Guide)
         LinearLayout bento = new LinearLayout(this);
@@ -352,15 +359,26 @@ public class HubActivity extends Activity {
                 {"Blank 3D Studio", "Clean Dark Detective Grid • Start Fresh", "dark_grid", "16:9"}
         };
         for (String[] t : tpls) {
+            ProjectModel.Project previewProj = "Blank 3D Studio".equals(t[0])
+                    ? ProjectModel.Project.createBlankTemplate(t[0])
+                    : ProjectModel.Project.createHarbourSyndicateTemplate();
+            previewProj.boardStyle = t[2]; previewProj.aspect = t[3];
+
             LinearLayout c = new LinearLayout(this);
             c.setOrientation(LinearLayout.VERTICAL);
-            c.setPadding(d(14), d(14), d(14), d(14));
             c.setBackground(makeBg(SURF_1, BORDER_HI, 16));
+            c.setClipToOutline(true);
+            c.addView(new BoardThumbView(this, previewProj), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(116)));
+
+            LinearLayout foot = new LinearLayout(this);
+            foot.setOrientation(LinearLayout.VERTICAL);
+            foot.setPadding(d(13), d(10), d(13), d(12));
             TextView tt = new TextView(this);
-            tt.setText(t[0]); tt.setTextColor(TXT_0); tt.setTextSize(15); tt.setTypeface(Typeface.DEFAULT_BOLD);
+            tt.setText(t[0]); tt.setTextColor(TXT_0); tt.setTextSize(14.5f); tt.setTypeface(Typeface.DEFAULT_BOLD);
             TextView ts = new TextView(this);
-            ts.setText(t[1]); ts.setTextColor(TXT_1); ts.setTextSize(11.5f); ts.setPadding(0, d(3), 0, 0);
-            c.addView(tt); c.addView(ts);
+            ts.setText(t[1]); ts.setTextColor(TXT_1); ts.setTextSize(11f); ts.setPadding(0, d(2), 0, 0);
+            foot.addView(tt); foot.addView(ts);
+            c.addView(foot);
             c.setOnClickListener(v -> {
                 ProjectModel.Project p = "Blank 3D Studio".equals(t[0])
                         ? ProjectModel.Project.createBlankTemplate("New 3D Board")
@@ -473,11 +491,11 @@ public class HubActivity extends Activity {
             lp.bottomMargin = d(9);
             card.setLayoutParams(lp);
 
-            TextView badge = new TextView(this);
-            badge.setText(p.aspect); badge.setTextColor(TXT_0); badge.setTextSize(10.5f);
-            badge.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); badge.setGravity(Gravity.CENTER);
-            badge.setBackground(makeBg(SURF_2, BORDER_HI, 10));
-            card.addView(badge, lpFixed(44, 40, 0, 0, 12, 0));
+            FrameLayout thumbFrame = new FrameLayout(this);
+            thumbFrame.setBackground(makeBg(SURF_2, BORDER_HI, 10));
+            thumbFrame.setClipToOutline(true);
+            thumbFrame.addView(new BoardThumbView(this, p), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            card.addView(thumbFrame, lpFixed(78, 48, 0, 0, 12, 0));
 
             LinearLayout info = new LinearLayout(this);
             info.setOrientation(LinearLayout.VERTICAL);
