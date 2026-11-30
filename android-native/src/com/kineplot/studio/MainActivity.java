@@ -33,10 +33,12 @@ import org.json.JSONObject;
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.RandomAccessFile;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.ServerSocket;
@@ -45,6 +47,8 @@ import java.net.URLDecoder;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -56,6 +60,21 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> filePathCallback;
     private LocalAssetServer assetServer;
     private final ExecutorService ioPool = Executors.newCachedThreadPool();
+
+    // Native RandomAccessFile disk streams for multi-GB (10MB -> 2GB+) constant-RAM MP4 export!
+    private static class DiskStream {
+        final File tempFile;
+        final RandomAccessFile raf;
+        final String filename;
+        final String mimeType;
+        DiskStream(File f, String filename, String mimeType) throws IOException {
+            this.tempFile = f;
+            this.raf = new RandomAccessFile(f, "rw");
+            this.filename = filename;
+            this.mimeType = mimeType;
+        }
+    }
+    private final ConcurrentHashMap<String, DiskStream> activeStreams = new ConcurrentHashMap<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -187,10 +206,85 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        for (DiskStream ds : activeStreams.values()) {
+            try { ds.raf.close(); } catch (Exception ignored) {}
+            try { ds.tempFile.delete(); } catch (Exception ignored) {}
+        }
+        activeStreams.clear();
         if (assetServer != null) assetServer.stop();
         ioPool.shutdownNow();
         if (webView != null) webView.destroy();
         super.onDestroy();
+    }
+
+    String openDiskStream(String filename, String mimeType) {
+        try {
+            String id = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
+            File tmp = new File(getCacheDir(), "kp_stream_" + id + ".mp4");
+            DiskStream ds = new DiskStream(tmp, filename, mimeType);
+            activeStreams.put(id, ds);
+            return id;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    boolean writeDiskStreamChunk(String id, long pos, InputStream in, long len) {
+        DiskStream ds = activeStreams.get(id);
+        if (ds == null) return false;
+        synchronized (ds) {
+            try {
+                ds.raf.seek(Math.max(0, pos));
+                byte[] buf = new byte[65536];
+                long remaining = len;
+                while (remaining > 0) {
+                    int toRead = (int) Math.min(buf.length, remaining);
+                    int n = in.read(buf, 0, toRead);
+                    if (n == -1) break;
+                    ds.raf.write(buf, 0, n);
+                    remaining -= n;
+                }
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+    }
+
+    long closeAndPublishDiskStream(String id, String overrideName) {
+        DiskStream ds = activeStreams.remove(id);
+        if (ds == null) return -1;
+        synchronized (ds) {
+            try {
+                long size = ds.raf.length();
+                ds.raf.close();
+                String finalName = (overrideName != null && !overrideName.trim().isEmpty()) ? overrideName : ds.filename;
+                try (InputStream fis = new BufferedInputStream(new FileInputStream(ds.tempFile), 65536)) {
+                    Uri saved = streamToDownloads(fis, size, finalName, ds.mimeType);
+                    ds.tempFile.delete();
+                    if (saved != null) {
+                        final String msg = "Saved to Downloads/KinePlot/" + finalName;
+                        runOnUiThread(() -> Toast.makeText(MainActivity.this, msg, Toast.LENGTH_LONG).show());
+                        return size;
+                    }
+                }
+                ds.tempFile.delete();
+                return -1;
+            } catch (Exception e) {
+                try { ds.raf.close(); } catch (Exception ignored) {}
+                try { ds.tempFile.delete(); } catch (Exception ignored) {}
+                return -1;
+            }
+        }
+    }
+
+    void abortDiskStream(String id) {
+        DiskStream ds = activeStreams.remove(id);
+        if (ds == null) return;
+        synchronized (ds) {
+            try { ds.raf.close(); } catch (Exception ignored) {}
+            try { ds.tempFile.delete(); } catch (Exception ignored) {}
+        }
     }
 
     private String probeDeviceCapabilitiesJson() {
@@ -281,6 +375,11 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean supportsDiskStream() {
+            return true;
+        }
+
+        @JavascriptInterface
         public void saveFile(final String base64Data, final String filename, final String mimeType) {
             ioPool.execute(() -> {
                 Uri saved = writeFileToDownloads(base64Data, filename, mimeType);
@@ -318,7 +417,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    // Zero-RAM 64KB chunked binary streaming directly from HTTP POST body into Downloads/KinePlot/
     Uri streamToDownloads(InputStream in, long contentLength, String rawName, String mimeType) {
         try {
             String safeName = (rawName == null || rawName.trim().isEmpty())
@@ -455,7 +553,7 @@ public class MainActivity extends Activity {
 
         private static String readHeaderLine(InputStream in) throws IOException {
             ByteArrayOutputStream line = new ByteArrayOutputStream(128);
-            int prev = -1, cur;
+            int cur;
             while ((cur = in.read()) != -1) {
                 if (cur == '\n') {
                     byte[] arr = line.toByteArray();
@@ -464,7 +562,6 @@ public class MainActivity extends Activity {
                     return new String(arr, 0, len, "UTF-8");
                 }
                 line.write(cur);
-                prev = cur;
             }
             return line.size() > 0 ? line.toString("UTF-8") : null;
         }
@@ -486,7 +583,7 @@ public class MainActivity extends Activity {
 
         private void handleClient(Socket sock) {
             try (Socket s = sock) {
-                s.setSoTimeout(30000);
+                s.setSoTimeout(60000);
                 BufferedInputStream bis = new BufferedInputStream(s.getInputStream(), 65536);
                 String reqLine = readHeaderLine(bis);
                 if (reqLine == null || reqLine.isEmpty()) return;
@@ -515,7 +612,38 @@ public class MainActivity extends Activity {
                 }
                 rawPath = URLDecoder.decode(rawPath, "UTF-8");
 
-                // Zero-RAM streaming save endpoint: POST /__kp_save?name=...&mime=...&share=0|1
+                // Multi-GB Constant-RAM Disk Stream API: open / write / close / abort
+                if ("POST".equalsIgnoreCase(method) && rawPath.startsWith("/__kp_stream/")) {
+                    Map<String, String> qp = parseQuery(queryStr);
+                    if ("/__kp_stream/open".equals(rawPath)) {
+                        String id = host.openDiskStream(qp.getOrDefault("name", "kineplot-export.mp4"), qp.getOrDefault("mime", "video/mp4"));
+                        if (id != null) sendJson(s.getOutputStream(), 200, "{\"ok\":true,\"id\":\"" + id + "\"}");
+                        else sendJson(s.getOutputStream(), 500, "{\"ok\":false}");
+                        return;
+                    }
+                    if ("/__kp_stream/write".equals(rawPath)) {
+                        String id = qp.getOrDefault("id", "");
+                        long pos = 0;
+                        try { pos = Long.parseLong(qp.getOrDefault("pos", "0")); } catch (Exception ignored) {}
+                        boolean ok = host.writeDiskStreamChunk(id, pos, bis, contentLength);
+                        sendJson(s.getOutputStream(), ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+                        return;
+                    }
+                    if ("/__kp_stream/close".equals(rawPath)) {
+                        String id = qp.getOrDefault("id", "");
+                        long size = host.closeAndPublishDiskStream(id, qp.get("name"));
+                        if (size >= 0) sendJson(s.getOutputStream(), 200, "{\"ok\":true,\"size\":" + size + "}");
+                        else sendJson(s.getOutputStream(), 500, "{\"ok\":false}");
+                        return;
+                    }
+                    if ("/__kp_stream/abort".equals(rawPath)) {
+                        host.abortDiskStream(qp.getOrDefault("id", ""));
+                        sendJson(s.getOutputStream(), 200, "{\"ok\":true}");
+                        return;
+                    }
+                }
+
+                // Single-shot streaming save for stills/JSON
                 if ("POST".equalsIgnoreCase(method) && "/__kp_save".equals(rawPath)) {
                     Map<String, String> qp = parseQuery(queryStr);
                     String fname = qp.getOrDefault("name", "kineplot-export.mp4");
