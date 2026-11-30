@@ -5,7 +5,7 @@
  *  - Sub-Tabbed Multi-Pane Inspector, Visual Ratio/Material/LUT/Template Grids, Segmented Pill Controls,
  *    Universal Custom Mobile Option Picker Sheet (ZERO native browser <select> popups!), Pro Progress Sliders,
  *    and iOS/Android Pill Switches
- *  - The 100% REAL latest Detective Board Studio PRO 3D V3 engine (unmodified source file)
+ *  - The 100% REAL latest Detective Board Studio PRO 3D V4 engine (unmodified source file)
  *  - Mobile-first touch engines: Stage 1-finger/2-finger pinch+pan+twist+long-press, NLE Timeline
  *    scroll-vs-drag classifier, Floating Selection Pill Bar, On-Stage 3D/Transform Scrub Dial,
  *    Material Rename Dialog (zero prompt/confirm/alert), Exports Vault + Android Share Sheet,
@@ -16,11 +16,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const SOURCE_HTML = path.resolve(__dirname, '../detective-board-studio/Detective Board Studio PRO 3D V3 (Web Local Edition).html');
+const SOURCE_CANDIDATES = [
+  process.env.KINEPLOT_SOURCE_HTML,
+  path.resolve(__dirname, '../detective-board-studio/Detective Board Studio PRO 3D V4 Cloud.html'),
+  path.resolve(__dirname, 'Detective Board Studio PRO 3D V4 Cloud.html'),
+  path.resolve(__dirname, '../detective-board-studio/Detective Board Studio PRO 3D V4 (Web Local Edition).html')
+].filter(Boolean);
+const SOURCE_HTML = SOURCE_CANDIDATES.find((p) => fs.existsSync(p));
 const OUT_HTML = path.resolve(__dirname, 'studio.html');
 
-if (!fs.existsSync(SOURCE_HTML)) {
-  console.error('Source 3D V3 studio not found:', SOURCE_HTML);
+if (!SOURCE_HTML) {
+  console.error('Source 3D V4 studio not found. Checked:', SOURCE_CANDIDATES);
   process.exit(1);
 }
 
@@ -34,7 +40,7 @@ function replaceExact(src, needleLF, replacement, label, allowCRLF = true) {
       return src.replace(n, replacement);
     }
   }
-  console.error(`PATCH FAILED [${label}]: could not locate exact needle in 3D V3 source.`);
+  console.error(`PATCH FAILED [${label}]: could not locate exact needle in 3D V4 source.`);
   process.exit(1);
 }
 
@@ -43,7 +49,7 @@ const scriptAnchor = raw.indexOf('<script>\r\n(() => {') !== -1
   ? raw.indexOf('<script>\r\n(() => {')
   : raw.indexOf('<script>\n(() => {');
 if (scriptAnchor === -1) {
-  console.error('Could not locate main engine <script> in 3D V3 studio HTML.');
+  console.error('Could not locate main engine <script> in 3D V4 studio HTML.');
   process.exit(1);
 }
 const scriptEnd = raw.lastIndexOf('</script>');
@@ -185,71 +191,79 @@ engineJs = replaceExact(
 
 engineJs = replaceExact(
   engineJs,
-  `    if (isSelected && !state.exporting) {
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([6, 4]);
-      ctx.strokeRect(-hw - 5, -hh - 5, w + 10, h + 10);
-      ctx.setLineDash([]);
+  `    // 6. Top 2D Roll / Rotate Stem & Handle (constant 30px stem, 9px radius amber knob)
+    const rotY = by - 30 * u;
+    ctx.strokeStyle = 'rgba(6, 10, 18, 0.9)';
+    ctx.lineWidth = 4.4 * u;
+    ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(0, rotY); ctx.stroke();
+    ctx.strokeStyle = '#f4a261';
+    ctx.lineWidth = 2.2 * u;
+    ctx.beginPath(); ctx.moveTo(0, by); ctx.lineTo(0, rotY); ctx.stroke();
 
-      ctx.fillStyle = '#38bdf8';
-      ctx.fillRect(hw - 1, hh - 1, 13, 13);
-      // Amber 2D Z-Roll Handle (center top)
-      ctx.beginPath(); ctx.moveTo(0, -hh - 5); ctx.lineTo(0, -hh - 28); ctx.stroke();
-      ctx.fillStyle = '#f4a261';
-      ctx.beginPath(); ctx.arc(0, -hh - 32, 7, 0, Math.PI * 2); ctx.fill();
-      // Cyan 3D Trackball Spin Handle (right of top handle — drag to spin Pitch X & Yaw Y on ANY element or 3D object!)
+    ctx.fillStyle = '#f4a261';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.2 * u;
+    ctx.beginPath(); ctx.arc(0, rotY, 8.5 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#090d16';
+    ctx.lineWidth = 1.2 * u;
+    ctx.beginPath(); ctx.arc(0, rotY, 9.8 * u, 0, Math.PI * 2); ctx.stroke();
+
+    // 7. 3D Trackball Spin Handle (3D Studio)
+    if (has3DSpin) {
+      const s3x = 38 * u, s3y = by - 30 * u;
+      ctx.strokeStyle = 'rgba(6, 10, 18, 0.9)';
+      ctx.lineWidth = 4.2 * u;
+      ctx.beginPath(); ctx.moveTo(16 * u, by); ctx.lineTo(s3x, s3y); ctx.stroke();
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.moveTo(14, -hh - 5); ctx.lineTo(28, -hh - 26); ctx.stroke();
+      ctx.lineWidth = 2.2 * u;
+      ctx.beginPath(); ctx.moveTo(16 * u, by); ctx.lineTo(s3x, s3y); ctx.stroke();
+
       ctx.fillStyle = '#0ea5e9';
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(32, -hh - 32, 8.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 2.2 * u;
+      ctx.beginPath(); ctx.arc(s3x, s3y, 10.5 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ffffff';
-      ctx.font = '800 8px "JetBrains Mono", monospace';
+      ctx.font = \`800 \${Math.max(8, Math.round(9.5 * u))}px "JetBrains Mono", monospace\`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('3D', 32, -hh - 31.5);
+      ctx.fillText('3D', s3x, s3y + 0.5 * u);
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     }`,
-  `    if (isSelected && !state.exporting) {
+  `    // 6. Separated Left-Top Amber 2D Rotate Handle (-28px — thumb-safe 56px gap from 3D Spin)
+    const rotX = -28 * u, rotY = by - 34 * u;
+    ctx.strokeStyle = 'rgba(6, 10, 18, 0.9)';
+    ctx.lineWidth = 4.4 * u;
+    ctx.beginPath(); ctx.moveTo(-12 * u, by); ctx.lineTo(rotX, rotY); ctx.stroke();
+    ctx.strokeStyle = '#f4a261';
+    ctx.lineWidth = 2.2 * u;
+    ctx.beginPath(); ctx.moveTo(-12 * u, by); ctx.lineTo(rotX, rotY); ctx.stroke();
+
+    ctx.fillStyle = '#f4a261';
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2.2 * u;
+    ctx.beginPath(); ctx.arc(rotX, rotY, 11.5 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#08090C';
+    ctx.font = \`900 \${Math.max(10, Math.round(11 * u))}px "Inter", sans-serif\`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText('↻', rotX, rotY + 0.5 * u);
+
+    // 7. Separated Right-Top Cyan 3D Trackball Spin Handle (+28px)
+    if (has3DSpin) {
+      const s3x = 28 * u, s3y = by - 34 * u;
+      ctx.strokeStyle = 'rgba(6, 10, 18, 0.9)';
+      ctx.lineWidth = 4.4 * u;
+      ctx.beginPath(); ctx.moveTo(12 * u, by); ctx.lineTo(s3x, s3y); ctx.stroke();
       ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.8;
-      ctx.setLineDash([6, 4]);
-      ctx.strokeRect(-hw - 5, -hh - 5, w + 10, h + 10);
-      ctx.setLineDash([]);
+      ctx.lineWidth = 2.2 * u;
+      ctx.beginPath(); ctx.moveTo(12 * u, by); ctx.lineTo(s3x, s3y); ctx.stroke();
 
-      // Finger-sized corner Resize grip
-      ctx.fillStyle = '#38bdf8';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.8;
-      ctx.fillRect(hw - 5, hh - 5, 20, 20);
-      ctx.strokeRect(hw - 5, hh - 5, 20, 20);
-
-      // Separated Left-Top Amber 2D Rotate Handle (-28px)
-      ctx.strokeStyle = '#f4a261';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(-12, -hh - 5); ctx.lineTo(-24, -hh - 23); ctx.stroke();
-      ctx.fillStyle = '#f4a261';
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(-28, -hh - 34, 11.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#08090C';
-      ctx.font = '900 11px "Inter", sans-serif';
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText('↻', -28, -hh - 33.5);
-
-      // Separated Right-Top Cyan 3D Spin Handle (+28px — 56px gap for thumb safety)
-      ctx.strokeStyle = '#38bdf8';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.moveTo(12, -hh - 5); ctx.lineTo(24, -hh - 23); ctx.stroke();
       ctx.fillStyle = '#0ea5e9';
       ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.6;
-      ctx.beginPath(); ctx.arc(28, -hh - 34, 11.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.lineWidth = 2.2 * u;
+      ctx.beginPath(); ctx.arc(s3x, s3y, 11.5 * u, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       ctx.fillStyle = '#ffffff';
-      ctx.font = '800 9px "JetBrains Mono", monospace';
-      ctx.fillText('3D', 28, -hh - 33.5);
+      ctx.font = \`800 \${Math.max(8, Math.round(9.5 * u))}px "JetBrains Mono", monospace\`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('3D', s3x, s3y + 0.5 * u);
       ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
     }`,
   'drawElementMobileHandles'
@@ -292,18 +306,34 @@ engineJs = replaceExact(
 
 engineJs = replaceExact(
   engineJs,
-  `      if (state.selectedType === 'element' && state.selectedId === el.id) {
-        if (Math.hypot(lx - 32, ly - (-hh - 32)) < 18) return { el, part: 'spin3d' };
-        if (Math.hypot(lx - 0, ly - (-hh - 32)) < 18) return { el, part: 'rotate' };
-        const _hPad = Math.max(18, 24 / Math.max(0.18, sc * Math.max(0.35, activeCam.zoom || 1)));
-        if (Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= _hPad || (lx >= hw - 10 && lx <= hw + 22 && ly >= hh - 10 && ly <= hh + 22)) return { el, part: 'resize' };
-      }`,
-  `      if (state.selectedType === 'element' && state.selectedId === el.id) {
-        if (Math.hypot(lx - 28, ly - (-hh - 34)) < 26) return { el, part: 'spin3d' };
-        if (Math.hypot(lx - (-28), ly - (-hh - 34)) < 26) return { el, part: 'rotate' };
-        const _hPad = Math.max(26, 32 / Math.max(0.18, sc * Math.max(0.35, activeCam.zoom || 1)));
-        if (Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= _hPad || (lx >= hw - 16 && lx <= hw + 32 && ly >= hh - 16 && ly <= hh + 32)) return { el, part: 'resize' };
-      }`,
+  `        if (Math.hypot(_rx - 38 * _u, _ry - (_by - 30 * _u)) <= 16 * _u) return { el, part: 'spin3d' };
+        if (Math.hypot(_rx - 0, _ry - (_by - 30 * _u)) <= 15 * _u) return { el, part: 'rotate' };
+        const _cHit = 15 * _u;
+        if (
+          Math.hypot(Math.abs(_rx) - (_shw + _pad), Math.abs(_ry) - (_shh + _pad)) <= _cHit ||
+          Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= Math.max(16, 16 * _u / Math.max(0.1, sc))
+        ) {
+          const diagSame = (_rx * _ry) >= 0;
+          return { el, part: 'resize', cursor: diagSame ? 'nwse-resize' : 'nesw-resize' };
+        }
+        if (!is2DLocked()) {
+          if (Math.abs(Math.abs(_rx) - (_shw + _pad)) <= 11 * _u && Math.abs(_ry) <= 14 * _u) return { el, part: 'resizeX', cursor: 'ew-resize' };
+          if (Math.abs(Math.abs(_ry) - (_shh + _pad)) <= 11 * _u && Math.abs(_rx) <= 14 * _u) return { el, part: 'resizeY', cursor: 'ns-resize' };
+        }`,
+  `        if (Math.hypot(_rx - 28 * _u, _ry - (_by - 34 * _u)) <= 24 * _u) return { el, part: 'spin3d' };
+        if (Math.hypot(_rx - (-28 * _u), _ry - (_by - 34 * _u)) <= 24 * _u) return { el, part: 'rotate' };
+        const _cHit = 24 * _u;
+        if (
+          Math.hypot(Math.abs(_rx) - (_shw + _pad), Math.abs(_ry) - (_shh + _pad)) <= _cHit ||
+          Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= Math.max(24, 24 * _u / Math.max(0.1, sc))
+        ) {
+          const diagSame = (_rx * _ry) >= 0;
+          return { el, part: 'resize', cursor: diagSame ? 'nwse-resize' : 'nesw-resize' };
+        }
+        if (!is2DLocked()) {
+          if (Math.abs(Math.abs(_rx) - (_shw + _pad)) <= 18 * _u && Math.abs(_ry) <= 20 * _u) return { el, part: 'resizeX', cursor: 'ew-resize' };
+          if (Math.abs(Math.abs(_ry) - (_shh + _pad)) <= 18 * _u && Math.abs(_rx) <= 20 * _u) return { el, part: 'resizeY', cursor: 'ns-resize' };
+        }`,
   'hitTestElementFingerHandles'
 );
 
@@ -316,12 +346,12 @@ engineJs = replaceExact(
 
 engineJs = replaceExact(
   engineJs,
-  `    if (ev.button === 1 || ev.altKey) {
-      drag = { mode: 'pan', startX: sx, startY: sy, origCam: { ...cam } };
+  `    if (ev.button === 1 || (ev.altKey && !ev.ctrlKey)) {
+      drag = { mode: 'pan', startX: sx, startY: sy, origCam: { ...cam }, histPushed: false };
       return;
     }`,
-  `    if (ev.button === 1 || ev.altKey || window.__KP_CANVAS_SUBTOOL === 'pan') {
-      drag = { mode: 'pan', startX: sx, startY: sy, origCam: { ...cam } };
+  `    if (ev.button === 1 || (ev.altKey && !ev.ctrlKey) || window.__KP_CANVAS_SUBTOOL === 'pan') {
+      drag = { mode: 'pan', startX: sx, startY: sy, origCam: { ...cam }, histPushed: false };
       return;
     }
     if (window.__KP_CANVAS_SUBTOOL === 'lasso') {
@@ -400,7 +430,7 @@ engineJs = replaceExact(
 engineJs = replaceExact(
   engineJs,
   "document.getElementById('toggleEditModeBtn').textContent = isCam ? '🎥 Camera View' : '🗺️ Board Overview';",
-  "document.getElementById('toggleEditModeBtn').textContent = isCam ? 'Cam View' : 'Free View';",
+  "const _teb = document.getElementById('toggleEditModeBtn'); if (_teb) _teb.textContent = isCam ? 'Cam View' : 'Free View';",
   'compactToggleEditModeLabel'
 );
 
@@ -436,12 +466,621 @@ engineJs = replaceExact(
   'musicTrackMaterialRename'
 );
 
+// 6B. V4 Timeline Marker Rename/Color/Delete via Material Dialog (Zero native prompt()) + Mobile Double-Tap
+engineJs = replaceExact(
+  engineJs,
+  `      flag.oncontextmenu = (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const action = prompt(
+          \`Marker "\${mk.label}" @ \${(mk.time || 0).toFixed(2)}s\\n• Type a new name to rename\\n• Type "color" to cycle color\\n• Type "del" (or empty) to delete:\`,
+          mk.label
+        );
+        if (action === null) return;
+        const trimmed = action.trim();
+        pushHistory();
+        if (!trimmed || trimmed.toLowerCase() === 'del' || trimmed.toLowerCase() === 'delete') {
+          state.markers = state.markers.filter(x => x.id !== mk.id);
+          showToast('Deleted marker');
+        } else if (trimmed.toLowerCase() === 'color') {
+          const ci = (MARKER_COLORS.indexOf(mk.color) + 1) % MARKER_COLORS.length;
+          mk.color = MARKER_COLORS[ci];
+        } else {
+          mk.label = trimmed.slice(0, 28);
+        }
+        renderTimeline();
+        scheduleAutoSave();
+      };`,
+  `      const editMarkerDialog = async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const action = window.__KP_PROMPT
+          ? await window.__KP_PROMPT(\`Marker @ \${(mk.time || 0).toFixed(2)}s (rename / "color" / "del")\`, mk.label)
+          : null;
+        if (action === null) return;
+        const trimmed = action.trim();
+        pushHistory();
+        if (!trimmed || trimmed.toLowerCase() === 'del' || trimmed.toLowerCase() === 'delete') {
+          state.markers = state.markers.filter(x => x.id !== mk.id);
+          showToast('Deleted marker');
+        } else if (trimmed.toLowerCase() === 'color') {
+          const ci = (MARKER_COLORS.indexOf(mk.color) + 1) % MARKER_COLORS.length;
+          mk.color = MARKER_COLORS[ci];
+        } else {
+          mk.label = trimmed.slice(0, 28);
+        }
+        renderTimeline();
+        scheduleAutoSave();
+      };
+      flag.oncontextmenu = editMarkerDialog;
+      flag.ondblclick = editMarkerDialog;`,
+  'timelineMarkerMaterialDialog'
+);
+
+// 6C. Guard desktop-only Shortcuts modal buttons so mobile boot never throws
+engineJs = replaceExact(
+  engineJs,
+  `  document.getElementById('shortcutsHelpBtn').onclick = openScModal;
+  document.getElementById('closeShortcutsBtn').onclick = closeScModal;
+  document.getElementById('okShortcutsBtn').onclick = closeScModal;`,
+  `  const _scOpen = document.getElementById('shortcutsHelpBtn'); if (_scOpen) _scOpen.onclick = openScModal;
+  const _scClose = document.getElementById('closeShortcutsBtn'); if (_scClose) _scClose.onclick = closeScModal;
+  const _scOk = document.getElementById('okShortcutsBtn'); if (_scOk) _scOk.onclick = closeScModal;`,
+  'guardDesktopShortcutsModal'
+);
+
 // 7. Layout guard + Boot params + Comprehensive window.__KP_ENGINE Handle
 engineJs = replaceExact(
   engineJs,
   "function applyLayout(save = true) {",
   "function applyLayout(save = true) { if (window.__KP_MOBILE_SHELL) { requestAnimationFrame(() => resizeStageCanvas()); return; }",
   'applyLayoutMobileGuard'
+);
+
+// 8. MOBILE SMOOTHNESS, ZERO-IDLE-HEAT & ANDROID HARDWARE EXPORT ENGINE PATCHES
+
+// 8A. Mobile-tuned 512px procedural surface texture (4x faster init, 4x less GPU RAM)
+engineJs = replaceExact(
+  engineJs,
+  "    const size = 1024;",
+  "    const size = window.__KP_MOBILE_SHELL ? 512 : 1024;",
+  'mobileSurfaceTileSize'
+);
+engineJs = replaceExact(
+  engineJs,
+  "    const count = key === 'cork' ? 42000 : 18000;",
+  "    const count = key === 'cork' ? (window.__KP_MOBILE_SHELL ? 10500 : 42000) : (window.__KP_MOBILE_SHELL ? 4500 : 18000);",
+  'mobileSurfaceDensity'
+);
+
+// 8B. Mobile-capped DPR preview scaling (prevents 3x/4x Android displays from over-rendering)
+engineJs = replaceExact(
+  engineJs,
+  `  function getPreviewScaleFactor() {
+    const q = state.previewQuality || 'auto';
+    if (q === 'smooth') return 0.62;
+    if (q === 'original') return Math.min(window.devicePixelRatio || 1, 2);
+    // Auto: balanced 1.0x when idle/fast, 0.72x when actively playing heavy scenes
+    return (state.autoDownshift && state.playing) ? 0.72 : 1.0;
+  }`,
+  `  function getPreviewScaleFactor() {
+    const q = state.previewQuality || 'auto';
+    if (q === 'smooth') return 0.62;
+    if (q === 'original') return Math.min(window.devicePixelRatio || 1, window.__KP_MOBILE_SHELL ? 1.5 : 2);
+    if (window.__KP_MOBILE_SHELL) {
+      if (state.autoDownshift && state.playing) return 0.68;
+      return state.playing ? 0.85 : 1.0;
+    }
+    return (state.autoDownshift && state.playing) ? 0.72 : 1.0;
+  }`,
+  'mobilePreviewDprCap'
+);
+
+// 8C. Enable LRU Static Card Offscreen Caching during LIVE preview & playback too (huge FPS boost, safe mobile RAM cap)
+engineJs = replaceExact(
+  engineJs,
+  `    const _canCacheStatic = state.exporting && !isSelected && !_hasSizeKfs && extraShadow < 0.5 && (
+      ['photo', 'image', 'suspect', 'newspaper', 'sticky', 'stamp'].includes(el.type) ||
+      (el.type === 'dossier' && time >= (el.startTime || 0) + 1.65)
+    );
+    let _cacheOrigCtx = null, _cacheOrigAlpha = alpha, _cacheKey = '', _cachePad = 56, _cacheDpr = 2, _cacheHit = null;`,
+  `    const _canCacheStatic = (state.exporting || window.__KP_MOBILE_SHELL) && !isSelected && !_hasSizeKfs && extraShadow < 0.5 && (
+      ['photo', 'image', 'suspect', 'newspaper', 'sticky', 'stamp'].includes(el.type) ||
+      (el.type === 'dossier' && time >= (el.startTime || 0) + 1.65)
+    );
+    let _cacheOrigCtx = null, _cacheOrigAlpha = alpha, _cacheKey = '', _cachePad = 56, _cacheDpr = state.exporting ? (window.__KP_MOBILE_SHELL ? 1.5 : 2) : 1.15, _cacheHit = null;`,
+  'liveStaticCardCaching'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "        if (window.__DBS_CARD_CACHE__.size > 160) window.__DBS_CARD_CACHE__.clear();",
+  `        const _maxCards = window.__KP_MOBILE_SHELL ? 28 : 140;
+        if (window.__DBS_CARD_CACHE__.size >= _maxCards) {
+          for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+          window.__DBS_CARD_CACHE__.clear();
+        }`,
+  'mobileCardCacheGpuLimit'
+);
+
+// 8D. Wake renderer automatically when any uploaded/cached image finishes decoding
+engineJs = replaceExact(
+  engineJs,
+  `    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = src;
+    imageCache.set(src, img);`,
+  `    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(); };
+    img.src = src;
+    imageCache.set(src, img);`,
+  'imageLoadWakeRender'
+);
+
+// 8E. Cached offscreen Vignette (eliminates per-frame full-screen radial gradient allocation)
+engineJs = replaceExact(
+  engineJs,
+  `    if (state.board.vignette > 0 && state.board.surface !== 'transparent' && state.board.surface !== 'chroma') {
+      const vg = ctx.createRadialGradient(W/2, H/2, Math.min(W, H) * 0.34, W/2, H/2, Math.max(W, H) * 0.72);
+      vg.addColorStop(0, 'rgba(0,0,0,0)');
+      vg.addColorStop(1, \`rgba(0,0,0,\${state.board.vignette * 0.85})\`);
+      ctx.fillStyle = vg;
+      ctx.fillRect(0, 0, W, H);
+    }`,
+  `    if (state.board.vignette > 0 && state.board.surface !== 'transparent' && state.board.surface !== 'chroma') {
+      const _vk = state.board.vignette.toFixed(2);
+      if (!window.__KP_VIG_CACHE__ || window.__KP_VIG_CACHE__.k !== _vk) {
+        const vc = window.__KP_VIG_CACHE__ ? window.__KP_VIG_CACHE__.c : document.createElement('canvas');
+        vc.width = 512; vc.height = 512;
+        const vctx = vc.getContext('2d');
+        vctx.clearRect(0, 0, 512, 512);
+        const vg = vctx.createRadialGradient(256, 256, 512 * 0.34, 256, 256, 512 * 0.72);
+        vg.addColorStop(0, 'rgba(0,0,0,0)');
+        vg.addColorStop(1, \`rgba(0,0,0,\${state.board.vignette * 0.85})\`);
+        vctx.fillStyle = vg;
+        vctx.fillRect(0, 0, 512, 512);
+        window.__KP_VIG_CACHE__ = { k: _vk, c: vc };
+      }
+      ctx.drawImage(window.__KP_VIG_CACHE__.c, 0, 0, W, H);
+    }`,
+  'cachedVignetteCanvas'
+);
+
+// 8F. Cached DOM refs & throttled Inspector sync inside updatePlayheadUI (zero DOM thrash when tray closed)
+engineJs = replaceExact(
+  engineJs,
+  `  function updatePlayheadUI() {
+    document.getElementById('playhead').style.left = \`\${state.currentTime * PX_PER_SEC}px\`;
+    const fmt = (s) => {
+      const m = Math.floor(s / 60);
+      const sec = Math.floor(s % 60);
+      const cs = Math.floor((s % 1) * 100);
+      return \`\${String(m).padStart(2,'0')}:\${String(sec).padStart(2,'0')}.\${String(cs).padStart(2,'0')}\`;
+    };
+    document.getElementById('timecodeDisplay').textContent = \`\${fmt(state.currentTime)} / \${fmt(state.duration)}\`;
+    syncInspectorAnimatedValues();
+  }`,
+  `  let _kpPhEl = null, _kpTcEl = null, _kpHudEl = null, _kpTrayEl = null, _kpLastInspSync = 0;
+  function updatePlayheadUI() {
+    if (!_kpPhEl) _kpPhEl = document.getElementById('playhead');
+    if (!_kpTcEl) _kpTcEl = document.getElementById('timecodeDisplay');
+    if (_kpPhEl) _kpPhEl.style.left = \`\${state.currentTime * PX_PER_SEC}px\`;
+    const fmt = (s) => {
+      const m = Math.floor(s / 60);
+      const sec = Math.floor(s % 60);
+      const cs = Math.floor((s % 1) * 100);
+      return \`\${String(m).padStart(2,'0')}:\${String(sec).padStart(2,'0')}.\${String(cs).padStart(2,'0')}\`;
+    };
+    if (_kpTcEl) _kpTcEl.textContent = \`\${fmt(state.currentTime)} / \${fmt(state.duration)}\`;
+    if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER();
+    if (!_kpTrayEl) _kpTrayEl = document.getElementById('kpTray');
+    const trayOpen = !_kpTrayEl || _kpTrayEl.classList.contains('open');
+    if (!trayOpen && window.__KP_MOBILE_SHELL) return;
+    const now = performance.now();
+    if (state.playing && now - _kpLastInspSync < 100) return;
+    _kpLastInspSync = now;
+    syncInspectorAnimatedValues();
+  }`,
+  'throttledUpdatePlayheadUI'
+);
+
+// 8G. On-Demand Zero-Idle-Heat Render Loop (0% CPU/GPU when idle or backgrounded!)
+engineJs = replaceExact(
+  engineJs,
+  `  function mainLoop(ts) {
+    const rawDt = (ts - lastFrameTs) / 1000;
+    const dt = Math.min(0.1, rawDt);
+    lastFrameTs = ts;
+    if (state.previewQuality === 'auto' && !state.exporting) {
+      if (state.playing) {
+        if (rawDt > 0.046) {
+          slowFrameStreak++; fastFrameStreak = 0;
+          if (slowFrameStreak >= 4 && !state.autoDownshift) {
+            state.autoDownshift = true;
+            resizeStageCanvas();
+          }
+        } else if (rawDt < 0.028) {
+          fastFrameStreak++; slowFrameStreak = 0;
+          if (fastFrameStreak >= 25 && state.autoDownshift) {
+            state.autoDownshift = false;
+            resizeStageCanvas();
+          }
+        }
+      } else if (state.autoDownshift) {
+        state.autoDownshift = false;
+        slowFrameStreak = 0; fastFrameStreak = 0;
+        resizeStageCanvas();
+      }
+    }
+
+    if (state.playing && !state.exporting) {
+      const prevT = state.currentTime;
+      state.currentTime += dt;
+      if (state.currentTime >= state.duration) {
+        if (state.loop) {
+          state.currentTime = 0;
+          VOAudio.syncPlay(0);
+        } else {
+          state.currentTime = state.duration;
+          state.playing = false;
+          VOAudio.stopAll();
+          document.getElementById('playBtn').textContent = '▶ Play';
+        }
+      } else {
+        triggerCrossedSFX(prevT, state.currentTime);
+      }
+      updatePlayheadUI();
+    }
+
+    if (state.exporting) {
+      requestAnimationFrame(mainLoop);
+      return;
+    }
+    syncVideosToTime(state.currentTime, state.playing);
+    const cam = getActiveCamera();
+    const is3d = isScene3DActive(cam);
+    document.getElementById('hudCamStats').textContent = is3d
+      ? \`3D Z:\${Math.round(cam.z != null ? cam.z : 500)} • FOCUS:\${Math.round(cam.focusRange || 800)} • P:\${(cam.pitch || 0).toFixed(0)}° Y:\${(cam.yaw || 0).toFixed(0)}°\`
+      : \`2D • ZOOM \${cam.zoom.toFixed(2)}x • \${Math.round(cam.x)},\${Math.round(cam.y)}\`;
+    renderFrame(stageCtx, stageCanvas.width, stageCanvas.height, state.currentTime, cam, false);
+    requestAnimationFrame(mainLoop);
+  }`,
+  `  let _kpRafId = 0;
+  let _kpInLoop = false;
+  let _kpRenderUntil = performance.now() + 900;
+  let _kpLastHudTxt = '';
+  let _kpLastHudTs = 0;
+  function _kpWakeRender(ms = 600) {
+    const target = performance.now() + ms;
+    if (target > _kpRenderUntil) _kpRenderUntil = target;
+    if (!_kpRafId && !_kpInLoop && !document.hidden) {
+      lastFrameTs = performance.now();
+      _kpRafId = requestAnimationFrame(mainLoop);
+    }
+  }
+  window.__KP_WAKE_RENDER = _kpWakeRender;
+  ['touchstart','touchmove','touchend','mousedown','mousemove','mouseup','wheel','click','input','change','keydown','resize'].forEach(evName => {
+    window.addEventListener(evName, () => _kpWakeRender(650), { passive: true, capture: true });
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) _kpWakeRender(700);
+  });
+
+  function mainLoop(ts) {
+    _kpRafId = 0;
+    if (document.hidden) return;
+    _kpInLoop = true;
+    try {
+    const rawDt = (ts - lastFrameTs) / 1000;
+    const dt = Math.min(0.1, Math.max(0, rawDt));
+    lastFrameTs = ts;
+
+    if (state.exporting) return;
+
+    if (state.previewQuality === 'auto') {
+      if (state.playing) {
+        if (rawDt > 0.044) {
+          slowFrameStreak++; fastFrameStreak = 0;
+          if (slowFrameStreak >= 4 && !state.autoDownshift) {
+            state.autoDownshift = true;
+            resizeStageCanvas();
+          }
+        } else if (rawDt < 0.026) {
+          fastFrameStreak++; slowFrameStreak = 0;
+          if (fastFrameStreak >= 25 && state.autoDownshift) {
+            state.autoDownshift = false;
+            resizeStageCanvas();
+          }
+        }
+      } else if (state.autoDownshift) {
+        state.autoDownshift = false;
+        slowFrameStreak = 0; fastFrameStreak = 0;
+        resizeStageCanvas();
+      }
+    }
+
+    if (state.playing) {
+      const prevT = state.currentTime;
+      state.currentTime += dt;
+      if (state.currentTime >= state.duration) {
+        if (state.loop) {
+          state.currentTime = 0;
+          VOAudio.syncPlay(0);
+        } else {
+          state.currentTime = state.duration;
+          state.playing = false;
+          VOAudio.stopAll();
+          document.getElementById('playBtn').textContent = '▶ Play';
+        }
+      } else {
+        triggerCrossedSFX(prevT, state.currentTime);
+      }
+      updatePlayheadUI();
+    }
+
+    const activeNeed = state.playing || !!drag || !!videoScrubPreview || ts < _kpRenderUntil;
+    if (!activeNeed) return;
+
+    syncVideosToTime(state.currentTime, state.playing);
+    const cam = getActiveCamera();
+    const is3d = isScene3DActive(cam);
+    if (ts - _kpLastHudTs > 90 || !state.playing) {
+      _kpLastHudTs = ts;
+      const hudTxt = is3d
+        ? \`3D Z:\${Math.round(cam.z != null ? cam.z : 500)} • FOCUS:\${Math.round(cam.focusRange || 800)} • P:\${(cam.pitch || 0).toFixed(0)}° Y:\${(cam.yaw || 0).toFixed(0)}°\`
+        : \`2D • ZOOM \${cam.zoom.toFixed(2)}x • \${Math.round(cam.x)},\${Math.round(cam.y)}\`;
+      if (hudTxt !== _kpLastHudTxt) {
+        _kpLastHudTxt = hudTxt;
+        if (!_kpHudEl) _kpHudEl = document.getElementById('hudCamStats');
+        if (_kpHudEl) _kpHudEl.textContent = hudTxt;
+      }
+    }
+    renderFrame(stageCtx, stageCanvas.width, stageCanvas.height, state.currentTime, cam, false);
+    } finally {
+      _kpInLoop = false;
+    }
+    if (!state.exporting && (state.playing || !!drag || !!videoScrubPreview || performance.now() < _kpRenderUntil)) {
+      _kpRafId = requestAnimationFrame(mainLoop);
+    }
+  }`,
+  'zeroIdleHeatMainLoop'
+);
+
+// Clean up GPU canvases & wake renderer after MediaRecorder fallback stops too
+engineJs = replaceExact(
+  engineJs,
+  `      VOAudio.stopAll();
+      state.exporting = false;
+      state.exportRenderMode = null;
+      activeRecorder = null;
+      document.getElementById('startRenderBtn').disabled = false;`,
+  `      VOAudio.stopAll();
+      try { expCanvas.width = 0; expCanvas.height = 0; } catch (_) {}
+      if (window.__DBS_CARD_CACHE__) {
+        for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+        window.__DBS_CARD_CACHE__.clear();
+      }
+      state.exporting = false;
+      state.exportRenderMode = null;
+      activeRecorder = null;
+      document.getElementById('startRenderBtn').disabled = false;
+      if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(750);`,
+  'mediaRecorderGpuCleanup'
+);
+
+// Wake renderer when refreshAllUI runs
+engineJs = replaceExact(
+  engineJs,
+  "    scheduleAutoSave();\n  }\n\n  function setTool(tool)",
+  "    scheduleAutoSave();\n    if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(750);\n  }\n\n  function setTool(tool)",
+  'wakeOnRefreshAllUI'
+);
+
+// 8H. Android Hardware MediaCodec First Config + Safe Thermal-Paced WebCodecs Export + WakeLock + GPU Disposal
+engineJs = replaceExact(
+  engineJs,
+  `  async function pickSupportedAvcConfig(w, h, fps, bitrate, forceSoftware = false, speedMode = 'fast') {
+    // Fast mode prefers Baseline/Main profiles (no slow B-frames, 0 dropped frames);
+    // Quality mode prefers High Profile. ALWAYS uses latencyMode:'quality' so WebCodecs NEVER drops frames!
+    const highCodecs = [
+      'avc1.640034', 'avc1.640033', 'avc1.640032', 'avc1.64002a', 'avc1.640028',
+      'avc1.4d0033', 'avc1.4d002a', 'avc1.420033', 'avc1.42002a', 'avc1.42001f'
+    ];
+    const fastCodecs = w > 1920
+      ? ['avc1.420033', 'avc1.4d0033', 'avc1.640033', 'avc1.640034', 'avc1.640032']
+      : ['avc1.42002a', 'avc1.4d002a', 'avc1.64002a', 'avc1.640028', 'avc1.42001f'];
+    const codecs = speedMode === 'quality' ? highCodecs : fastCodecs;
+    for (const codec of codecs) {
+      if (!forceSoftware) {
+        const cfg = {
+          codec,
+          width: w,
+          height: h,
+          bitrate,
+          bitrateMode: 'variable',
+          latencyMode: 'quality',
+          framerate: fps,
+          hardwareAcceleration: 'prefer-hardware'
+        };
+        try {
+          const sup = await VideoEncoder.isConfigSupported(cfg);
+          if (sup && sup.supported) return sup.config || cfg;
+        } catch (_) {}
+      }
+      const swCfg = {
+        codec,
+        width: w,
+        height: h,
+        bitrate,
+        latencyMode: 'quality',
+        framerate: fps,
+        hardwareAcceleration: forceSoftware ? 'prefer-software' : 'no-preference'
+      };
+      try {
+        const sup = await VideoEncoder.isConfigSupported(swCfg);
+        if (sup && sup.supported) return sup.config || swCfg;
+      } catch (_) {}
+    }
+    return null;
+  }`,
+  `  async function pickSupportedAvcConfig(w, h, fps, bitrate, forceSoftware = false, speedMode = 'fast') {
+    const isMob = !!window.__KP_MOBILE_SHELL;
+    const highCodecs = [
+      'avc1.640034', 'avc1.640033', 'avc1.640032', 'avc1.64002a', 'avc1.640028',
+      'avc1.4d0033', 'avc1.4d002a', 'avc1.420033', 'avc1.42002a', 'avc1.42001f'
+    ];
+    const fastCodecs = w > 1920
+      ? ['avc1.420033', 'avc1.4d0033', 'avc1.640033', 'avc1.640034', 'avc1.640032']
+      : ['avc1.42002a', 'avc1.4d002a', 'avc1.42001f', 'avc1.4d001f', 'avc1.64002a', 'avc1.640028'];
+    const codecs = (speedMode === 'quality' && !isMob) ? highCodecs : fastCodecs;
+    for (const codec of codecs) {
+      if (!forceSoftware) {
+        const hwCandidates = [
+          { codec, width: w, height: h, bitrate, framerate: fps, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware' },
+          { codec, width: w, height: h, bitrate, bitrateMode: 'variable', framerate: fps, hardwareAcceleration: 'prefer-hardware' }
+        ];
+        for (const cfg of hwCandidates) {
+          try {
+            const sup = await VideoEncoder.isConfigSupported(cfg);
+            if (sup && sup.supported) return sup.config || cfg;
+          } catch (_) {}
+        }
+      }
+      const swCfg = {
+        codec,
+        width: w,
+        height: h,
+        bitrate,
+        latencyMode: 'quality',
+        framerate: fps,
+        hardwareAcceleration: forceSoftware ? 'prefer-software' : 'no-preference'
+      };
+      try {
+        const sup = await VideoEncoder.isConfigSupported(swCfg);
+        if (sup && sup.supported) return sup.config || swCfg;
+      } catch (_) {}
+    }
+    return null;
+  }`,
+  'androidHwMediaCodecAvcConfig'
+);
+
+// Cooperative yield inside AudioEncoder loop (prevents Android UI freeze on long audio tracks)
+engineJs = replaceExact(
+  engineJs,
+  `            audioEncoder.encode(ad);
+            ad.close();
+          }
+          await audioEncoder.flush();`,
+  `            audioEncoder.encode(ad);
+            ad.close();
+            if (((offset / frameSize) & 31) === 31) {
+              if (exportAborted) break;
+              await new Promise(r => setTimeout(r, 0));
+            }
+          }
+          await audioEncoder.flush();`,
+  'cooperativeAudioEncodeYield'
+);
+
+// Mobile-safe MediaCodec queue depth + Screen WakeLock + Thermal-Paced Frame Loop + GPU Cleanup
+engineJs = replaceExact(
+  engineJs,
+  `    const hasExportVideos = state.elements.some(e => e.type === 'video' && e.visible !== false && e.videoKey);
+    const ckptInterval = keyInterval * 4; // Checkpoint every ~8s (4x fewer GPU pipeline flushes!)
+    const maxQueueDepth = w >= 3840 ? 4 : 6; // Safe for NVENC / Intel QuickSync / VideoToolbox surface pools`,
+  `    const hasExportVideos = state.elements.some(e => e.type === 'video' && e.visible !== false && e.videoKey);
+    const ckptInterval = keyInterval * 4;
+    const isMobExp = !!window.__KP_MOBILE_SHELL;
+    const thermalMode = document.getElementById('exportThermalMode')?.value || (isMobExp ? 'balanced' : 'turbo');
+    const maxQueueDepth = isMobExp ? 2 : (w >= 3840 ? 4 : 6); // Android MediaCodec surface pools stay stall-free at <= 2
+    let _wakeLock = null;
+    try { if (navigator.wakeLock && navigator.wakeLock.request) _wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}`,
+  'androidExportQueueAndWakeLock'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `      for (let i = startFrame; i < totalFrames; i++) {
+        if (exportAborted || encErr) break;
+        const t = rangeStart + (i / fps);
+        if (hasExportVideos) await seekVideosForExport(t);
+        const cam = getCameraAt(t, true);
+        renderFrame(expCtx, w, h, t, cam, true);`,
+  `      for (let i = startFrame; i < totalFrames; i++) {
+        if (exportAborted || encErr) break;
+        const _fT0 = performance.now();
+        const t = rangeStart + (i / fps);
+        if (hasExportVideos) await seekVideosForExport(t);
+        const cam = getCameraAt(t, true);
+        renderFrame(expCtx, w, h, t, cam, true);`,
+  'exportFrameTimerStart'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `        const nowWall = performance.now();
+        if (nowWall - lastUiUpdate >= 220 || i === totalFrames - 1) {
+          lastUiUpdate = nowWall;
+          const doneFrames = (i + 1) - startFrame;
+          const elapsedSec = Math.max(0.05, (nowWall - renderWallStart) / 1000);
+          const encFps = doneFrames / elapsedSec;
+          const speedX = (encFps / fps).toFixed(1);
+          const remSec = Math.max(0, (totalFrames - (i + 1)) / Math.max(1, encFps));
+          const pct = Math.min(99, Math.round(((i + 1) / totalFrames) * 100));
+          barEl.style.width = \`\${pct}%\`;
+          statusEl.textContent = \`⚡ Encoding H.264 MP4 (\${w}×\${h}) • \${pct}% • \${speedX}× speed • ETA \${remSec.toFixed(1)}s\`;
+          await new Promise(r => setTimeout(r, 0));
+        }`,
+  `        const nowWall = performance.now();
+        const _fMs = nowWall - _fT0;
+        const _needUi = (nowWall - lastUiUpdate >= 160 || i === totalFrames - 1);
+        if (_needUi) {
+          lastUiUpdate = nowWall;
+          const doneFrames = (i + 1) - startFrame;
+          const elapsedSec = Math.max(0.05, (nowWall - renderWallStart) / 1000);
+          const encFps = doneFrames / elapsedSec;
+          const speedX = (encFps / fps).toFixed(1);
+          const remSec = Math.max(0, (totalFrames - (i + 1)) / Math.max(1, encFps));
+          const pct = Math.min(99, Math.round(((i + 1) / totalFrames) * 100));
+          barEl.style.width = \`\${pct}%\`;
+          const encTag = forceSoftware ? 'SW H.264' : 'HW H.264';
+          statusEl.textContent = \`⚡ \${encTag} (\${w}×\${h}) • \${pct}% • \${speedX}× • ETA \${remSec.toFixed(1)}s\`;
+        }
+        // Cooperative Thermal Pacing: keeps Android UI buttery smooth & prevents SoC overheating
+        if (thermalMode === 'cool') {
+          const restMs = Math.max(12, Math.min(30, Math.round(_fMs * 0.45)));
+          await new Promise(r => setTimeout(r, restMs));
+        } else if (thermalMode === 'balanced') {
+          const restMs = _fMs > 28 ? Math.min(14, Math.round(_fMs * 0.25)) : (_needUi ? 4 : 1);
+          await new Promise(r => setTimeout(r, restMs));
+        } else if (_needUi || (isMobExp && (i & 1) === 1)) {
+          await new Promise(r => setTimeout(r, 0));
+        }`,
+  'exportThermalPacingLoop'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `    } finally {
+      state.viewMode = prevMode;
+      state.exporting = false;
+      document.getElementById('startRenderBtn').disabled = false;
+    }`,
+  `    } finally {
+      try { if (_wakeLock) await _wakeLock.release(); } catch (_) {}
+      try { expCanvas.width = 0; expCanvas.height = 0; } catch (_) {}
+      if (window.__DBS_CARD_CACHE__) {
+        for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+        window.__DBS_CARD_CACHE__.clear();
+      }
+      state.viewMode = prevMode;
+      state.exporting = false;
+      document.getElementById('startRenderBtn').disabled = false;
+      if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(750);
+    }`,
+  'exportGpuCleanupAndWake'
 );
 
 const bootNeedle = "if (!resumed) {\n      loadTemplate('truecrime');\n    }\n    setStudioMode(state.studioMode || '2d');";
@@ -533,6 +1172,8 @@ const bootReplacement = `const kp = window.__KP_PARAMS || {};
       getActiveCamera,
       getTimelineZoom: () => PX_PER_SEC,
       setTimelineZoom: (px) => { PX_PER_SEC = Math.max(0.25, Math.min(220, px)); renderTimeline(); },
+      addTimelineMarker,
+      jumpTimelineMarker,
       invalidateSurface: () => { surfaceCacheKey = ''; },
       resetCamera: () => {
         if (state.viewMode === 'edit') {
@@ -1594,6 +2235,53 @@ const mobileHtml = `<!DOCTYPE html>
   }
 
   .kp-hidden-compat { position: absolute; width: 0; height: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+
+  /* === V4 PRO STUDIO MOBILE ADDITIONS (MARKERS, SNAP, LAYER LOCK/SEARCH, EASING GRAPH) === */
+  .tl-snap-line {
+    position: absolute; top: 0; bottom: 0; width: 1.5px;
+    background: linear-gradient(180deg, #fbbf24 0%, #38bdf8 100%);
+    box-shadow: 0 0 8px rgba(251, 191, 36, 0.85);
+    pointer-events: none; z-index: 28; display: none;
+  }
+  .tl-marker-flag {
+    position: absolute; top: 1px; width: 16px; height: 18px;
+    transform: translateX(-3px);
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 0; background: transparent; border: none;
+    cursor: ew-resize; z-index: 19; user-select: none;
+    filter: drop-shadow(0 1px 2px rgba(0,0,0,0.88));
+  }
+  .tl-marker-stem {
+    position: absolute; top: 20px; bottom: 0; width: 1px;
+    border-left: 1px dashed rgba(251, 191, 36, 0.35);
+    pointer-events: none; z-index: 5;
+  }
+  .layer-search-bar {
+    display: flex; align-items: center; gap: 5px;
+    margin-bottom: 8px;
+  }
+  .layer-search-inp {
+    flex: 1; min-width: 0; background: var(--bg-0);
+    border: 1px solid var(--border); border-radius: 9px;
+    color: var(--text-0); font-size: 11px; padding: 6px 9px; outline: none;
+  }
+  .layer-search-inp:focus { border-color: var(--cyan); }
+  .layer-act.lock-on {
+    color: #fbbf24 !important;
+    background: rgba(251, 191, 36, 0.18);
+    border-radius: 5px;
+  }
+  .layer-item.is-locked {
+    border-color: rgba(251, 191, 36, 0.35);
+  }
+  .ease-mini-wrap {
+    display: flex; align-items: center; gap: 6px; margin-top: 6px;
+  }
+  .ease-mini-canvas {
+    width: 100%; height: 40px; background: var(--bg-0);
+    border: 1px solid var(--border); border-radius: 8px; display: block;
+  }
+
 </style>
 </head>
 <body>
@@ -1709,7 +2397,7 @@ const mobileHtml = `<!DOCTYPE html>
           </div>
         </main>
 
-        <!-- 3. REAL 3D V3 MULTI-TRACK TIMELINE -->
+        <!-- 3. REAL 3D V4 MULTI-TRACK TIMELINE -->
         <section class="timeline-panel">
           <div class="tl-transport">
             <div class="tl-grp">
@@ -1723,6 +2411,8 @@ const mobileHtml = `<!DOCTYPE html>
             <div class="tl-grp">
               <button class="btn sm active" id="loopBtn" title="Loop">Loop</button>
               <button class="btn sm" id="liveEditBtn" title="Live Edit">Live</button>
+              <button class="btn sm active" id="tlSnapBtn" title="Magnetic Timeline Snap">🧲</button>
+              <button class="btn sm" id="tlAddMarkerBtn" style="border-color:rgba(251,191,36,0.45);color:#fde047" title="Add Marker Flag">🚩</button>
               <button class="btn sm" id="tlZoomOutBtn">−</button>
               <button class="btn sm" id="tlZoomFitBtn">Fit</button>
               <button class="btn sm" id="tlZoomInBtn">+</button>
@@ -1755,6 +2445,7 @@ const mobileHtml = `<!DOCTYPE html>
                 <div class="tl-ruler" id="tlRuler"></div>
                 <div id="tlRows"></div>
                 <div class="tl-marquee" id="tlMarquee"></div>
+                <div class="tl-snap-line" id="tlSnapLine"></div>
                 <div class="playhead" id="playhead"></div>
               </div>
             </div>
@@ -1884,6 +2575,11 @@ const mobileHtml = `<!DOCTYPE html>
               <div style="display:flex;align-items:center;justify-content:space-between;font-family:var(--font-mono);font-size:9.5px;color:var(--text-2);margin-bottom:8px;">
                 <span>SCENE STACK (<span id="layerCount">0</span>)</span>
                 <button class="btn sm cyan" onclick="kpOpenTray('add')">+ Add Layer</button>
+              </div>
+              <div class="layer-search-bar">
+                <input type="search" class="layer-search-inp" id="layerSearchInput" placeholder="Filter layers..." />
+                <button class="btn sm" id="layerShowAllBtn" title="Show all hidden layers">👁</button>
+                <button class="btn sm" id="layerUnlockAllBtn" title="Unlock all locked layers">🔓</button>
               </div>
               <div class="layer-list" id="layerList"></div>
             </div>
@@ -2061,7 +2757,12 @@ const mobileHtml = `<!DOCTYPE html>
               <select id="exportFps"><option value="24">24</option><option value="30" selected>30</option><option value="60">60</option></select>
               <select id="exportBitrate">
                 <option value="80000000">80M</option><option value="50000000">50M</option><option value="30000000">30M</option>
-                <option value="18000000" selected>18M</option><option value="10000000">10M</option><option value="5000000">5M</option>
+                <option value="18000000">18M</option><option value="10000000" selected>10M</option><option value="5000000">5M</option>
+              </select>
+              <select id="exportThermalMode">
+                <option value="cool">Cool (No Heat)</option>
+                <option value="balanced" selected>Balanced</option>
+                <option value="turbo">Turbo</option>
               </select>
               <select id="exportAudioMode"><option value="sfx">SFX + VO + Music</option><option value="silent">Silent</option></select>
               <select id="exportRangeMode"><option value="full">Full</option><option value="section">Section</option></select>
@@ -2118,15 +2819,21 @@ const mobileHtml = `<!DOCTYPE html>
               <label>Target Bitrate &amp; Encoder Profile</label>
               <div class="kp-seg" data-sync-select="exportBitrate" style="margin-bottom:6px">
                 <button type="button" class="kp-seg-btn" data-val="5000000" onclick="kpPickSelect('exportBitrate','5000000')">5M</button>
-                <button type="button" class="kp-seg-btn" data-val="10000000" onclick="kpPickSelect('exportBitrate','10000000')">10M</button>
-                <button type="button" class="kp-seg-btn active accent" data-val="18000000" onclick="kpPickSelect('exportBitrate','18000000')">18M</button>
+                <button type="button" class="kp-seg-btn active accent" data-val="10000000" onclick="kpPickSelect('exportBitrate','10000000')">10M</button>
+                <button type="button" class="kp-seg-btn" data-val="18000000" onclick="kpPickSelect('exportBitrate','18000000')">18M</button>
                 <button type="button" class="kp-seg-btn" data-val="30000000" onclick="kpPickSelect('exportBitrate','30000000')">30M</button>
                 <button type="button" class="kp-seg-btn" data-val="50000000" onclick="kpPickSelect('exportBitrate','50000000')">50M</button>
                 <button type="button" class="kp-seg-btn" data-val="80000000" onclick="kpPickSelect('exportBitrate','80000000')">80M</button>
               </div>
-              <div class="kp-seg" data-sync-select="exportSpeedMode">
-                <button type="button" class="kp-seg-btn active" data-val="fast" onclick="kpPickSelect('exportSpeedMode','fast')">Fast Zero-Drop H.264</button>
+              <div class="kp-seg" data-sync-select="exportSpeedMode" style="margin-bottom:6px">
+                <button type="button" class="kp-seg-btn active" data-val="fast" onclick="kpPickSelect('exportSpeedMode','fast')">HW Zero-Drop H.264</button>
                 <button type="button" class="kp-seg-btn" data-val="quality" onclick="kpPickSelect('exportSpeedMode','quality')">High Profile Master</button>
+              </div>
+              <label style="margin-top:4px">Phone Thermal &amp; Smoothness Pacing</label>
+              <div class="kp-seg" data-sync-select="exportThermalMode">
+                <button type="button" class="kp-seg-btn" data-val="cool" onclick="kpPickSelect('exportThermalMode','cool')">❄️ Cool (No Heat)</button>
+                <button type="button" class="kp-seg-btn active accent" data-val="balanced" onclick="kpPickSelect('exportThermalMode','balanced')">⚡ Balanced</button>
+                <button type="button" class="kp-seg-btn" data-val="turbo" onclick="kpPickSelect('exportThermalMode','turbo')">🚀 Turbo</button>
               </div>
             </div>
 
@@ -2894,7 +3601,7 @@ function kpSyncProjectPills() {
 }
 
 function kpSyncExportPills() {
-  ['exportRenderMode', 'exportFormat', 'exportRes', 'exportFps', 'exportAudioMode', 'exportBitrate', 'exportSpeedMode', 'exportRangeMode'].forEach(kpSyncSegmentedControl);
+  ['exportRenderMode', 'exportFormat', 'exportRes', 'exportFps', 'exportAudioMode', 'exportBitrate', 'exportSpeedMode', 'exportThermalMode', 'exportRangeMode'].forEach(kpSyncSegmentedControl);
 }
 
 function kpBuildProjectTemplateCards() {
@@ -3761,7 +4468,7 @@ window.addEventListener('DOMContentLoaded', () => {
 });
 </script>
 
-<!-- REAL LATEST DETECTIVE BOARD STUDIO PRO 3D V3 ENGINE -->
+<!-- REAL LATEST DETECTIVE BOARD STUDIO PRO 3D V4 ENGINE -->
 <script>
 ${engineJs}
 </script>
@@ -3769,4 +4476,4 @@ ${engineJs}
 </html>`;
 
 fs.writeFileSync(OUT_HTML, mobileHtml, 'utf8');
-console.log('Built Pro Split-Deck KinePlot Mobile Studio (3D V3 Engine):', OUT_HTML, `(${Math.round(mobileHtml.length / 1024)} KB)`);
+console.log('Built Pro Split-Deck KinePlot Mobile Studio (3D V4 Engine):', OUT_HTML, `(${Math.round(mobileHtml.length / 1024)} KB)`);

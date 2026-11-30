@@ -2037,6 +2037,7 @@ function drawDocScene(cv, scene, t) {
 /* Unified Ticker */
 let lastCardTick = 0;
 function loopTick(now) {
+  if (document.hidden) { setTimeout(() => requestAnimationFrame(loopTick), 400); return; }
   const t = now * 0.001;
   if (currentTab === 'home') drawHeroAmbient(t);
 
@@ -2795,7 +2796,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const tb = document.getElementById('topbar');
   sc.addEventListener('scroll', () => tb.classList.toggle('scrolled', sc.scrollTop > 8));
 
-  setTimeout(() => document.getElementById('splash').classList.add('hidden'), 800);
+  setTimeout(() => document.getElementById('splash')?.classList.add('hidden'), 800);
   requestAnimationFrame(loopTick);
 });
 </script>
