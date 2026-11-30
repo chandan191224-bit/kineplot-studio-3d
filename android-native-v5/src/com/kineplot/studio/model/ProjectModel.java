@@ -361,7 +361,7 @@ public class ProjectModel {
             if ("9:16".equals(aspect)) {
                 int w = Math.round(resHeight * 9f / 16f / 2f) * 2;
                 return new int[]{w, resHeight};
-            } else if ("1:1".equals(aspect)) {
+            } else if ("21:9".equals(aspect)) { int w = Math.round(resHeight * 21f / 9f / 2f) * 2; return new int[]{w, resHeight}; } else if ("1:1".equals(aspect)) {
                 return new int[]{resHeight, resHeight};
             } else {
                 int w = Math.round(resHeight * 16f / 9f / 2f) * 2;

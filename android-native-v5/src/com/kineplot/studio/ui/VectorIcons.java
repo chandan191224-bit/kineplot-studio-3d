@@ -1,6 +1,7 @@
 package com.kineplot.studio.ui;
 
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.ColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -10,7 +11,7 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 
 /**
- * Crisp procedural vector icons for KinePlot Native Studio UI (replaces raw emojis with pro SVG-grade paths).
+ * Crisp procedural vector icons matching KinePlot's exact Web App SVGs (index.html & studio.html).
  */
 public class VectorIcons {
 
@@ -20,11 +21,13 @@ public class VectorIcons {
 
     private static class IconDrawable extends Drawable {
         private final String name;
+        private final int baseColor;
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float dp;
 
         IconDrawable(String name, int color, float dp) {
             this.name = name;
+            this.baseColor = color;
             this.dp = dp;
             p.setColor(color);
             p.setStyle(Paint.Style.STROKE);
@@ -36,17 +39,82 @@ public class VectorIcons {
         @Override
         public void draw(Canvas c) {
             Rect b = getBounds();
-            float w = b.width();
-            float h = b.height();
-            float s = Math.min(w, h);
-            float cx = b.centerX();
-            float cy = b.centerY();
-            float r = s * 0.34f;
+            float w = b.width(), h = b.height(), s = Math.min(w, h);
+            float cx = b.centerX(), cy = b.centerY(), r = s * 0.34f;
+            p.setColor(baseColor);
             p.setStrokeWidth(Math.max(1.5f * dp, s * 0.085f));
             p.setStyle(Paint.Style.STROKE);
 
             Path path = new Path();
             switch (name) {
+                case "kineplot_logo":
+                    // Exact KinePlot Red-Thread 3-Pin Brand Mark from index.html!
+                    p.setColor(0xFFE5383B);
+                    p.setStrokeWidth(Math.max(2.0f * dp, s * 0.10f));
+                    path.moveTo(cx - r * 0.78f, cy + r * 0.65f);
+                    path.lineTo(cx, cy - r * 0.58f);
+                    path.lineTo(cx + r * 0.78f, cy + r * 0.22f);
+                    c.drawPath(path, p);
+                    p.setStyle(Paint.Style.FILL);
+                    p.setColor(0xFFE5383B);
+                    c.drawCircle(cx, cy - r * 0.58f, r * 0.32f, p);
+                    p.setColor(Color.WHITE);
+                    c.drawCircle(cx, cy - r * 0.58f, r * 0.12f, p);
+                    p.setColor(0xFFF5F6F8);
+                    c.drawCircle(cx - r * 0.78f, cy + r * 0.65f, r * 0.24f, p);
+                    c.drawCircle(cx + r * 0.78f, cy + r * 0.22f, r * 0.24f, p);
+                    break;
+                case "home":
+                    path.moveTo(cx - r * 0.85f, cy - r * 0.1f);
+                    path.lineTo(cx, cy - r * 0.85f);
+                    path.lineTo(cx + r * 0.85f, cy - r * 0.1f);
+                    path.lineTo(cx + r * 0.85f, cy + r * 0.82f);
+                    path.lineTo(cx - r * 0.85f, cy + r * 0.82f);
+                    path.close();
+                    c.drawPath(path, p);
+                    c.drawRect(cx - r * 0.26f, cy + r * 0.15f, cx + r * 0.26f, cy + r * 0.82f, p);
+                    break;
+                case "folder":
+                    path.moveTo(cx - r * 0.88f, cy - r * 0.62f);
+                    path.lineTo(cx - r * 0.22f, cy - r * 0.62f);
+                    path.lineTo(cx, cy - r * 0.35f);
+                    path.lineTo(cx + r * 0.88f, cy - r * 0.35f);
+                    path.lineTo(cx + r * 0.88f, cy + r * 0.72f);
+                    path.lineTo(cx - r * 0.88f, cy + r * 0.72f);
+                    path.close();
+                    c.drawPath(path, p);
+                    break;
+                case "settings":
+                    c.drawCircle(cx, cy, r * 0.35f, p);
+                    c.drawCircle(cx, cy, r * 0.78f, p);
+                    break;
+                case "search":
+                    c.drawCircle(cx - r * 0.15f, cy - r * 0.15f, r * 0.62f, p);
+                    c.drawLine(cx + r * 0.32f, cy + r * 0.32f, cx + r * 0.85f, cy + r * 0.85f, p);
+                    break;
+                case "sun":
+                    c.drawCircle(cx, cy, r * 0.38f, p);
+                    for (int a = 0; a < 360; a += 45) {
+                        double rad = Math.toRadians(a);
+                        c.drawLine(cx + (float) Math.cos(rad) * r * 0.62f, cy + (float) Math.sin(rad) * r * 0.62f,
+                                cx + (float) Math.cos(rad) * r * 0.92f, cy + (float) Math.sin(rad) * r * 0.92f, p);
+                    }
+                    break;
+                case "phone_vertical":
+                    c.drawRoundRect(new RectF(cx - r * 0.56f, cy - r * 0.9f, cx + r * 0.56f, cy + r * 0.9f), 2.5f * dp, 2.5f * dp, p);
+                    c.drawLine(cx - r * 0.2f, cy + r * 0.62f, cx + r * 0.2f, cy + r * 0.62f, p);
+                    break;
+                case "guide":
+                    c.drawCircle(cx, cy, r * 0.85f, p);
+                    c.drawArc(new RectF(cx - r * 0.3f, cy - r * 0.48f, cx + r * 0.3f, cy + r * 0.05f), -170, 250, false, p);
+                    p.setStyle(Paint.Style.FILL);
+                    c.drawCircle(cx, cy + r * 0.42f, r * 0.1f, p);
+                    break;
+                case "plus":
+                    p.setStrokeWidth(Math.max(2.2f * dp, s * 0.11f));
+                    c.drawLine(cx, cy - r * 0.72f, cx, cy + r * 0.72f, p);
+                    c.drawLine(cx - r * 0.72f, cy, cx + r * 0.72f, cy, p);
+                    break;
                 case "back":
                     path.moveTo(cx + r * 0.35f, cy - r * 0.85f);
                     path.lineTo(cx - r * 0.45f, cy);
@@ -195,8 +263,8 @@ public class VectorIcons {
                     c.drawPath(p2, p);
                     break;
                 case "project":
-                    float g = r * 0.18f;
-                    float box = r * 0.68f;
+                case "templates":
+                    float g = r * 0.18f, box = r * 0.68f;
                     c.drawRoundRect(new RectF(cx - box - g, cy - box - g, cx - g, cy - g), 2 * dp, 2 * dp, p);
                     c.drawRoundRect(new RectF(cx + g, cy - box - g, cx + box + g, cy - g), 2 * dp, 2 * dp, p);
                     c.drawRoundRect(new RectF(cx - box - g, cy + g, cx - g, cy + box + g), 2 * dp, 2 * dp, p);

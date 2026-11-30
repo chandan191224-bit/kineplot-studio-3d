@@ -115,8 +115,8 @@ public class StudioActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
-        getWindow().setStatusBarColor(0xFF0A0D13);
-        getWindow().setNavigationBarColor(0xFF0A0D13);
+        getWindow().setStatusBarColor(0xFF07080B);
+        getWindow().setNavigationBarColor(0xFF07080B);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
 
         dp = getResources().getDisplayMetrics().density;
@@ -161,16 +161,16 @@ public class StudioActivity extends Activity {
     private View buildStudioUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF0A0D13);
+        root.setBackgroundColor(0xFF07080B);
 
         // 1. TOP HEADER BAR
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
         topBar.setPadding(d(8), d(8), d(8), d(6));
-        topBar.setBackgroundColor(0xFF0C1018);
+        topBar.setBackgroundColor(0xFF0D0F14);
 
-        ImageView backBtn = makeVecIconBtn("back", 0xFF171D2B, Color.WHITE, 34, 34);
+        ImageView backBtn = makeVecIconBtn("back", 0xFF141820, Color.WHITE, 34, 34);
         backBtn.setOnClickListener(v -> finish());
         topBar.addView(backBtn, lpFixed(34, 34, 0, 0, 0, 0));
 
@@ -195,25 +195,25 @@ public class StudioActivity extends Activity {
         topBar.addView(titleCol);
 
         LinearLayout dimToggle = new LinearLayout(this);
-        dimToggle.setBackground(makeBg(0xFF141925, 0xFF283247, 10));
+        dimToggle.setBackground(makeBg(0xFF141925, 0x1EFFFFFF, 10));
         dimToggle.setPadding(d(2), d(2), d(2), d(2));
         btn2D = makeChip("2D", 0x00000000, 0xFF8C97AC);
-        btn3D = makeChip("3D", 0xFF2E2414, 0xFFFFB74D);
+        btn3D = makeChip("3D", 0xFF2E2414, 0xFFE9A84C);
         btn2D.setOnClickListener(v -> set3DMode(false));
         btn3D.setOnClickListener(v -> set3DMode(true));
         dimToggle.addView(btn2D);
         dimToggle.addView(btn3D);
         topBar.addView(dimToggle, lpMargin(4, 0, 4, 0));
 
-        ImageView undoBtn = makeVecIconBtn("undo", 0xFF171D2B, Color.WHITE, 32, 32);
+        ImageView undoBtn = makeVecIconBtn("undo", 0xFF141820, Color.WHITE, 32, 32);
         undoBtn.setOnClickListener(v -> performUndo());
         topBar.addView(undoBtn, lpFixed(32, 32, 2, 0, 2, 0));
 
-        ImageView redoBtn = makeVecIconBtn("redo", 0xFF171D2B, Color.WHITE, 32, 32);
+        ImageView redoBtn = makeVecIconBtn("redo", 0xFF141820, Color.WHITE, 32, 32);
         redoBtn.setOnClickListener(v -> performRedo());
         topBar.addView(redoBtn, lpFixed(32, 32, 2, 0, 6, 0));
 
-        TextView exportBtn = makeChip("Export ↑", Color.WHITE, 0xFF0A0D13);
+        TextView exportBtn = makeChip("Export ↑", Color.WHITE, 0xFF07080B);
         exportBtn.setTypeface(Typeface.DEFAULT_BOLD);
         exportBtn.setPadding(d(12), d(7), d(12), d(7));
         exportBtn.setOnClickListener(v -> openSplitTray("export", "fx", "Native HW H.264 Export"));
@@ -223,7 +223,7 @@ public class StudioActivity extends Activity {
         // 2. GROUPED TOOL MODE STRIP (exact web app double-capsule style!)
         HorizontalScrollView toolScroll = new HorizontalScrollView(this);
         toolScroll.setHorizontalScrollBarEnabled(false);
-        toolScroll.setBackgroundColor(0xFF0B0F17);
+        toolScroll.setBackgroundColor(0xFF0D0F14);
         LinearLayout toolRow = new LinearLayout(this);
         toolRow.setOrientation(LinearLayout.HORIZONTAL);
         toolRow.setPadding(d(8), d(4), d(8), d(6));
@@ -231,9 +231,9 @@ public class StudioActivity extends Activity {
         LinearLayout grp1 = new LinearLayout(this);
         grp1.setOrientation(LinearLayout.HORIZONTAL);
         grp1.setPadding(d(3), d(3), d(3), d(3));
-        grp1.setBackground(makeBg(0xFF111622, 0xFF232C3F, 10));
+        grp1.setBackground(makeBg(0xFF141820, 0x18FFFFFF, 10));
 
-        btnCamView = makeChip("Cam View", 0xFF17273C, 0xFF64B5F6);
+        btnCamView = makeChip("Cam View", 0xFF17273C, 0xFF4CC2FF);
         btnCamView.setOnClickListener(v -> {
             camViewMode = !camViewMode;
             stageView.setCamViewMode(camViewMode);
@@ -247,8 +247,8 @@ public class StudioActivity extends Activity {
             lock2D = !lock2D;
             stageView.setLock2D(lock2D);
             btn2DLock.setText(lock2D ? "2D Locked" : "2D Lock");
-            btn2DLock.setBackground(makeBg(lock2D ? 0xFF3A2D12 : 0x00000000, lock2D ? 0xFFFFCA28 : 0, 8));
-            btn2DLock.setTextColor(lock2D ? 0xFFFFCA28 : 0xFFD0D8E8);
+            btn2DLock.setBackground(makeBg(lock2D ? 0xFF3A2D12 : 0x00000000, lock2D ? 0xFFE9A84C : 0, 8));
+            btn2DLock.setTextColor(lock2D ? 0xFFE9A84C : 0xFFD0D8E8);
         });
         grp1.addView(btn2DLock, lpMargin(0, 0, 4, 0));
 
@@ -264,7 +264,7 @@ public class StudioActivity extends Activity {
         LinearLayout grp2 = new LinearLayout(this);
         grp2.setOrientation(LinearLayout.HORIZONTAL);
         grp2.setPadding(d(3), d(3), d(3), d(3));
-        grp2.setBackground(makeBg(0xFF111622, 0xFF232C3F, 10));
+        grp2.setBackground(makeBg(0xFF141820, 0x18FFFFFF, 10));
 
         btnToolSelect = makeChip("Select", 0xFF2C3548, Color.WHITE);
         btnToolPan = makeChip("Pan", 0x00000000, 0xFFB0BACB);
@@ -285,7 +285,7 @@ public class StudioActivity extends Activity {
 
         // 3. LIVE 60FPS 3D STAGE (ALWAYS VISIBLE ON TOP HALF!)
         FrameLayout stageWrap = new FrameLayout(this);
-        stageWrap.setBackgroundColor(0xFF040609);
+        stageWrap.setBackgroundColor(0xFF050609);
         stageWrap.setPadding(d(6), d(6), d(6), d(6));
         stageView = new StageView(this);
         stageView.setListener(new StageView.Listener() {
@@ -307,12 +307,26 @@ public class StudioActivity extends Activity {
                 Toast.makeText(StudioActivity.this, "Connected " + from.title + " → " + to.title, Toast.LENGTH_SHORT).show();
             }
         });
-        stageWrap.addView(stageView, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        FrameLayout.LayoutParams svLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        svLp.gravity = Gravity.CENTER;
+        stageWrap.addView(stageView, svLp);
+        stageWrap.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
+            int pw = r - l - d(12), ph = b - t - d(12);
+            if (pw <= 0 || ph <= 0 || project == null) return;
+            float targetRatio = "9:16".equals(project.aspect) ? (9f / 16f) : ("1:1".equals(project.aspect) ? 1f : ("21:9".equals(project.aspect) ? (21f / 9f) : (16f / 9f)));
+            int tw = pw, th = Math.round(pw / targetRatio);
+            if (th > ph) { th = ph; tw = Math.round(ph * targetRatio); }
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) stageView.getLayoutParams();
+            if (lp.width != tw || lp.height != th) {
+                lp.width = tw; lp.height = th; lp.gravity = Gravity.CENTER;
+                stageView.setLayoutParams(lp);
+            }
+        });
         root.addView(stageWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 0.92f));
 
         // 4. LOWER SPLIT-DECK HOST (Swaps smoothly between Timeline Deck and In-Place Tool Trays!)
         FrameLayout lowerDeckHost = new FrameLayout(this);
-        lowerDeckHost.setBackgroundColor(0xFF0B0F17);
+        lowerDeckHost.setBackgroundColor(0xFF0D0F14);
 
         // --- A. TIMELINE DECK ---
         timelineDeckContainer = new LinearLayout(this);
@@ -330,7 +344,7 @@ public class StudioActivity extends Activity {
         ctxPillGroup.setPadding(d(6), d(4), d(6), d(4));
         ctxPillGroup.setBackground(makeBg(0xFF101623, 0xFF283650, 12));
 
-        ctxNamePill = makeChip("ELEMENT", 0xFF142A3E, 0xFF64B5F6);
+        ctxNamePill = makeChip("ELEMENT", 0xFF142A3E, 0xFF4CC2FF);
         ctxNamePill.setTypeface(Typeface.DEFAULT_BOLD);
         ctxPillGroup.addView(ctxNamePill, lpMargin(0, 0, 5, 0));
 
@@ -342,7 +356,7 @@ public class StudioActivity extends Activity {
         ctxDial.setOnClickListener(v -> openSplitTray("dial", "fx", "3D Dial Controls"));
         ctxPillGroup.addView(ctxDial, lpMargin(0, 0, 5, 0));
 
-        TextView ctxSplit = makeChip("Split", 0xFF2B2214, 0xFFFFCA28);
+        TextView ctxSplit = makeChip("Split", 0xFF2B2214, 0xFFE9A84C);
         ctxSplit.setOnClickListener(v -> splitSelectedClip());
         ctxPillGroup.addView(ctxSplit, lpMargin(0, 0, 5, 0));
 
@@ -366,7 +380,7 @@ public class StudioActivity extends Activity {
         kfRow.setOrientation(LinearLayout.HORIZONTAL); kfRow.setGravity(Gravity.CENTER_VERTICAL);
         kfRow.setPadding(d(8), d(5), d(8), d(4));
 
-        TextView addCamKf = makeChip("◆ Cam", 0xFF142438, 0xFF64B5F6);
+        TextView addCamKf = makeChip("◆ Cam", 0xFF142438, 0xFF4CC2FF);
         addCamKf.setOnClickListener(v -> {
             project.upsertCameraKeyframe(currentTimeSec, stageView.getCameraState());
             pushUndoState(); repo.saveProject(project); timelineView.invalidate();
@@ -374,14 +388,14 @@ public class StudioActivity extends Activity {
         });
         kfRow.addView(addCamKf, lpMargin(0, 0, 5, 0));
 
-        TextView addElKf = makeChip("◆ El", 0xFF161B26, 0xFFFFD54F);
+        TextView addElKf = makeChip("◆ El", 0xFF141820, 0xFFFFD54F);
         addElKf.setOnClickListener(v -> addElementKeyframeAtCurrent());
         kfRow.addView(addElKf, lpMargin(0, 0, 5, 0));
 
         btnAutoKf = makeChip("● Auto", 0xFF3A161E, 0xFFFF8A80);
         btnAutoKf.setOnClickListener(v -> {
             autoKfEnabled = !autoKfEnabled;
-            btnAutoKf.setBackground(makeBg(autoKfEnabled ? 0xFF3A161E : 0xFF161B26, autoKfEnabled ? 0xFFE53935 : 0xFF283247, 8));
+            btnAutoKf.setBackground(makeBg(autoKfEnabled ? 0xFF3A161E : 0xFF141820, autoKfEnabled ? 0xFFE53935 : 0x1EFFFFFF, 8));
         });
         kfRow.addView(btnAutoKf, lpMargin(0, 0, 5, 0));
 
@@ -390,7 +404,7 @@ public class StudioActivity extends Activity {
         kfRow.addView(camQuickBtn, lpMargin(0, 0, 5, 0));
 
         kfRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView focusBtn = makeChip("Focus", 0xFF161B26, Color.WHITE);
+        TextView focusBtn = makeChip("Focus", 0xFF141820, Color.WHITE);
         focusBtn.setOnClickListener(v -> focusSelectedElement());
         kfRow.addView(focusBtn);
         timelineDeckContainer.addView(kfRow);
@@ -400,16 +414,16 @@ public class StudioActivity extends Activity {
         transRow.setOrientation(LinearLayout.HORIZONTAL); transRow.setGravity(Gravity.CENTER_VERTICAL);
         transRow.setPadding(d(8), d(4), d(8), d(4));
 
-        playBtn = makeChip("▶ Play", Color.WHITE, 0xFF0A0D13);
+        playBtn = makeChip("▶ Play", Color.WHITE, 0xFF07080B);
         playBtn.setTypeface(Typeface.DEFAULT_BOLD); playBtn.setPadding(d(12), d(6), d(12), d(6));
         playBtn.setOnClickListener(v -> togglePlayback(!isPlaying));
         transRow.addView(playBtn, lpMargin(0, 0, 6, 0));
 
-        ImageView stepBack = makeVecIconBtn("step_back", 0xFF161B26, Color.WHITE, 30, 28);
+        ImageView stepBack = makeVecIconBtn("step_back", 0xFF141820, Color.WHITE, 30, 28);
         stepBack.setOnClickListener(v -> { currentTimeSec = Math.max(0f, currentTimeSec - (1f / project.fps)); updateTimeUi(); });
         transRow.addView(stepBack, lpFixed(30, 28, 0, 0, 4, 0));
 
-        ImageView stepFwd = makeVecIconBtn("step_fwd", 0xFF161B26, Color.WHITE, 30, 28);
+        ImageView stepFwd = makeVecIconBtn("step_fwd", 0xFF141820, Color.WHITE, 30, 28);
         stepFwd.setOnClickListener(v -> { currentTimeSec = Math.min(project.durationSec, currentTimeSec + (1f / project.fps)); updateTimeUi(); });
         transRow.addView(stepFwd, lpFixed(30, 28, 0, 0, 8, 0));
 
@@ -418,11 +432,11 @@ public class StudioActivity extends Activity {
         timecodeView.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         transRow.addView(timecodeView, lpMargin(0, 0, 10, 0));
 
-        btnLoop = makeVecIconBtn("loop", Color.WHITE, 0xFF0A0D13, 32, 28);
+        btnLoop = makeVecIconBtn("loop", Color.WHITE, 0xFF07080B, 32, 28);
         btnLoop.setOnClickListener(v -> {
             loopEnabled = !loopEnabled;
-            btnLoop.setBackground(makeBg(loopEnabled ? Color.WHITE : 0xFF161B26, 0xFF283247, 7));
-            btnLoop.setImageDrawable(VectorIcons.create("loop", loopEnabled ? 0xFF0A0D13 : Color.WHITE, dp));
+            btnLoop.setBackground(makeBg(loopEnabled ? Color.WHITE : 0xFF141820, 0x1EFFFFFF, 7));
+            btnLoop.setImageDrawable(VectorIcons.create("loop", loopEnabled ? 0xFF07080B : Color.WHITE, dp));
         });
         transRow.addView(btnLoop, lpFixed(32, 28, 0, 0, 6, 0));
 
@@ -430,12 +444,12 @@ public class StudioActivity extends Activity {
         btnSnap.setOnClickListener(v -> {
             snapEnabled = !snapEnabled;
             timelineView.setSnapEnabled(snapEnabled);
-            btnSnap.setBackground(makeBg(snapEnabled ? Color.WHITE : 0xFF161B26, 0xFF283247, 7));
+            btnSnap.setBackground(makeBg(snapEnabled ? Color.WHITE : 0xFF141820, 0x1EFFFFFF, 7));
             btnSnap.setImageDrawable(VectorIcons.create("snap", snapEnabled ? 0xFFE53935 : Color.WHITE, dp));
         });
         transRow.addView(btnSnap, lpFixed(32, 28, 0, 0, 6, 0));
 
-        ImageView markerBtn = makeVecIconBtn("marker", 0xFF161B26, 0xFFFF5252, 32, 28);
+        ImageView markerBtn = makeVecIconBtn("marker", 0xFF141820, 0xFFFF5252, 32, 28);
         markerBtn.setOnClickListener(v -> {
             ProjectModel.TimelineMarker mk = new ProjectModel.TimelineMarker();
             mk.timeSec = currentTimeSec; project.markers.add(mk);
@@ -452,35 +466,35 @@ public class StudioActivity extends Activity {
         ribRow.setOrientation(LinearLayout.HORIZONTAL); ribRow.setGravity(Gravity.CENTER_VERTICAL);
         ribRow.setPadding(d(8), d(3), d(8), d(5));
 
-        ImageView splitBtn = makeVecIconBtn("split", 0xFF2B2214, 0xFFFFCA28, 34, 28);
+        ImageView splitBtn = makeVecIconBtn("split", 0xFF2B2214, 0xFFE9A84C, 34, 28);
         splitBtn.setOnClickListener(v -> splitSelectedClip());
         ribRow.addView(splitBtn, lpFixed(34, 28, 0, 0, 5, 0));
 
-        ImageView cutBtn = makeVecIconBtn("cut", 0xFF161B26, Color.WHITE, 34, 28);
+        ImageView cutBtn = makeVecIconBtn("cut", 0xFF141820, Color.WHITE, 34, 28);
         cutBtn.setOnClickListener(v -> { copySelected(); deleteSelected(); });
         ribRow.addView(cutBtn, lpFixed(34, 28, 0, 0, 5, 0));
 
-        ImageView copyBtn = makeVecIconBtn("copy", 0xFF161B26, Color.WHITE, 34, 28);
+        ImageView copyBtn = makeVecIconBtn("copy", 0xFF141820, Color.WHITE, 34, 28);
         copyBtn.setOnClickListener(v -> copySelected());
         ribRow.addView(copyBtn, lpFixed(34, 28, 0, 0, 5, 0));
 
-        ImageView pasteBtn = makeVecIconBtn("paste", 0xFF161B26, Color.WHITE, 34, 28);
+        ImageView pasteBtn = makeVecIconBtn("paste", 0xFF141820, Color.WHITE, 34, 28);
         pasteBtn.setOnClickListener(v -> pasteClipboard());
         ribRow.addView(pasteBtn, lpFixed(34, 28, 0, 0, 6, 0));
 
-        TextView grpBtn = makeChip("Group", 0xFF262014, 0xFFFFCA28);
+        TextView grpBtn = makeChip("Group", 0xFF262014, 0xFFE9A84C);
         grpBtn.setOnClickListener(v -> Toast.makeText(this, "Element grouped", Toast.LENGTH_SHORT).show());
         ribRow.addView(grpBtn, lpMargin(0, 0, 5, 0));
 
-        TextView ungrpBtn = makeChip("Ungroup", 0xFF161B26, 0xFFD0D8E8);
+        TextView ungrpBtn = makeChip("Ungroup", 0xFF141820, 0xFFD0D8E8);
         ungrpBtn.setOnClickListener(v -> Toast.makeText(this, "Element ungrouped", Toast.LENGTH_SHORT).show());
         ribRow.addView(ungrpBtn, lpMargin(0, 0, 6, 0));
 
-        ImageView layerUpBtn = makeVecIconBtn("layer_up", 0xFF162235, 0xFF64B5F6, 34, 28);
+        ImageView layerUpBtn = makeVecIconBtn("layer_up", 0xFF162235, 0xFF4CC2FF, 34, 28);
         layerUpBtn.setOnClickListener(v -> timelineView.shiftSelectedLayer(-1));
         ribRow.addView(layerUpBtn, lpFixed(34, 28, 0, 0, 5, 0));
 
-        ImageView layerDownBtn = makeVecIconBtn("layer_down", 0xFF162235, 0xFF64B5F6, 34, 28);
+        ImageView layerDownBtn = makeVecIconBtn("layer_down", 0xFF162235, 0xFF4CC2FF, 34, 28);
         layerDownBtn.setOnClickListener(v -> timelineView.shiftSelectedLayer(1));
         ribRow.addView(layerDownBtn, lpFixed(34, 28, 0, 0, 5, 0));
 
@@ -508,7 +522,7 @@ public class StudioActivity extends Activity {
         // --- B. IN-PLACE SPLIT-DECK TRAY (matching studio.html .kp-tray!) ---
         splitTrayContainer = new LinearLayout(this);
         splitTrayContainer.setOrientation(LinearLayout.VERTICAL);
-        splitTrayContainer.setBackgroundColor(0xFF10131A);
+        splitTrayContainer.setBackgroundColor(0xFF0D0F14);
         splitTrayContainer.setVisibility(View.GONE);
 
         // Grab pill
@@ -553,7 +567,7 @@ public class StudioActivity extends Activity {
         splitTrayContainer.addView(trayHdr);
 
         View trayDivider = new View(this);
-        trayDivider.setBackgroundColor(0xFF20283A);
+        trayDivider.setBackgroundColor(0x16FFFFFF);
         splitTrayContainer.addView(trayDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(1)));
 
         ScrollView trayScroll = new ScrollView(this);
@@ -569,7 +583,7 @@ public class StudioActivity extends Activity {
         // 5. BOTTOM NAVIGATION BAR (Active Cyan Highlight matching Web App!)
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setBackgroundColor(0xFF0C1018);
+        bottomBar.setBackgroundColor(0xFF0D0F14);
         bottomBar.setPadding(d(4), d(6), d(4), d(8));
 
         String[] navTitles = {"Add", "Edit", "Board FX", "Camera", "Layers", "Project"};
@@ -685,8 +699,8 @@ public class StudioActivity extends Activity {
 
         TextView[] tabBtns = {
                 makeChip("Style & Text", 0xFF1E3A5F, Color.WHITE),
-                makeChip("Transform 3D", 0xFF161B26, 0xFF9AA5B8),
-                makeChip("Animate & KF", 0xFF161B26, 0xFF9AA5B8)
+                makeChip("Transform 3D", 0xFF141820, 0xFF9AA5B8),
+                makeChip("Animate & KF", 0xFF141820, 0xFF9AA5B8)
         };
         Runnable[] builders = new Runnable[3];
         builders[0] = () -> {
@@ -712,7 +726,7 @@ public class StudioActivity extends Activity {
             tabContent.addView(swRow);
             addSlider(tabContent, "Opacity%", 10, 100, Math.round(sel.opacity * 100), v -> { sel.opacity = v / 100f; stageView.invalidate(); });
 
-            TextView applyBtn = makeChip("✓ Apply Text", Color.WHITE, 0xFF0A0D13);
+            TextView applyBtn = makeChip("✓ Apply Text", Color.WHITE, 0xFF07080B);
             applyBtn.setTypeface(Typeface.DEFAULT_BOLD); applyBtn.setGravity(Gravity.CENTER);
             applyBtn.setOnClickListener(v -> {
                 sel.title = titleEt.getText().toString().trim();
@@ -759,7 +773,7 @@ public class StudioActivity extends Activity {
             final int ti = i;
             tabBtns[i].setOnClickListener(v -> {
                 for (int j = 0; j < 3; j++) {
-                    tabBtns[j].setBackground(makeBg(j == ti ? 0xFF1E3A5F : 0xFF161B26, 0xFF283247, 8));
+                    tabBtns[j].setBackground(makeBg(j == ti ? 0xFF1E3A5F : 0xFF141820, 0x1EFFFFFF, 8));
                     tabBtns[j].setTextColor(j == ti ? Color.WHITE : 0xFF9AA5B8);
                 }
                 builders[ti].run();
@@ -800,13 +814,13 @@ public class StudioActivity extends Activity {
         ProjectModel.CameraState cam = stageView.getCameraState().copy();
         LinearLayout actRow = new LinearLayout(this);
         actRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView saveKf = makeChip("◆ Save KF", 0xFF142A3E, 0xFF64B5F6);
+        TextView saveKf = makeChip("◆ Save KF", 0xFF142A3E, 0xFF4CC2FF);
         saveKf.setOnClickListener(v -> {
             project.upsertCameraKeyframe(currentTimeSec, stageView.getCameraState());
             pushUndoState(); repo.saveProject(project); timelineView.invalidate();
             Toast.makeText(this, "Camera Keyframe Saved", Toast.LENGTH_SHORT).show();
         });
-        TextView focus = makeChip("Focus", 0xFF161B26, Color.WHITE);
+        TextView focus = makeChip("Focus", 0xFF141820, Color.WHITE);
         focus.setOnClickListener(v -> focusSelectedElement());
         TextView reset = makeChip("Reset Cam", 0xFF28181A, 0xFFFF8A80);
         reset.setOnClickListener(v -> {
@@ -859,7 +873,7 @@ public class StudioActivity extends Activity {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(d(10), d(8), d(8), d(8));
-            row.setBackground(makeBg(sel ? 0xFF1A2940 : 0xFF151A26, sel ? 0xFF42A5F5 : 0xFF232C3F, 10));
+            row.setBackground(makeBg(sel ? 0xFF1A2940 : 0xFF141820, sel ? 0xFF42A5F5 : 0x18FFFFFF, 10));
 
             LinearLayout info = new LinearLayout(this);
             info.setOrientation(LinearLayout.VERTICAL);
@@ -896,7 +910,7 @@ public class StudioActivity extends Activity {
         et.setText(project.title); et.setTextColor(Color.WHITE); et.setTextSize(13.5f);
         et.setBackground(makeBg(0xFF181F2E, 0xFF2B354B, 8)); et.setPadding(d(10), d(8), d(10), d(8));
         et.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView saveName = makeChip("Save", Color.WHITE, 0xFF0A0D13);
+        TextView saveName = makeChip("Save", Color.WHITE, 0xFF07080B);
         saveName.setTypeface(Typeface.DEFAULT_BOLD);
         saveName.setOnClickListener(v -> { project.title = et.getText().toString().trim(); repo.saveProject(project); bindProjectToViews(); Toast.makeText(this, "Renamed!", Toast.LENGTH_SHORT).show(); });
         renRow.addView(et, lpMargin(0, 0, 8, 0));
@@ -950,7 +964,7 @@ public class StudioActivity extends Activity {
         btnRow.setOrientation(LinearLayout.HORIZONTAL);
         NativeVideoExporter exporter = new NativeVideoExporter();
 
-        TextView startBtn = makeChip("● Render MP4", Color.WHITE, 0xFF0A0D13);
+        TextView startBtn = makeChip("● Render MP4", Color.WHITE, 0xFF07080B);
         startBtn.setTypeface(Typeface.DEFAULT_BOLD);
         TextView cancelBtn = makeChip("Cancel", 0xFF1A202D, Color.WHITE);
         cancelBtn.setOnClickListener(v -> { exporter.cancel(); closeSplitTray(); });
@@ -1055,7 +1069,7 @@ public class StudioActivity extends Activity {
     private void set3DMode(boolean is3D) {
         project.is3D = is3D;
         btn2D.setBackground(makeBg(!is3D ? 0xFF1F2B3E : 0x00000000, 0, 8)); btn2D.setTextColor(!is3D ? Color.WHITE : 0xFF8C97AC);
-        btn3D.setBackground(makeBg(is3D ? 0xFF332612 : 0x00000000, 0, 8)); btn3D.setTextColor(is3D ? 0xFFFFB74D : 0xFF8C97AC);
+        btn3D.setBackground(makeBg(is3D ? 0xFF332612 : 0x00000000, 0, 8)); btn3D.setTextColor(is3D ? 0xFFE9A84C : 0xFF8C97AC);
         subtitleView.setText(String.format(Locale.US, "%s • %dp • %s", project.aspect, project.resolution, project.is3D ? "3D" : "2D"));
         stageView.invalidate();
     }
@@ -1207,7 +1221,7 @@ public class StudioActivity extends Activity {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
         c.setPadding(d(12), d(10), d(12), d(10));
-        c.setBackground(makeBg(0xFF151A26, accent, 12));
+        c.setBackground(makeBg(0xFF141820, accent, 12));
         TextView t = new TextView(this);
         t.setText(title); t.setTextColor(Color.WHITE); t.setTextSize(12.5f); t.setTypeface(Typeface.DEFAULT_BOLD); t.setSingleLine(true);
         TextView s = new TextView(this);
@@ -1259,10 +1273,10 @@ public class StudioActivity extends Activity {
         TextView[] pills = new TextView[opts.length];
         for (int i = 0; i < opts.length; i++) {
             final int idx = i;
-            pills[i] = makeChip(opts[i], i == defIdx ? 0xFF1E3A5F : 0xFF161B26, i == defIdx ? Color.WHITE : 0xFF9AA5B8);
+            pills[i] = makeChip(opts[i], i == defIdx ? 0xFF1E3A5F : 0xFF141820, i == defIdx ? Color.WHITE : 0xFF9AA5B8);
             pills[i].setOnClickListener(v -> {
                 for (int j = 0; j < pills.length; j++) {
-                    pills[j].setBackground(makeBg(j == idx ? 0xFF1E3A5F : 0xFF161B26, 0xFF283247, 8));
+                    pills[j].setBackground(makeBg(j == idx ? 0xFF1E3A5F : 0xFF141820, 0x1EFFFFFF, 8));
                     pills[j].setTextColor(j == idx ? Color.WHITE : 0xFF9AA5B8);
                 }
                 onPick.accept(idx);
@@ -1296,7 +1310,7 @@ public class StudioActivity extends Activity {
         iv.setImageDrawable(VectorIcons.create(iconName, fg, dp));
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         iv.setPadding(d(6), d(5), d(6), d(5));
-        iv.setBackground(makeBg(bg, 0xFF263044, 8));
+        iv.setBackground(makeBg(bg, 0x18FFFFFF, 8));
         iv.setLayoutParams(new LinearLayout.LayoutParams(d(wDp), d(hDp)));
         return iv;
     }
@@ -1305,7 +1319,7 @@ public class StudioActivity extends Activity {
         TextView tv = new TextView(this);
         tv.setText(text); tv.setTextColor(fg); tv.setTextSize(11.5f);
         tv.setPadding(d(9), d(5), d(9), d(5));
-        tv.setBackground(makeBg(bg, bg == 0 ? 0 : 0xFF263044, 8));
+        tv.setBackground(makeBg(bg, bg == 0 ? 0 : 0x18FFFFFF, 8));
         return tv;
     }
 
