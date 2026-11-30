@@ -173,7 +173,7 @@ public class StudioActivity extends Activity {
 
         subtitleView = new TextView(this);
         subtitleView.setTextColor(0xFF8A95AA);
-        subtitleView.setTextSize(10.5f);
+        subtitleView.setTextSize(10f); subtitleView.setSingleLine(true);
         subtitleView.setTypeface(Typeface.MONOSPACE);
         titleCol.addView(subtitleView);
         topBar.addView(titleCol);
@@ -191,11 +191,11 @@ public class StudioActivity extends Activity {
 
         ImageView undoBtn = makeVecIconBtn("undo", 0xFF171D2B, Color.WHITE, 32, 32);
         undoBtn.setOnClickListener(v -> performUndo());
-        topBar.addView(undoBtn, lpMargin(2, 0, 2, 0));
+        topBar.addView(undoBtn, lpFixed(32, 32, 2, 0, 2, 0));
 
         ImageView redoBtn = makeVecIconBtn("redo", 0xFF171D2B, Color.WHITE, 32, 32);
         redoBtn.setOnClickListener(v -> performRedo());
-        topBar.addView(redoBtn, lpMargin(2, 0, 6, 0));
+        topBar.addView(redoBtn, lpFixed(32, 32, 2, 0, 6, 0));
 
         TextView exportBtn = makeChip("Export ↑", Color.WHITE, 0xFF0A0D13);
         exportBtn.setTypeface(Typeface.DEFAULT_BOLD);
@@ -398,11 +398,11 @@ public class StudioActivity extends Activity {
 
         ImageView stepBack = makeVecIconBtn("step_back", 0xFF161B26, Color.WHITE, 30, 28);
         stepBack.setOnClickListener(v -> { currentTimeSec = Math.max(0f, currentTimeSec - (1f / project.fps)); updateTimeUi(); });
-        transRow.addView(stepBack, lpMargin(0, 0, 4, 0));
+        transRow.addView(stepBack, lpFixed(30, 28, 0, 0, 4, 0));
 
         ImageView stepFwd = makeVecIconBtn("step_fwd", 0xFF161B26, Color.WHITE, 30, 28);
         stepFwd.setOnClickListener(v -> { currentTimeSec = Math.min(project.durationSec, currentTimeSec + (1f / project.fps)); updateTimeUi(); });
-        transRow.addView(stepFwd, lpMargin(0, 0, 8, 0));
+        transRow.addView(stepFwd, lpFixed(30, 28, 0, 0, 8, 0));
 
         timecodeView = new TextView(this);
         timecodeView.setText("00:00.00");
@@ -417,7 +417,7 @@ public class StudioActivity extends Activity {
             btnLoop.setBackground(makeBg(loopEnabled ? Color.WHITE : 0xFF161B26, 0xFF283247, 7));
             btnLoop.setImageDrawable(VectorIcons.create("loop", loopEnabled ? 0xFF0A0D13 : Color.WHITE, dp));
         });
-        transRow.addView(btnLoop, lpMargin(0, 0, 6, 0));
+        transRow.addView(btnLoop, lpFixed(32, 28, 0, 0, 6, 0));
 
         btnSnap = makeVecIconBtn("snap", Color.WHITE, 0xFFE53935, 32, 28);
         btnSnap.setOnClickListener(v -> {
@@ -426,7 +426,7 @@ public class StudioActivity extends Activity {
             btnSnap.setBackground(makeBg(snapEnabled ? Color.WHITE : 0xFF161B26, 0xFF283247, 7));
             btnSnap.setImageDrawable(VectorIcons.create("snap", snapEnabled ? 0xFFE53935 : Color.WHITE, dp));
         });
-        transRow.addView(btnSnap, lpMargin(0, 0, 6, 0));
+        transRow.addView(btnSnap, lpFixed(32, 28, 0, 0, 6, 0));
 
         ImageView markerBtn = makeVecIconBtn("marker", 0xFF161B26, 0xFFFF5252, 32, 28);
         markerBtn.setOnClickListener(v -> {
@@ -451,19 +451,19 @@ public class StudioActivity extends Activity {
 
         ImageView splitBtn = makeVecIconBtn("split", 0xFF2B2214, 0xFFFFCA28, 32, 28);
         splitBtn.setOnClickListener(v -> splitSelectedClip());
-        ribRow.addView(splitBtn, lpMargin(0, 0, 5, 0));
+        ribRow.addView(splitBtn, lpFixed(34, 28, 0, 0, 5, 0));
 
         ImageView cutBtn = makeVecIconBtn("cut", 0xFF161B26, Color.WHITE, 32, 28);
         cutBtn.setOnClickListener(v -> { copySelected(); deleteSelected(); });
-        ribRow.addView(cutBtn, lpMargin(0, 0, 5, 0));
+        ribRow.addView(cutBtn, lpFixed(34, 28, 0, 0, 5, 0));
 
         ImageView copyBtn = makeVecIconBtn("copy", 0xFF161B26, Color.WHITE, 32, 28);
         copyBtn.setOnClickListener(v -> copySelected());
-        ribRow.addView(copyBtn, lpMargin(0, 0, 5, 0));
+        ribRow.addView(copyBtn, lpFixed(34, 28, 0, 0, 5, 0));
 
         ImageView pasteBtn = makeVecIconBtn("paste", 0xFF161B26, Color.WHITE, 32, 28);
         pasteBtn.setOnClickListener(v -> pasteClipboard());
-        ribRow.addView(pasteBtn, lpMargin(0, 0, 6, 0));
+        ribRow.addView(pasteBtn, lpFixed(34, 28, 0, 0, 6, 0));
 
         TextView grpBtn = makeChip("Group", 0xFF262014, 0xFFFFCA28);
         grpBtn.setOnClickListener(v -> Toast.makeText(this, "Element grouped", Toast.LENGTH_SHORT).show());
@@ -475,15 +475,15 @@ public class StudioActivity extends Activity {
 
         ImageView layerUpBtn = makeVecIconBtn("layer_up", 0xFF162235, 0xFF64B5F6, 32, 28);
         layerUpBtn.setOnClickListener(v -> timelineView.shiftSelectedLayer(-1));
-        ribRow.addView(layerUpBtn, lpMargin(0, 0, 5, 0));
+        ribRow.addView(layerUpBtn, lpFixed(34, 28, 0, 0, 5, 0));
 
         ImageView layerDownBtn = makeVecIconBtn("layer_down", 0xFF162235, 0xFF64B5F6, 32, 28);
         layerDownBtn.setOnClickListener(v -> timelineView.shiftSelectedLayer(1));
-        ribRow.addView(layerDownBtn, lpMargin(0, 0, 5, 0));
+        ribRow.addView(layerDownBtn, lpFixed(34, 28, 0, 0, 5, 0));
 
-        ImageView delBtn = makeVecIconBtn("delete", 0xFF2E1418, 0xFFFF6B6B, 32, 28);
+        ImageView delBtn = makeVecIconBtn("delete", 0xFF2E1418, 0xFFFF6B6B, 34, 28);
         delBtn.setOnClickListener(v -> deleteSelected());
-        ribRow.addView(delBtn);
+        ribRow.addView(delBtn, lpFixed(34, 28, 0, 0, 0, 0));
 
         ribScroll.addView(ribRow);
         root.addView(ribScroll);
@@ -1268,6 +1268,7 @@ public class StudioActivity extends Activity {
     private ImageView makeVecIconBtn(String iconName, int bg, int fg, int wDp, int hDp) {
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(VectorIcons.create(iconName, fg, dp));
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         iv.setPadding(d(6), d(5), d(6), d(5));
         iv.setBackground(makeBg(bg, 0xFF263044, 8));
         iv.setLayoutParams(new LinearLayout.LayoutParams(d(wDp), d(hDp)));
@@ -1291,6 +1292,12 @@ public class StudioActivity extends Activity {
 
     private LinearLayout.LayoutParams lpMargin(int l, int t, int r, int b) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(d(l), d(t), d(r), d(b));
+        return lp;
+    }
+
+    private LinearLayout.LayoutParams lpFixed(int wDp, int hDp, int l, int t, int r, int b) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(d(wDp), d(hDp));
         lp.setMargins(d(l), d(t), d(r), d(b));
         return lp;
     }

@@ -74,7 +74,7 @@ public class HubActivity extends Activity {
         brandCol.addView(title);
 
         TextView sub = new TextView(this);
-        sub.setText("NATIVE ANDROID ENGINE • v5.0 • ZERO WEBVIEW");
+        sub.setText("3D DETECTIVE BOARD STUDIO • v5.3");
         sub.setTextColor(0xFF4FC3F7);
         sub.setTextSize(10.5f);
         sub.setTypeface(Typeface.MONOSPACE);
@@ -94,7 +94,7 @@ public class HubActivity extends Activity {
         tplRow.setOrientation(LinearLayout.HORIZONTAL);
         tplRow.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        View card1 = makeTemplateCard("🕵️ Harbour Syndicate", "3D True Crime • 6 Layers • 4 KFs", 0xFF1A2233, 0xFFE53935);
+        View card1 = makeTemplateCard("Harbour Syndicate", "3D True Crime • 7 Layers • 4 KFs", 0xFF151C2A, 0xFFE53935);
         card1.setOnClickListener(v -> {
             ProjectModel.Project p = ProjectModel.Project.createHarbourSyndicateTemplate();
             repo.saveProject(p);
@@ -104,7 +104,7 @@ public class HubActivity extends Activity {
         lp1.rightMargin = d(8);
         tplRow.addView(card1, lp1);
 
-        View card2 = makeTemplateCard("✨ Blank 3D Board", "Dark Grid • 16:9 • 1080p", 0xFF141C28, 0xFF42A5F5);
+        View card2 = makeTemplateCard("Blank 3D Board", "Dark Grid • 16:9 • 1080p", 0xFF141C28, 0xFF42A5F5);
         card2.setOnClickListener(v -> {
             ProjectModel.Project p = ProjectModel.Project.createBlankTemplate("New 3D Board");
             repo.saveProject(p);
@@ -164,7 +164,12 @@ public class HubActivity extends Activity {
             info.addView(meta);
             card.addView(info);
 
-            TextView delBtn = makePill("🗑", 0xFF23181C, 0xFFEF5350, 8);
+            android.widget.ImageView delBtn = new android.widget.ImageView(this);
+            delBtn.setImageDrawable(VectorIcons.create("delete", 0xFFFF6B6B, dp));
+            delBtn.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            delBtn.setPadding(d(7), d(7), d(7), d(7));
+            delBtn.setBackground(makeRoundedBg(0xFF2A161C, 0xFF4A222A, 9));
+            delBtn.setLayoutParams(new LinearLayout.LayoutParams(d(36), d(36)));
             delBtn.setOnClickListener(v -> confirmDelete(p));
             card.addView(delBtn);
 

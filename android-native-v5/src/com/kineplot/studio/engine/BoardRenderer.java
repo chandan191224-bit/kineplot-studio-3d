@@ -365,7 +365,7 @@ public class BoardRenderer {
         paint.reset(); paint.setAntiAlias(true);
         paint.setShader(new LinearGradient(r.left, r.top, r.right, r.bottom, 0xFFFFF59D, 0xFFFBC02D, Shader.TileMode.CLAMP));
         canvas.drawRect(r, paint); paint.setShader(null);
-        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(0xFF261F10);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setTextAlign(Paint.Align.LEFT); textPaint.setColor(0xFF261F10);
         textPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.BOLD)); textPaint.setTextSize(20);
         canvas.drawText(el.title, r.left + 18, r.top + 44, textPaint);
         textPaint.setTypeface(Typeface.create(Typeface.SERIF, Typeface.ITALIC)); textPaint.setTextSize(15);
@@ -377,7 +377,7 @@ public class BoardRenderer {
     private void drawDossier(Canvas canvas, RectF r, ProjectModel.BoardElement el) {
         paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFFF5F1E6);
         canvas.drawRoundRect(r, 3, 3, paint);
-        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(0xFFB71C1C);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setTextAlign(Paint.Align.LEFT); textPaint.setColor(0xFFB71C1C);
         textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); textPaint.setTextSize(15);
         canvas.drawText(el.title, r.left + 16, r.top + 38, textPaint);
         paint.setColor(0xAAFFEE58); canvas.drawRect(r.left + 14, r.top + 72, r.right - 22, r.top + 96, paint);
@@ -446,7 +446,7 @@ public class BoardRenderer {
         linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setStyle(Paint.Style.STROKE);
         linePaint.setStrokeWidth(2f); linePaint.setColor(0xFF2A3B58);
         canvas.drawRoundRect(r, 6, 6, linePaint);
-        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(0xFF64B5F6);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setTextAlign(Paint.Align.LEFT); textPaint.setColor(0xFF64B5F6);
         textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); textPaint.setTextSize(13);
         canvas.drawText("● WIRE TAP • " + el.title, r.left + 16, r.top + 28, textPaint);
         float midY = r.top + r.height() * 0.46f;
@@ -476,7 +476,7 @@ public class BoardRenderer {
         canvas.drawCircle(cx, cy, 42, linePaint);
         linePaint.setColor(0xAAEF5350); canvas.drawCircle(cx, cy, ((timeSec * 36f) % 52f), linePaint);
         paint.setColor(0xFFEF5350); canvas.drawCircle(cx, cy, 5, paint);
-        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setColor(0xFF81D4FA);
+        textPaint.reset(); textPaint.setAntiAlias(true); textPaint.setTextAlign(Paint.Align.LEFT); textPaint.setColor(0xFF81D4FA);
         textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); textPaint.setTextSize(13);
         canvas.drawText(el.title, r.left + 14, r.bottom - 22, textPaint);
         textPaint.setTextSize(10); textPaint.setColor(0xAAFFFFFF);
