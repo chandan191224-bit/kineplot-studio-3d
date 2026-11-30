@@ -1278,7 +1278,7 @@
               <button class="btn sm cyan" id="addKfQuickBtn">◆ Cam</button>
               <button class="btn sm" id="addElKfQuickBtn">◆ El</button>
               <button class="btn sm" id="autoKfBtn">● Auto</button>
-              <button class="btn sm" id="kpPinchModeBtn" onclick="kpCyclePinchMode()">Pinch: Zoom</button>
+              <button class="btn sm cyan" id="kpPinchModeBtn" onclick="kpOpenQuickCamSheet()">🎥 Cam Quick</button>
               <button class="btn sm" id="kpDialToggleBtn" onclick="kpToggleDial()" style="display:none">3D Dial</button>
             </div>
             <div style="display:flex;gap:4px;align-items:center;">
@@ -2630,11 +2630,105 @@ function kpToggleMoveGroup() {
 function kpCyclePinchMode() {
   kpPinchMode = kpPinchMode === 'zoom' ? 'dolly' : 'zoom';
   haptic(10);
-  const b = document.getElementById('kpPinchModeBtn');
+  const b = document.getElementById('kpQcamPinchBtn');
   if (b) {
     b.textContent = kpPinchMode === 'dolly' ? 'Pinch: Dolly Z' : 'Pinch: Zoom';
     b.classList.toggle('cyan', kpPinchMode === 'dolly');
   }
+  if (window.__KP_ENGINE && window.__KP_ENGINE.showToast) {
+    window.__KP_ENGINE.showToast(kpPinchMode === 'dolly' ? '🤏 2-Finger Pinch: 3D Depth (Dolly Z)' : '🤏 2-Finger Pinch: Camera Zoom');
+  }
+}
+
+function kpOpenQuickCamSheet() {
+  const eng = window.__KP_ENGINE;
+  const st = eng ? eng.getState() : null;
+  const qe = document.getElementById('quickEditMenu');
+  const bd = document.getElementById('quickEditBackdrop');
+  if (!eng || !st || !qe) return;
+  haptic(10);
+  const cam = eng.getActiveCamera() || { x: 960, y: 540, z: 500, zoom: 1, pitch: 0, yaw: 0, rot: 0, focusRange: 800, fov: 500 };
+
+  const row = (id, label, min, max, step, val) => `
+    <div class="qe-slider-row">
+      <span>${label}</span>
+      <input type="range" id="qcam_r_${id}" min="${min}" max="${max}" step="${step}" value="${val}" />
+      <input type="number" class="qe-num" id="qcam_n_${id}" step="${step}" value="${val}" />
+    </div>`;
+
+  qe.innerHTML = `
+    <div class="qe-head">
+      <span class="qe-badge" style="background:rgba(76,194,255,0.18);border-color:rgba(76,194,255,0.5);color:#BAE6FD">CAMERA</span>
+      <div style="flex:1;font-weight:700;font-size:12px;color:#F8FAFC">Quick Camera Settings</div>
+      <button class="btn sm" id="kpQcamCloseBtn" style="min-width:30px;padding:0 8px">✕</button>
+    </div>
+    <div class="qe-grid-4">
+      <button class="btn sm cyan" id="kpQcamKfBtn">◆ Save KF</button>
+      <button class="btn sm ${kpPinchMode === 'dolly' ? 'cyan' : ''}" id="kpQcamPinchBtn" onclick="kpCyclePinchMode()">${kpPinchMode === 'dolly' ? 'Pinch: Dolly Z' : 'Pinch: Zoom'}</button>
+      <button class="btn sm" id="kpQcamFocusBtn">🎯 Focus</button>
+      <button class="btn sm" id="kpQcamResetBtn" style="color:#FCA5A5">↺ Reset</button>
+    </div>
+    <div class="qe-sec">
+      ${row('x', 'Pos X', -2500, 4420, 10, Math.round(cam.x || 960))}
+      ${row('y', 'Pos Y', -1800, 2880, 10, Math.round(cam.y || 540))}
+      ${row('z', 'Depth Z', -3000, 4000, 10, Math.round(cam.z != null ? cam.z : 500))}
+      ${row('zoom', 'Zoom ×', 0.1, 25, 0.05, +(cam.zoom || 1).toFixed(2))}
+      ${row('rot', 'Spin Z°', -180, 180, 1, +(cam.rot || 0).toFixed(1))}
+      ${row('yaw', 'Yaw Y°', -65, 65, 1, +(cam.yaw || 0).toFixed(1))}
+      ${row('pitch', 'Pitch X°', -65, 65, 1, +(cam.pitch || 0).toFixed(1))}
+      ${row('focusRange', 'Focus D', 80, 2000, 10, Math.round(cam.focusRange || 800))}
+    </div>
+  `;
+
+  if (bd) bd.classList.add('show');
+  qe.classList.add('show');
+
+  const applyCamPatch = (patch, recordHist = false) => {
+    const cur = eng.getActiveCamera() || {};
+    const next = { ...cur, ...patch };
+    if (st.viewMode === 'edit') {
+      Object.assign(st.editCam, next);
+    } else {
+      eng.upsertCameraKeyframeAtCurrent(next, recordHist, false);
+    }
+    if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(600);
+  };
+
+  ['x', 'y', 'z', 'zoom', 'rot', 'yaw', 'pitch', 'focusRange'].forEach(k => {
+    const r = document.getElementById('qcam_r_' + k);
+    const n = document.getElementById('qcam_n_' + k);
+    if (!r || !n) return;
+    r.addEventListener('input', () => {
+      const v = parseFloat(r.value);
+      if (!Number.isFinite(v)) return;
+      n.value = k === 'zoom' ? v.toFixed(2) : String(v);
+      applyCamPatch({ [k]: v }, false);
+    });
+    r.addEventListener('change', () => {
+      const v = parseFloat(r.value);
+      if (Number.isFinite(v)) applyCamPatch({ [k]: v }, true);
+    });
+    n.addEventListener('input', () => {
+      const v = parseFloat(n.value);
+      if (!Number.isFinite(v)) return;
+      r.value = String(v);
+      applyCamPatch({ [k]: v }, false);
+    });
+  });
+
+  document.getElementById('kpQcamCloseBtn')?.addEventListener('click', () => eng.closeQuickEditMenu());
+  document.getElementById('kpQcamKfBtn')?.addEventListener('click', () => {
+    eng.upsertCameraKeyframeAtCurrent(eng.getActiveCamera(), true, true);
+    eng.showToast('◆ Camera Keyframe Saved');
+  });
+  document.getElementById('kpQcamFocusBtn')?.addEventListener('click', () => {
+    document.getElementById('frameSelectedBtn')?.click();
+    setTimeout(kpOpenQuickCamSheet, 40);
+  });
+  document.getElementById('kpQcamResetBtn')?.addEventListener('click', () => {
+    eng.resetCamera();
+    setTimeout(kpOpenQuickCamSheet, 40);
+  });
 }
 
 /* Microtask-scheduled Inspector & Selection Sync (Zero Flash!) */
