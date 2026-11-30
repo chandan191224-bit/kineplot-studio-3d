@@ -2907,8 +2907,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
 /* === KINEPLOT FIRST-LAUNCH WELCOME & HARDWARE OPTIMIZER (ONE-TIME ONLY) === */
 (function kpInitFirstLaunchOnboarding() {
-  const OB_KEY = 'kineplot_onboarded_v3';
-  const PROF_KEY = 'kineplot_device_profile_v3';
+  const OB_KEY = 'kineplot_onboarded_v4';
+  const PROF_KEY = 'kineplot_device_profile_v4';
 
   function applyHubResLocks(prof) {
     if (!prof) return;
@@ -3101,6 +3101,9 @@ window.addEventListener('DOMContentLoaded', () => {
       maxExportRes,
       maxMediaDim: maxExportRes >= 2160 ? 3840 : (maxExportRes >= 1440 ? 2560 : (maxExportRes >= 1080 ? 1920 : 1280)),
       maxVideoH: maxExportRes >= 2160 ? 2160 : (maxExportRes <= 720 ? 720 : 1080),
+      maxFps: (tier === 'high' || tier === 'flagship') && benchMs <= 16 && totalRamMB >= 5500 ? 60 : 30,
+      maxBitrate: tier === 'low' ? 10000000 : (tier === 'mid' ? 18000000 : 30000000),
+      allowTurbo: (tier === 'high' || tier === 'flagship') && totalRamMB >= 5500,
       tier
     };
 
@@ -3119,7 +3122,7 @@ window.addEventListener('DOMContentLoaded', () => {
     if (resEl) resEl.textContent = maxExportRes >= 2160 ? '4K UHD ✓' : (maxExportRes >= 1440 ? '2K QHD ✓' : (maxExportRes >= 1080 ? '1080p FHD' : '720p HD'));
     if (prxEl) prxEl.textContent = editProxyDim + 'px Smooth';
     if (thmEl) thmEl.textContent = thermalLabel;
-    if (trEl) trEl.textContent = Math.round(totalRamMB / 1024) + 'GB • ' + tier.toUpperCase();
+    if (trEl) trEl.textContent = prof.maxFps + 'fps • ' + Math.round(prof.maxBitrate / 1e6) + 'M Max';
     sumEl?.classList.add('show');
     goBtn?.classList.add('show');
 
