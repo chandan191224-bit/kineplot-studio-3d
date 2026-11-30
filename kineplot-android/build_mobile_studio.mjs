@@ -896,6 +896,7 @@ engineJs = replaceExact(
         for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
         window.__DBS_CARD_CACHE__.clear();
       }
+      restoreMediaAfterExport();
       state.exporting = false;
       state.exportRenderMode = null;
       activeRecorder = null;
@@ -966,6 +967,281 @@ engineJs = replaceExact(
         window.__KP_OPTIMIZE_VIDEO_BG(targetEl, vKey, v, entry, file);
       }`,
   'bgOptimizeUploadedVideo'
+);
+
+
+// === V4.2 PATCHES: DEEP ZOOM (25x), PIXEL-EXACT YARN ATTACHMENT, DUAL-TIER PROXY/EXPORT ===
+
+// 3A. Raise engine camera zoom limits to 25x (0.05..25)
+engineJs = replaceExact(
+  engineJs,
+  "      state.editCam.zoom = Math.max(0.08, Math.min(5, state.editCam.zoom * factor));\r\n    } else {\r\n      const cur = getCameraAt(state.currentTime, false);\r\n      const nz = Math.max(0.1, Math.min(5, cur.zoom * factor));",
+  "      state.editCam.zoom = Math.max(0.05, Math.min(25, state.editCam.zoom * factor));\n    } else {\n      const cur = getCameraAt(state.currentTime, false);\n      const nz = Math.max(0.05, Math.min(25, cur.zoom * factor));",
+  'engineWheelZoomMax25'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "      zoom: +Math.max(0.1, Math.min(5, pick('zoom', 1))).toFixed(2),",
+  "      zoom: +Math.max(0.05, Math.min(25, pick('zoom', 1))).toFixed(2),",
+  'camKfZoomMax25'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "          if (k === 'zoom') kf[k] = +Math.max(0.1, Math.min(5, nv)).toFixed(2);",
+  "          if (k === 'zoom') kf[k] = +Math.max(0.05, Math.min(25, nv)).toFixed(2);",
+  'camKfDeltaZoomMax25'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  '<div class="field"><label>Zoom <input type="number" class="insp-num" id="c_zoomN" min="0.1" max="5" step="0.05" value="${cam.zoom.toFixed(2)}"/></label><input type="range" id="c_zoom" min="0.1" max="5" step="0.05" value="${cam.zoom}"/></div>',
+  '<div class="field"><label>Zoom <input type="number" class="insp-num" id="c_zoomN" min="0.05" max="25" step="0.05" value="${cam.zoom.toFixed(2)}"/></label><input type="range" id="c_zoom" min="0.05" max="25" step="0.05" value="${cam.zoom}"/></div>',
+  'camInspectorZoomMax25'
+);
+
+// 3B. Pixel-Exact Element Local Point Projection (mirrors drawElement 1:1 in 2D & 3D for yarn + smart connectors)
+engineJs = replaceExact(
+  engineJs,
+  "  function getPinPoint(el, time = state.currentTime, cam = null) {\r\n    const pose = getElementPoseAt(el, time);\r\n    const rad = (pose.rot || 0) * Math.PI / 180;\r\n    const sc = pose.scale != null ? pose.scale : 1;\r\n    const curH = pose.h || el.h;\r\n    let localY = (-curH / 2 + 14) * sc;\r\n    if (el.pinType && el.pinType.startsWith('tape')) {\r\n      localY = (-curH / 2 + 3) * sc;\r\n    } else if (el.pinType === 'none') {\r\n      localY = (el.type === 'stamp' || el.type === 'marker') ? 0 : ((-curH / 2 + 10) * sc);\r\n    }\r\n    const wx = pose.x - localY * Math.sin(rad);\r\n    const wy = pose.y + localY * Math.cos(rad);\r\n    const wz = pose.z || 0;\r\n    if (cam && isScene3DActive(cam)) {\r\n      const p = project3DToCamWorld(wx, wy, wz, cam);\r\n      return { x: p.x, y: p.y };\r\n    }\r\n    return { x: wx, y: wy };\r\n  }",
+  `  function projectElementLocalPoint(el, lx, ly, time = state.currentTime, cam = null) {
+    const pose = getElementPoseAt(el, time);
+    const activeCam = cam || getActiveCamera();
+    const use3D = !!(activeCam && isScene3DActive(activeCam));
+    let drawX = pose.x, drawY = pose.y;
+    let scaleX = pose.scale != null ? pose.scale : 1;
+    let scaleY = scaleX;
+    let skewXDeg = pose.skewX || 0;
+    let p3Scale = 1, clipped = false, rangeFade = 1, rangeBlur = 0;
+    const netPitch = (pose.rotX || 0) + (pose.tiltY || 0) - (use3D ? (activeCam.pitch || 0) : 0);
+    const netYaw = (pose.rotY || 0) - (use3D ? (activeCam.yaw || 0) : 0);
+
+    if (use3D) {
+      const cullByFocus = state.viewMode === 'camera' || state.exporting;
+      const p3 = project3DToCamWorld(drawX, drawY, pose.z || 0, activeCam, cullByFocus);
+      drawX = p3.x; drawY = p3.y; p3Scale = p3.scale;
+      clipped = p3.clipped; rangeFade = p3.rangeFade; rangeBlur = p3.rangeBlur;
+      scaleX *= p3.scale; scaleY *= p3.scale;
+    }
+    if (el.type !== 'shape3d') {
+      if (Math.abs(netYaw) > 0.1) {
+        scaleX *= Math.max(0.06, Math.abs(Math.cos((netYaw * Math.PI) / 180)));
+        skewXDeg += Math.sin((netYaw * Math.PI) / 180) * 6;
+      }
+      if (Math.abs(netPitch) > 0.1) {
+        scaleY *= Math.max(0.06, Math.abs(Math.cos((netPitch * Math.PI) / 180)));
+      }
+    }
+    const skewTan = Math.abs(skewXDeg) > 0.1 ? Math.tan((skewXDeg * Math.PI) / 180) : 0;
+    const sx = lx * scaleX + ly * skewTan * scaleY;
+    const sy = ly * scaleY;
+    const rad = (pose.rot || 0) * Math.PI / 180;
+    return {
+      x: drawX + sx * Math.cos(rad) - sy * Math.sin(rad),
+      y: drawY + sx * Math.sin(rad) + sy * Math.cos(rad),
+      scale: p3Scale,
+      pinScale: Math.max(0.15, (pose.scale != null ? pose.scale : 1) * p3Scale),
+      clipped,
+      rangeFade,
+      rangeBlur
+    };
+  }
+
+  function getPinPoint(el, time = state.currentTime, cam = null) {
+    const pose = getElementPoseAt(el, time);
+    const curH = Math.max(30, Math.round(pose.h || el.h));
+    let localY = -curH / 2 + 14;
+    if (el.pinType && el.pinType.startsWith('tape')) {
+      localY = -curH / 2 + 3;
+    } else if (el.pinType === 'none') {
+      localY = (el.type === 'stamp' || el.type === 'marker' || el.type === 'shape3d') ? 0 : (-curH / 2 + 10);
+    }
+    return projectElementLocalPoint(el, 0, localY, time, cam);
+  }`,
+  'exactProjectElementLocalPoint'
+);
+
+// 3C. Update drawConnection to anchor p0 and p2 directly to getPinPoint (0.0px drift on resize/3D!)
+engineJs = replaceExact(
+  engineJs,
+  "    const get3DPinWorld = (el) => {\r\n      const pose = getElementPoseAt(el, time);\r\n      const rad = (pose.rot || 0) * Math.PI / 180;\r\n      const sc = pose.scale != null ? pose.scale : 1;\r\n      const curH = pose.h || el.h;\r\n      let localY = (-curH / 2 + 14) * sc;\r\n      if (el.pinType && el.pinType.startsWith('tape')) localY = (-curH / 2 + 3) * sc;\r\n      else if (el.pinType === 'none') localY = (el.type === 'stamp' || el.type === 'marker' || el.type === 'shape3d') ? 0 : ((-curH / 2 + 10) * sc);\r\n      return {\r\n        x: pose.x - localY * Math.sin(rad),\r\n        y: pose.y + localY * Math.cos(rad),\r\n        z: pose.z || 0\r\n      };\r\n    };\r\n\r\n    const w0 = get3DPinWorld(a);\r\n    const w2 = get3DPinWorld(b);\r\n    const dist3 = Math.hypot(w2.x - w0.x, w2.y - w0.y, w2.z - w0.z);\r\n    const sway = Math.sin(time * 1.8 + dist3 * 0.01) * 4 * conn.sag;\r\n    const w1 = {\r\n      x: (w0.x + w2.x) / 2,\r\n      y: (w0.y + w2.y) / 2 + dist3 * 0.24 * conn.sag + sway,\r\n      z: (w0.z + w2.z) / 2\r\n    };\r\n\r\n    const qPt3D = (u) => {\r\n      const inv = 1 - u;\r\n      const wx = inv*inv*w0.x + 2*inv*u*w1.x + u*u*w2.x;\r\n      const wy = inv*inv*w0.y + 2*inv*u*w1.y + u*u*w2.y;\r\n      const wz = inv*inv*w0.z + 2*inv*u*w1.z + u*u*w2.z;\r\n      if (!use3DConn) return { x: wx, y: wy, scale: 1, clipped: false, rangeFade: 1, rangeBlur: 0 };\r\n      return project3DToCamWorld(wx, wy, wz, cam, cull3DConn);\r\n    };\r\n\r\n    // In 3D mode, check that at least part of the yarn is visible in front of the camera & focus range\r\n    let connAlpha = 1;\r\n    let connScale = 1;\r\n    if (use3DConn) {\r\n      let visCount = 0, sumAlpha = 0, sumScale = 0;\r\n      for (let i = 0; i <= 16; i++) {\r\n        const sp = qPt3D((i / 16) * prog);\r\n        if (!sp.clipped && sp.rangeFade > 0.01) {\r\n          visCount++; sumAlpha += sp.rangeFade; sumScale += sp.scale;\r\n        }\r\n      }\r\n      if (visCount === 0) return;\r\n      connAlpha = Math.max(0.08, Math.min(1, sumAlpha / visCount));\r\n      connScale = Math.max(0.25, Math.min(3.5, sumScale / visCount));\r\n    }\r\n\r\n    const p0 = qPt3D(0);\r\n    const p2 = qPt3D(1);\r\n    const dist = Math.hypot(p2.x - p0.x, p2.y - p0.y);\r\n    const qPt = (u) => qPt3D(u);",
+  `    const p0 = getPinPoint(a, time, cam);
+    const p2 = getPinPoint(b, time, cam);
+    if (use3DConn && p0.clipped && p2.clipped) return;
+    if (use3DConn && p0.rangeFade <= 0.01 && p2.rangeFade <= 0.01) return;
+
+    const dist = Math.hypot(p2.x - p0.x, p2.y - p0.y);
+    const sway = Math.sin(time * 1.8 + dist * 0.01) * 4 * conn.sag;
+    const p1 = {
+      x: (p0.x + p2.x) / 2,
+      y: (p0.y + p2.y) / 2 + dist * 0.24 * conn.sag + sway
+    };
+
+    const connAlpha = use3DConn ? Math.max(0.08, Math.min(1, ((p0.rangeFade || 1) + (p2.rangeFade || 1)) * 0.5)) : 1;
+    const connScale = use3DConn ? Math.max(0.25, Math.min(3.5, ((p0.scale || 1) + (p2.scale || 1)) * 0.5)) : 1;
+
+    const qPt = (u) => {
+      const inv = 1 - u;
+      return {
+        x: inv * inv * p0.x + 2 * inv * u * p1.x + u * u * p2.x,
+        y: inv * inv * p0.y + 2 * inv * u * p1.y + u * u * p2.y,
+        scale: connScale,
+        clipped: false,
+        rangeFade: connAlpha,
+        rangeBlur: 0
+      };
+    };`,
+  'drawConnectionExactPins'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "    if (a.pinType === 'pushpin' && !p0.clipped) drawPushpin(ctx, p0.x, p0.y, a.pinColor || '#e63946');\r\n    if (b.pinType === 'pushpin' && prog >= 0.96 && !p2.clipped) drawPushpin(ctx, p2.x, p2.y, b.pinColor || '#e63946');",
+  `    if (a.pinType === 'pushpin' && !p0.clipped) {
+      ctx.save(); ctx.translate(p0.x, p0.y); ctx.scale(p0.pinScale || 1, p0.pinScale || 1);
+      drawPushpin(ctx, 0, 0, a.pinColor || '#e63946'); ctx.restore();
+    }
+    if (b.pinType === 'pushpin' && prog >= 0.96 && !p2.clipped) {
+      ctx.save(); ctx.translate(p2.x, p2.y); ctx.scale(p2.pinScale || 1, p2.pinScale || 1);
+      drawPushpin(ctx, 0, 0, b.pinColor || '#e63946'); ctx.restore();
+    }`,
+  'drawConnectionScaledPushpin'
+);
+
+// 3D. Update Smart Connector endpoints (getConnectorWorldEndpoints) to use projectElementLocalPoint
+engineJs = replaceExact(
+  engineJs,
+  "    const resolveAttach = (att) => {\r\n      if (!att || !att.elId) return null;\r\n      const target = state.elements.find(e => e.id === att.elId && e.visible !== false);\r\n      if (!target) return null;\r\n      const tPose = getElementPoseAt(target, time);\r\n      const rad = (tPose.rot || 0) * Math.PI / 180;\r\n      const sc = tPose.scale != null ? tPose.scale : 1;\r\n      const lx = (att.rx || 0) * (tPose.w || target.w) * sc;\r\n      const ly = (att.ry || 0) * (tPose.h || target.h) * sc;\r\n      return {\r\n        x: tPose.x + lx * Math.cos(rad) - ly * Math.sin(rad),\r\n        y: tPose.y + lx * Math.sin(rad) + ly * Math.cos(rad),\r\n        z: tPose.z || 0\r\n      };\r\n    };\r\n    const rA = resolveAttach(el.attachA);\r\n    const rB = resolveAttach(el.attachB);\r\n    if (rA) pA = rA;\r\n    if (rB) pB = rB;\r\n    if (cam && isScene3DActive(cam)) {\r\n      const cull = state.viewMode === 'camera' || state.exporting;\r\n      const pa3 = project3DToCamWorld(pA.x, pA.y, pA.z || 0, cam, cull);\r\n      const pb3 = project3DToCamWorld(pB.x, pB.y, pB.z || 0, cam, cull);\r\n      pA = { x: pa3.x, y: pa3.y, z: pA.z, clipped: pa3.clipped };\r\n      pB = { x: pb3.x, y: pb3.y, z: pB.z, clipped: pb3.clipped };\r\n    }",
+  `    const resolveAttach = (att) => {
+      if (!att || !att.elId) return null;
+      const target = state.elements.find(e => e.id === att.elId && e.visible !== false);
+      if (!target) return null;
+      const tPose = getElementPoseAt(target, time);
+      const tw = Math.max(40, Math.round(tPose.w || target.w));
+      const th = Math.max(30, Math.round(tPose.h || target.h));
+      const pt = projectElementLocalPoint(target, (att.rx || 0) * tw, (att.ry || 0) * th, time, cam);
+      return { x: pt.x, y: pt.y, z: tPose.z || 0, clipped: pt.clipped, _projected: true };
+    };
+    const rA = resolveAttach(el.attachA);
+    const rB = resolveAttach(el.attachB);
+    if (rA) pA = rA;
+    if (rB) pB = rB;
+    if (cam && isScene3DActive(cam)) {
+      const cull = state.viewMode === 'camera' || state.exporting;
+      if (!pA._projected) {
+        const pa3 = project3DToCamWorld(pA.x, pA.y, pA.z || 0, cam, cull);
+        pA = { x: pa3.x, y: pa3.y, z: pA.z, clipped: pa3.clipped };
+      }
+      if (!pB._projected) {
+        const pb3 = project3DToCamWorld(pB.x, pB.y, pB.z || 0, cam, cull);
+        pB = { x: pb3.x, y: pb3.y, z: pB.z, clipped: pb3.clipped };
+      }
+    }`,
+  'smartConnectorExactAttach'
+);
+
+// 3E. Dual-Tier Proxy Editing vs Best-Quality Phone Export (Images & Videos)
+engineJs = replaceExact(
+  engineJs,
+  "  async function prepareMediaForExport() {\r\n    // 1. Ensure all photo images are fully decoded before frame 0\r\n    const imgTasks = [];\r\n    for (const el of state.elements) {\r\n      if (!el.photoSrc) continue;\r\n      if (!imageCache.has(el.photoSrc)) getLoadedImage(el.photoSrc);\r\n      const img = imageCache.get(el.photoSrc);",
+  `  function restoreMediaAfterExport() {
+    for (const el of state.elements) {
+      if (el._exportPhotoSrc && el._exportPhotoSrc !== el.photoSrc) {
+        imageCache.delete(el._exportPhotoSrc);
+      }
+    }
+    for (const [, entry] of videoCache.entries()) {
+      if (entry && entry.proxyUrl && entry.el && entry.el.src !== entry.proxyUrl) {
+        const curT = entry.el.currentTime || 0;
+        entry.url = entry.proxyUrl;
+        entry.el.src = entry.proxyUrl;
+        entry.el.addEventListener('loadedmetadata', () => {
+          try { entry.el.currentTime = Math.min(entry.el.duration || curT, curT); } catch (_) {}
+        }, { once: true });
+      }
+    }
+  }
+
+  async function prepareMediaForExport() {
+    const imgTasks = [];
+    for (const el of state.elements) {
+      const expSrc = el._exportPhotoSrc || el.photoSrc;
+      if (!expSrc) continue;
+      if (!imageCache.has(expSrc)) getLoadedImage(expSrc);
+      const img = imageCache.get(expSrc);`,
+  'prepareExportMasterImages'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "    // 2. Ensure all video elements have loaded metadata and decoded initial frame (readyState >= 2)\r\n    const vidTasks = [];\r\n    for (const el of state.elements) {\r\n      if (el.type !== 'video' || !el.videoKey) continue;\r\n      const entry = videoCache.get(el.videoKey);\r\n      if (!entry || !entry.el) continue;\r\n      const v = entry.el;",
+  `    // 2. Swap video elements to original/export-master URL for best quality render, then decode frame 0
+    const vidTasks = [];
+    for (const el of state.elements) {
+      if (el.type !== 'video' || !el.videoKey) continue;
+      const entry = videoCache.get(el.videoKey);
+      if (!entry || !entry.el) continue;
+      const v = entry.el;
+      if (entry.exportUrl && v.src !== entry.exportUrl) {
+        entry.url = entry.exportUrl;
+        v.src = entry.exportUrl;
+      }`,
+  'prepareExportMasterVideos'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "      const _pTag = el.photoSrc ? `${el.photoSrc.length}:${el.photoSrc.slice(-20)}:${getLoadedImage(el.photoSrc) ? 1 : 0}` : '';",
+  "      const _activePhotoSrc = (forExport && el._exportPhotoSrc) ? el._exportPhotoSrc : el.photoSrc;\n      const _pTag = _activePhotoSrc ? `${_activePhotoSrc.length}:${_activePhotoSrc.slice(-20)}:${getLoadedImage(_activePhotoSrc) ? 1 : 0}` : '';",
+  'cardCachePhotoSrcTier'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "    } else if (el.type === 'image') {\r\n      const img = getLoadedImage(el.photoSrc);",
+  "    } else if (el.type === 'image') {\n      const img = getLoadedImage((forExport && el._exportPhotoSrc) ? el._exportPhotoSrc : el.photoSrc);",
+  'drawImagePhotoSrcTier'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "      const pad = 14, imgH = h - 62;\r\n      const img = getLoadedImage(el.photoSrc);",
+  "      const pad = 14, imgH = h - 62;\n      const img = getLoadedImage((forExport && el._exportPhotoSrc) ? el._exportPhotoSrc : el.photoSrc);",
+  'drawPhotoPhotoSrcTier'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "      const img = getLoadedImage(el.photoSrc);\r\n      const px = -hw + 14, py = -hh + 38, pw = w - 28, ph = h * 0.48;",
+  "      const img = getLoadedImage((forExport && el._exportPhotoSrc) ? el._exportPhotoSrc : el.photoSrc);\n      const px = -hw + 14, py = -hh + 38, pw = w - 28, ph = h * 0.48;",
+  'drawSuspectPhotoSrcTier'
+);
+
+
+
+engineJs = replaceExact(
+  engineJs,
+  "  function exportPNG() {\r\n    const { w, h } = getExportDims();\r\n    const c = document.createElement('canvas');\r\n    c.width = w; c.height = h;\r\n    const ctx = c.getContext('2d');\r\n    const prevMode = state.viewMode;\r\n    const prevExporting = state.exporting;\r\n    state.exporting = true;\r\n    state.viewMode = 'camera';\r\n    try {\r\n      const cam = getCameraAt(state.currentTime, false);\r\n      renderFrame(ctx, w, h, state.currentTime, cam, true);\r\n    } finally {\r\n      state.exporting = prevExporting;\r\n      state.viewMode = prevMode;\r\n    }",
+  `  async function exportPNG() {
+    const { w, h } = getExportDims();
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const ctx = c.getContext('2d');
+    const prevMode = state.viewMode;
+    const prevExporting = state.exporting;
+    state.exporting = true;
+    state.viewMode = 'camera';
+    try {
+      await prepareMediaForExport();
+      const cam = getCameraAt(state.currentTime, false);
+      renderFrame(ctx, w, h, state.currentTime, cam, true);
+    } finally {
+      restoreMediaAfterExport();
+      state.viewMode = prevMode;
+      state.exporting = prevExporting;
+    }`,
+  'exportPNGDualTier'
 );
 
 // Native Android bridge for Save Project JSON
@@ -1191,6 +1467,7 @@ engineJs = replaceExact(
         for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
         window.__DBS_CARD_CACHE__.clear();
       }
+      restoreMediaAfterExport();
       state.viewMode = prevMode;
       state.exporting = false;
       document.getElementById('startRenderBtn').disabled = false;
@@ -1287,28 +1564,29 @@ const bootReplacement = `const kp = window.__KP_PARAMS || {};
       upsertCameraKeyframeAtCurrent,
       getActiveCamera,
       getTimelineZoom: () => PX_PER_SEC,
-      setTimelineZoom: (px) => { PX_PER_SEC = Math.max(0.25, Math.min(220, px)); renderTimeline(); },
+      setTimelineZoom: (px) => { PX_PER_SEC = Math.max(0.25, Math.min(420, px)); renderTimeline(); },
       addTimelineMarker,
       jumpTimelineMarker,
       invalidateSurface: () => { surfaceCacheKey = ''; },
       showToast,
-      swapOptimizedVideo: (vKey, newBlob, newUrl, newName) => {
+      swapOptimizedVideo: (vKey, proxyBlob, proxyUrl, newName, origFile) => {
         const entry = videoCache.get(vKey);
         if (!entry) return;
-        const oldUrl = entry.url;
-        const rec = { blob: newBlob, mime: newBlob.type || 'video/mp4', name: newName || entry.name };
-        mediaBlobCache.set(vKey, rec);
-        idbPut('media', vKey, rec);
-        entry.url = newUrl;
-        if (entry.el) {
+        if (!entry.exportUrl) {
+          entry.exportUrl = entry.url;
+          entry.exportBlob = origFile || (mediaBlobCache.get(vKey)?.blob) || null;
+        }
+        entry.proxyBlob = proxyBlob;
+        entry.proxyUrl = proxyUrl;
+        entry.url = proxyUrl;
+        if (entry.el && !state.exporting) {
           const curT = entry.el.currentTime || 0;
-          entry.el.src = newUrl;
+          entry.el.src = proxyUrl;
           entry.el.addEventListener('loadedmetadata', () => {
             try { entry.el.currentTime = Math.min(entry.el.duration || curT, curT); } catch (_) {}
             if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(600);
           }, { once: true });
         }
-        try { if (oldUrl && oldUrl.startsWith('blob:')) URL.revokeObjectURL(oldUrl); } catch (_) {}
       },
       resetCamera: () => {
         if (state.viewMode === 'edit') {
@@ -4026,7 +4304,7 @@ const KP_DIAL_SPECS = {
   rotX:  { min: -85,   max: 85,   step: 1,  defEl: 0,   defCam: 0,   fmt: v => Math.round(v) + '°', camKey: 'pitch' },
   rotY:  { min: -85,   max: 85,   step: 1,  defEl: 0,   defCam: 0,   fmt: v => Math.round(v) + '°', camKey: 'yaw' },
   rot:   { min: -180,  max: 180,  step: 1,  defEl: 0,   defCam: 0,   fmt: v => Math.round(v) + '°', camKey: 'rot' },
-  scale: { min: 15,    max: 300,  step: 1,  defEl: 100, defCam: 100, fmt: v => Math.round(v) + '%', camKey: 'zoom' }
+  scale: { min: 5,     max: 2500, step: 1,  defEl: 100, defCam: 100, fmt: v => Math.round(v) + '%', camKey: 'zoom' }
 };
 
 function kpToggleDial(force) {
@@ -4449,9 +4727,9 @@ window.addEventListener('DOMContentLoaded', () => {
           let nz = two0.cam.z != null ? two0.cam.z : 500;
           let nZoom = two0.cam.zoom || 1;
           if (kpPinchMode === 'dolly' && st.studioMode === '3d') {
-            nz = Math.max(-2200, Math.min(3500, Math.round(nz + (ratio - 1) * 520)));
+            nz = Math.max(-4000, Math.min(5000, Math.round(nz + (ratio - 1) * 520)));
           } else {
-            nZoom = Math.max(0.15, Math.min(6, +(nZoom * ratio).toFixed(3)));
+            nZoom = Math.max(0.05, Math.min(25, +(nZoom * ratio).toFixed(3)));
           }
           let nRot = two0.cam.rot || 0;
           if (Math.abs(dAngDeg) > 6) {
@@ -4826,33 +5104,45 @@ function kpSetOptPill(text) {
 }
 
 window.__KP_OPTIMIZE_IMAGE_BG = function(el, dataUrl, fileName) {
-  const prof = window.__KP_DEVICE_PROFILE || { maxMediaDim: 1920 };
-  const maxDim = prof.maxMediaDim || 1920;
+  const prof = window.__KP_DEVICE_PROFILE || { tier: 'mid', maxExportRes: 1080, maxMediaDim: 1920 };
+  const editDim = prof.tier === 'low' ? 960 : (prof.tier === 'mid' ? 1280 : 1600);
+  const exportDim = prof.maxExportRes >= 2160 ? 3840 : (prof.maxExportRes >= 1440 ? 2560 : (prof.maxExportRes >= 1080 ? 1920 : 1280));
   setTimeout(() => {
     const img = new Image();
     img.onload = () => {
       const iw = img.naturalWidth || 0, ih = img.naturalHeight || 0;
-      if (Math.max(iw, ih) <= maxDim) return;
+      const maxSide = Math.max(iw, ih);
+      if (maxSide <= editDim) return;
       _kpBgOptCount++;
-      kpSetOptPill(\`Optimizing \${iw}×\${ih} photo in background...\`);
+      kpSetOptPill(\`Creating smooth proxy for \${iw}×\${ih} photo...\`);
       setTimeout(() => {
         try {
-          const sc = maxDim / Math.max(iw, ih);
-          const nw = Math.max(64, Math.round(iw * sc));
-          const nh = Math.max(64, Math.round(ih * sc));
-          const oc = document.createElement('canvas');
-          oc.width = nw; oc.height = nh;
-          const octx = oc.getContext('2d');
-          octx.imageSmoothingEnabled = true;
-          octx.imageSmoothingQuality = 'high';
-          octx.drawImage(img, 0, 0, nw, nh);
           const isPng = String(fileName || '').toLowerCase().endsWith('.png') || String(dataUrl).startsWith('data:image/png');
-          const optUrl = isPng ? oc.toDataURL('image/png') : oc.toDataURL('image/jpeg', 0.86);
-          oc.width = 0; oc.height = 0;
-          el.photoSrc = optUrl;
+          const downscale = (targetMax, q) => {
+            const sc = targetMax / maxSide;
+            const nw = Math.max(64, Math.round(iw * sc));
+            const nh = Math.max(64, Math.round(ih * sc));
+            const oc = document.createElement('canvas');
+            oc.width = nw; oc.height = nh;
+            const octx = oc.getContext('2d');
+            octx.imageSmoothingEnabled = true;
+            octx.imageSmoothingQuality = 'high';
+            octx.drawImage(img, 0, 0, nw, nh);
+            const out = isPng ? oc.toDataURL('image/png') : oc.toDataURL('image/jpeg', q);
+            oc.width = 0; oc.height = 0;
+            return { out, nw, nh };
+          };
+          if (maxSide > exportDim) {
+            const exp = downscale(exportDim, 0.94);
+            el._exportPhotoSrc = exp.out;
+          } else {
+            el._exportPhotoSrc = dataUrl;
+          }
+          const proxy = downscale(editDim, 0.84);
+          el.photoSrc = proxy.out;
           if (window.__KP_ENGINE) {
             window.__KP_ENGINE.refreshAllUI();
-            window.__KP_ENGINE.showToast(\`✅ Optimized photo to \${nw}×\${nh}\`);
+            window.__KP_ENGINE.showToast(\`✅ Smooth \${proxy.nw}×\${proxy.nh} edit proxy ready (full quality on export)\`);
           }
         } catch (err) {
           console.warn('BG photo optimize skipped:', err);
@@ -4947,8 +5237,8 @@ window.__KP_OPTIMIZE_VIDEO_BG = function(el, vKey, origVideoEl, entry, file) {
       const optBlob = new Blob([target.buffer], { type: 'video/mp4' });
       const optUrl = URL.createObjectURL(optBlob);
       if (window.__KP_ENGINE && window.__KP_ENGINE.swapOptimizedVideo) {
-        window.__KP_ENGINE.swapOptimizedVideo(vKey, optBlob, optUrl, file.name);
-        window.__KP_ENGINE.showToast(\`✅ 4K video optimized to \${tw}×\${th} proxy\`);
+        window.__KP_ENGINE.swapOptimizedVideo(vKey, optBlob, optUrl, file.name, file);
+        window.__KP_ENGINE.showToast(\`✅ Smooth \${tw}×\${th} video proxy ready (best quality on export)\`);
       }
     } catch (err) {
       console.warn('BG video optimize skipped:', err);
