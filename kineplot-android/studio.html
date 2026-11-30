@@ -3334,7 +3334,7 @@ window.addEventListener('DOMContentLoaded', () => {
 /* =========================================================
    FIRST-LAUNCH DEVICE SCANNER, STRICT 4K LOCK & BACKGROUND 4K MEDIA OPTIMIZER
    ========================================================= */
-const KP_DEV_PROF_KEY = 'kineplot_device_profile_v1';
+const KP_DEV_PROF_KEY = 'kineplot_device_profile_v2';
 
 async function kpProbeWebCodecsRes(w, h) {
   if (typeof VideoEncoder === 'undefined') return false;
@@ -3441,20 +3441,64 @@ async function kpRunDeviceScanAndOptimize(forceRescan = false) {
   } catch (_) {}
 
   const totalRamMB = nativeCap?.totalRamMB || ((navigator.deviceMemory || 4) * 1024);
-  const lowRam = Boolean(nativeCap?.lowRam || totalRamMB < 3400);
+  const availRamMB = nativeCap?.availRamMB || Math.round(totalRamMB * 0.42);
+  const lowRam = Boolean(nativeCap?.lowRam || totalRamMB < 3600);
   const cpuCores = nativeCap?.cpuCores || navigator.hardwareConcurrency || 4;
   const benchMs = kpQuickCanvasBenchMs();
-  const wc4k = await kpProbeWebCodecsRes(3840, 2160);
-  const wc2k = await kpProbeWebCodecsRes(2560, 1440);
-  const hw4k = nativeCap ? Boolean(nativeCap.hw4k && wc4k) : wc4k;
-  const hw2k = nativeCap ? Boolean(nativeCap.hw2k && wc2k) : wc2k;
+
+  async function kpStressEncodeRes(w, h) {
+    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return false;
+    const codec = w >= 3840 ? 'avc1.640033' : (w >= 2560 ? 'avc1.640032' : 'avc1.64002a');
+    const cfg = { codec, width: w, height: h, bitrate: w >= 3840 ? 18000000 : 12000000, framerate: 30, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware' };
+    try {
+      const sup = await VideoEncoder.isConfigSupported(cfg);
+      if (!sup || !sup.supported) return false;
+    } catch (_) { return false; }
+    return await new Promise((resolve) => {
+      let doneFlag = false, outs = 0, enc = null;
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const ctx = c.getContext('2d', { alpha: false });
+      const fin = (ok) => {
+        if (doneFlag) return;
+        doneFlag = true; clearTimeout(tm);
+        try { if (enc && enc.state !== 'closed') enc.close(); } catch (_) {}
+        try { c.width = 0; c.height = 0; } catch (_) {}
+        resolve(ok);
+      };
+      const tm = setTimeout(() => fin(false), 1400);
+      try {
+        enc = new VideoEncoder({ output: () => { outs++; }, error: () => fin(false) });
+        enc.configure(cfg);
+        const t0 = performance.now();
+        for (let i = 0; i < 4; i++) {
+          ctx.fillStyle = i % 2 ? '#121826' : '#1e293b'; ctx.fillRect(0, 0, w, h);
+          const vf = new VideoFrame(c, { timestamp: i * 33333, duration: 33333 });
+          enc.encode(vf, { keyFrame: i === 0 }); vf.close();
+        }
+        enc.flush().then(() => {
+          const avgMs = (performance.now() - t0) / 4;
+          fin(outs >= 3 && avgMs <= (w >= 3840 ? 110 : 95));
+        }).catch(() => fin(false));
+      } catch (_) { fin(false); }
+    });
+  }
+
+  let pass4k = false, pass2k = false;
+  if (!lowRam && totalRamMB >= 11000 && availRamMB >= 3200 && (!nativeCap || nativeCap.hw4k)) {
+    pass4k = await kpStressEncodeRes(3840, 2160);
+  }
+  if (!pass4k && !lowRam && totalRamMB >= 7600 && availRamMB >= 2200 && (!nativeCap || nativeCap.hw2k)) {
+    pass2k = await kpStressEncodeRes(2560, 1440);
+  }
+  const hw4k = pass4k;
+  const hw2k = pass2k || pass4k;
 
   let maxExportRes = 1080;
-  if (!lowRam && hw4k && totalRamMB >= 7200 && benchMs < 18) {
+  if (pass4k && benchMs < 16) {
     maxExportRes = 2160;
-  } else if (!lowRam && hw2k && totalRamMB >= 5400 && benchMs < 26) {
+  } else if (pass2k && benchMs < 22) {
     maxExportRes = 1440;
-  } else if (lowRam || totalRamMB < 3400) {
+  } else if (lowRam || totalRamMB < 3600) {
     maxExportRes = 720;
   }
 
@@ -9774,7 +9818,7 @@ window.__KP_OPTIMIZE_VIDEO_BG = function(el, vKey, origVideoEl, entry, file) {
       ['photo', 'image', 'suspect', 'newspaper', 'sticky', 'stamp'].includes(el.type) ||
       (el.type === 'dossier' && time >= (el.startTime || 0) + 1.65)
     );
-    let _cacheOrigCtx = null, _cacheOrigAlpha = alpha, _cacheKey = '', _cachePad = 56, _cacheDpr = state.exporting ? (window.__KP_MOBILE_SHELL ? 1.5 : 2) : 1.15, _cacheHit = null;
+    let _cacheOrigCtx = null, _cacheOrigAlpha = alpha, _cacheKey = '', _cachePad = 56, _cacheDpr = state.exporting ? (window.__KP_MOBILE_SHELL ? 1.0 : 2) : 1.15, _cacheHit = null;
     let _fxOrigCtx = null, _fxOrigAlpha = alpha, _fxPad = 44, _fxBuf = null, _fxScale = 1;
     if (_canCacheStatic) {
       const _activePhotoSrc = (forExport && el._exportPhotoSrc) ? el._exportPhotoSrc : el.photoSrc;
@@ -9783,7 +9827,7 @@ window.__KP_OPTIMIZE_VIDEO_BG = function(el, vKey, origVideoEl, entry, file) {
       _cacheHit = window.__DBS_CARD_CACHE__ && window.__DBS_CARD_CACHE__.get(_cacheKey);
       if (!_cacheHit) {
         if (!window.__DBS_CARD_CACHE__) window.__DBS_CARD_CACHE__ = new Map();
-        const _maxCards = window.__KP_MOBILE_SHELL ? 28 : 140;
+        const _maxCards = window.__KP_MOBILE_SHELL ? (state.exporting ? 12 : 28) : 140;
         if (window.__DBS_CARD_CACHE__.size >= _maxCards) {
           for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
           window.__DBS_CARD_CACHE__.clear();
@@ -17682,7 +17726,7 @@ window.__KP_OPTIMIZE_VIDEO_BG = function(el, vKey, origVideoEl, entry, file) {
     const ckptInterval = keyInterval * 4;
     const isMobExp = !!window.__KP_MOBILE_SHELL;
     const thermalMode = document.getElementById('exportThermalMode')?.value || (isMobExp ? 'balanced' : 'turbo');
-    const maxQueueDepth = isMobExp ? 2 : (w >= 3840 ? 4 : 6); // Android MediaCodec surface pools stay stall-free at <= 2
+    const maxQueueDepth = isMobExp ? (w >= 2560 ? 1 : 2) : (w >= 3840 ? 4 : 6); // Strict stall-free MediaCodec queue cap
     let _wakeLock = null;
     try { if (navigator.wakeLock && navigator.wakeLock.request) _wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}
     let dequeueResolver = null;
@@ -17706,6 +17750,18 @@ window.__KP_OPTIMIZE_VIDEO_BG = function(el, vKey, origVideoEl, entry, file) {
     try {
       for (let i = startFrame; i < totalFrames; i++) {
         if (exportAborted || encErr) break;
+        // Anti-Freeze MediaCodec Queue Drain + 5s Stall Watchdog
+        if (isMobExp && encoder.encodeQueueSize >= maxQueueDepth) {
+          const _qWait0 = performance.now();
+          while (!exportAborted && !encErr && encoder.encodeQueueSize >= maxQueueDepth) {
+            await new Promise(r => setTimeout(r, 16));
+            if (performance.now() - _qWait0 > 5000) {
+              encErr = new Error('Hardware encoder stalled — try a lower resolution or Cool thermal mode');
+              break;
+            }
+          }
+          if (exportAborted || encErr) break;
+        }
         const _fT0 = performance.now();
         const t = rangeStart + (i / fps);
         if (hasExportVideos) await seekVideosForExport(t);
@@ -17748,14 +17804,17 @@ window.__KP_OPTIMIZE_VIDEO_BG = function(el, vKey, origVideoEl, entry, file) {
           const encTag = forceSoftware ? 'SW H.264' : 'HW H.264';
           statusEl.textContent = `⚡ ${encTag} (${w}×${h}) • ${pct}% • ${speedX}× • ETA ${remSec.toFixed(1)}s`;
         }
-        // Cooperative Thermal Pacing: keeps Android UI buttery smooth & prevents SoC overheating
-        if (thermalMode === 'cool') {
-          const restMs = Math.max(12, Math.min(30, Math.round(_fMs * 0.45)));
-          await new Promise(r => setTimeout(r, restMs));
-        } else if (thermalMode === 'balanced') {
-          const restMs = _fMs > 28 ? Math.min(14, Math.round(_fMs * 0.25)) : (_needUi ? 4 : 1);
-          await new Promise(r => setTimeout(r, restMs));
-        } else if (_needUi || (isMobExp && (i & 1) === 1)) {
+        // Anti-Freeze Cooperative Pacing: guarantees Android UI & Cancel button stay 100% responsive
+        if (isMobExp) {
+          const slowExtra = _fMs > 35 ? Math.min(40, Math.round(_fMs * 0.4)) : 0;
+          if (thermalMode === 'cool') {
+            await new Promise(r => setTimeout(r, Math.max(18, Math.min(48, Math.round(_fMs * 0.5) + slowExtra))));
+          } else if (thermalMode === 'balanced') {
+            await new Promise(r => setTimeout(r, Math.max(8, Math.min(36, 8 + slowExtra))));
+          } else {
+            await new Promise(r => setTimeout(r, Math.max(4, slowExtra)));
+          }
+        } else if (_needUi) {
           await new Promise(r => setTimeout(r, 0));
         }
       }

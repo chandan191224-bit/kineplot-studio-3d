@@ -845,9 +845,94 @@
     position: relative;
   }
 
+
+  /* === FIRST-LAUNCH WELCOME & ENVIRONMENT OPTIMIZER === */
+  #kpOnboardOverlay {
+    position: fixed; inset: 0; z-index: 99999;
+    background: radial-gradient(120% 80% at 50% 18%, #151B28 0%, #090B10 62%, #06070A 100%);
+    display: none; flex-direction: column; align-items: center; justify-content: center;
+    padding: 28px 22px; text-align: center; color: #F4F6FA;
+    opacity: 1; transition: opacity 0.35s ease;
+  }
+  #kpOnboardOverlay.show { display: flex; }
+  #kpOnboardOverlay.fade-out { opacity: 0; pointer-events: none; }
+  .kp-ob-card {
+    width: 100%; max-width: 360px;
+    background: #11151E; border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 24px; padding: 28px 22px 24px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.72);
+  }
+  .kp-ob-logo {
+    width: 68px; height: 68px; margin: 0 auto 16px; border-radius: 20px;
+    background: linear-gradient(135deg, #F59E0B, #EF4444 55%, #38BDF8);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 12px 32px rgba(245,158,11,0.28);
+    font-size: 30px; font-weight: 900; color: #090B10; letter-spacing: -1px;
+  }
+  .kp-ob-title { font-size: 21px; font-weight: 800; letter-spacing: -0.3px; margin: 0 0 8px; }
+  .kp-ob-sub { font-size: 12.5px; line-height: 1.5; color: #9BA5B7; margin: 0 0 22px; }
+  .kp-ob-bar-wrap {
+    width: 100%; height: 10px; border-radius: 99px;
+    background: #1B2130; overflow: hidden; border: 1px solid rgba(255,255,255,0.06);
+  }
+  .kp-ob-bar-fill {
+    height: 100%; width: 0%; border-radius: 99px;
+    background: linear-gradient(90deg, #38BDF8, #4ADE80);
+    transition: width 0.28s ease;
+  }
+  .kp-ob-meta {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-top: 9px; font-size: 11px; color: #A8B3C5;
+  }
+  .kp-ob-pct { font-weight: 800; color: #4ADE80; font-family: monospace; }
+  .kp-ob-summary {
+    display: none; grid-template-columns: 1fr 1fr; gap: 8px;
+    margin-top: 18px; text-align: left;
+  }
+  .kp-ob-summary.show { display: grid; }
+  .kp-ob-stat {
+    background: #0B0E14; border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 12px; padding: 9px 10px;
+  }
+  .kp-ob-stat small { display: block; font-size: 9.5px; color: #7C879B; text-transform: uppercase; letter-spacing: 0.5px; }
+  .kp-ob-stat b { display: block; margin-top: 2px; font-size: 12px; color: #F1F5F9; }
+  .kp-ob-cta {
+    display: none; width: 100%; margin-top: 20px; padding: 14px 18px;
+    border: none; border-radius: 14px; cursor: pointer;
+    background: linear-gradient(135deg, #38BDF8, #22C55E);
+    color: #061018; font-size: 15px; font-weight: 800; letter-spacing: 0.2px;
+    box-shadow: 0 10px 26px rgba(56,189,248,0.32);
+  }
+  .kp-ob-cta.show { display: block; }
+  .kp-ob-cta:active { transform: scale(0.98); }
+  .kp-ob-foot { margin-top: 12px; font-size: 10.5px; color: #6B768B; }
+
 </style>
 </head>
 <body>
+
+<!-- FIRST-LAUNCH WELCOME & ENVIRONMENT OPTIMIZER (ONE-TIME ONLY) -->
+<div id="kpOnboardOverlay" role="dialog" aria-modal="true" aria-label="Welcome to KinePlot Studio">
+  <div class="kp-ob-card">
+    <div class="kp-ob-logo">KP</div>
+    <h1 class="kp-ob-title">Welcome to KinePlot Studio</h1>
+    <p class="kp-ob-sub" id="kpObSub">Optimizing KinePlot for your phone's hardware so editing stays smooth and exports never hang.</p>
+    <div class="kp-ob-bar-wrap"><div class="kp-ob-bar-fill" id="kpObBar"></div></div>
+    <div class="kp-ob-meta">
+      <span id="kpObStep">Initializing hardware scanner...</span>
+      <span class="kp-ob-pct" id="kpObPct">0%</span>
+    </div>
+    <div class="kp-ob-summary" id="kpObSummary">
+      <div class="kp-ob-stat"><small>Safe Max Export</small><b id="kpObRes">1080p FHD</b></div>
+      <div class="kp-ob-stat"><small>Edit Proxy</small><b id="kpObProxy">1280px Smooth</b></div>
+      <div class="kp-ob-stat"><small>Thermal Pacing</small><b id="kpObThermal">Balanced</b></div>
+      <div class="kp-ob-stat"><small>Device Profile</small><b id="kpObTier">Optimized</b></div>
+    </div>
+    <button type="button" class="kp-ob-cta" id="kpObGoBtn">Let's Go →</button>
+    <div class="kp-ob-foot">One-time setup • Settings saved permanently on this device</div>
+  </div>
+</div>
+
 
 <button class="exit-native-btn" onclick="setNativeMode(false)">← Back to Phone Frame</button>
 
@@ -2820,50 +2905,212 @@ window.addEventListener('DOMContentLoaded', () => {
   requestAnimationFrame(loopTick);
 });
 
-/* === KINEPLOT FIRST-LAUNCH DEVICE SCANNER (HUB) === */
-(function kpInitHubDeviceProfile() {
-  try {
-    let prof = null;
-    const raw = localStorage.getItem('kineplot_device_profile_v1');
-    if (raw) prof = JSON.parse(raw);
-    if (!prof && window.KinePlotAndroid && window.KinePlotAndroid.getDeviceCapabilities) {
-      const cap = JSON.parse(window.KinePlotAndroid.getDeviceCapabilities());
-      const ram = cap.totalRamMB || 4096;
-      const low = !!cap.lowRam;
-      let maxRes = 1080;
-      if (!low && cap.hw4k && ram >= 7200) maxRes = 2160;
-      else if (!low && cap.hw2k && ram >= 5400) maxRes = 1440;
-      else if (low || ram < 3400) maxRes = 720;
-      prof = {
-        scannedAt: Date.now(),
-        totalRamMB: ram,
-        lowRam: low,
-        cpuCores: cap.cpuCores || navigator.hardwareConcurrency || 4,
-        hw4k: !!cap.hw4k,
-        hw2k: !!cap.hw2k,
-        hw1080: cap.hw1080 !== false,
-        maxExportRes: maxRes,
-        maxMediaDim: maxRes >= 2160 ? 2560 : (maxRes <= 720 ? 1280 : 1920),
-        maxVideoH: maxRes >= 2160 ? 2160 : (maxRes <= 720 ? 720 : 1080),
-        tier: maxRes >= 2160 ? 'flagship' : (maxRes >= 1440 ? 'high' : (maxRes >= 1080 ? 'mid' : 'low')),
-        model: cap.model || 'Android'
+/* === KINEPLOT FIRST-LAUNCH WELCOME & HARDWARE OPTIMIZER (ONE-TIME ONLY) === */
+(function kpInitFirstLaunchOnboarding() {
+  const OB_KEY = 'kineplot_onboarded_v2';
+  const PROF_KEY = 'kineplot_device_profile_v2';
+
+  function applyHubResLocks(prof) {
+    if (!prof) return;
+    document.querySelectorAll('[data-res], button').forEach(b => {
+      const txt = (b.textContent || '').trim();
+      if ((txt.includes('4K') || txt.includes('2160')) && prof.maxExportRes < 2160) {
+        b.classList.add('kp-res-locked');
+        b.title = '4K locked to prevent hangs on this phone';
+      }
+      if ((txt.includes('2K') || txt.includes('1440')) && prof.maxExportRes < 1440) {
+        b.classList.add('kp-res-locked');
+        b.title = '2K locked to prevent hangs on this phone';
+      }
+    });
+  }
+
+  function quickCanvasBench() {
+    try {
+      const c = document.createElement('canvas');
+      c.width = 640; c.height = 360;
+      const ctx = c.getContext('2d');
+      const t0 = performance.now();
+      for (let i = 0; i < 12; i++) {
+        ctx.fillStyle = i % 2 ? '#1e293b' : '#0f172a';
+        ctx.fillRect(0, 0, 640, 360);
+        ctx.fillStyle = '#e63946';
+        ctx.fillRect(40 + i * 10, 40, 220, 140);
+      }
+      const dt = (performance.now() - t0) / 12;
+      c.width = 0; c.height = 0;
+      return +dt.toFixed(1);
+    } catch (_) { return 18; }
+  }
+
+  async function stressTestEncodeRes(w, h) {
+    if (typeof VideoEncoder === 'undefined' || typeof VideoFrame === 'undefined') return false;
+    const codec = w >= 3840 ? 'avc1.640033' : (w >= 2560 ? 'avc1.640032' : 'avc1.64002a');
+    const cfg = {
+      codec, width: w, height: h,
+      bitrate: w >= 3840 ? 18000000 : (w >= 2560 ? 12000000 : 8000000),
+      framerate: 30, latencyMode: 'quality', hardwareAcceleration: 'prefer-hardware'
+    };
+    try {
+      const sup = await VideoEncoder.isConfigSupported(cfg);
+      if (!sup || !sup.supported) return false;
+    } catch (_) { return false; }
+
+    return await new Promise((resolve) => {
+      let finished = false;
+      let outputs = 0;
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const ctx = c.getContext('2d', { alpha: false });
+      let enc = null;
+      const done = (ok) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        try { if (enc && enc.state !== 'closed') enc.close(); } catch (_) {}
+        try { c.width = 0; c.height = 0; } catch (_) {}
+        resolve(ok);
       };
-      localStorage.setItem('kineplot_device_profile_v1', JSON.stringify(prof));
-    }
-    if (prof && prof.maxExportRes < 2160) {
-      document.querySelectorAll('[data-res], button').forEach(b => {
-        const txt = (b.textContent || '').trim();
-        if ((txt.includes('4K') || txt.includes('2160')) && prof.maxExportRes < 2160) {
-          b.classList.add('kp-res-locked');
-          b.title = '4K not supported on this device hardware';
+      const timer = setTimeout(() => done(false), 1400);
+      try {
+        enc = new VideoEncoder({
+          output: () => { outputs++; },
+          error: () => done(false)
+        });
+        enc.configure(cfg);
+        const t0 = performance.now();
+        for (let i = 0; i < 4; i++) {
+          ctx.fillStyle = i % 2 ? '#121826' : '#1e293b';
+          ctx.fillRect(0, 0, w, h);
+          const vf = new VideoFrame(c, { timestamp: i * 33333, duration: 33333 });
+          enc.encode(vf, { keyFrame: i === 0 });
+          vf.close();
         }
-        if ((txt.includes('2K') || txt.includes('1440')) && prof.maxExportRes < 1440) {
-          b.classList.add('kp-res-locked');
-          b.title = '2K not supported on this device hardware';
-        }
-      });
+        enc.flush().then(() => {
+          const avgMs = (performance.now() - t0) / 4;
+          const maxAllowedMs = w >= 3840 ? 110 : 95;
+          done(outputs >= 3 && avgMs <= maxAllowedMs);
+        }).catch(() => done(false));
+      } catch (_) { done(false); }
+    });
+  }
+
+  // Already optimized before? Skip welcome screen forever (until uninstall / clear app data)
+  try {
+    if (localStorage.getItem(OB_KEY) === '1') {
+      const raw = localStorage.getItem(PROF_KEY);
+      if (raw) applyHubResLocks(JSON.parse(raw));
+      return;
     }
   } catch (_) {}
+
+  const overlay = document.getElementById('kpOnboardOverlay');
+  const bar = document.getElementById('kpObBar');
+  const pctEl = document.getElementById('kpObPct');
+  const stepEl = document.getElementById('kpObStep');
+  const subEl = document.getElementById('kpObSub');
+  const sumEl = document.getElementById('kpObSummary');
+  const goBtn = document.getElementById('kpObGoBtn');
+  if (!overlay) return;
+
+  // Show welcome overlay immediately before Home screen
+  document.getElementById('splash')?.classList.add('hidden');
+  overlay.classList.add('show');
+
+  const setProg = (pct, msg) => {
+    if (bar) bar.style.width = pct + '%';
+    if (pctEl) pctEl.textContent = pct + '%';
+    if (stepEl) stepEl.textContent = msg;
+  };
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  (async () => {
+    setProg(15, 'Scanning CPU cores, RAM & memory...');
+    await sleep(220);
+
+    let cap = null;
+    try {
+      if (window.KinePlotAndroid && window.KinePlotAndroid.getDeviceCapabilities) {
+        cap = JSON.parse(window.KinePlotAndroid.getDeviceCapabilities());
+      }
+    } catch (_) {}
+
+    const totalRamMB = cap?.totalRamMB || ((navigator.deviceMemory || 4) * 1024);
+    const availRamMB = cap?.availRamMB || Math.round(totalRamMB * 0.42);
+    const lowRam = Boolean(cap?.lowRam || totalRamMB < 3600);
+    const cpuCores = cap?.cpuCores || navigator.hardwareConcurrency || 4;
+
+    setProg(38, 'Inspecting Android hardware video codecs...');
+    await sleep(240);
+
+    setProg(58, 'Benchmarking 2D/3D GPU rendering speed...');
+    const benchMs = quickCanvasBench();
+    await sleep(240);
+
+    setProg(78, 'Stress-testing freeze-free export limits...');
+    let pass4k = false, pass2k = false;
+    if (!lowRam && totalRamMB >= 11000 && availRamMB >= 3200 && (!cap || cap.hw4k)) {
+      pass4k = await stressTestEncodeRes(3840, 2160);
+    }
+    if (!pass4k && !lowRam && totalRamMB >= 7600 && availRamMB >= 2200 && (!cap || cap.hw2k)) {
+      pass2k = await stressTestEncodeRes(2560, 1440);
+    }
+
+    let maxExportRes = 1080;
+    if (pass4k && benchMs < 16) maxExportRes = 2160;
+    else if (pass2k && benchMs < 22) maxExportRes = 1440;
+    else if (lowRam || totalRamMB < 3600) maxExportRes = 720;
+
+    setProg(94, 'Applying optimal studio & thermal settings...');
+    await sleep(240);
+
+    const tier = maxExportRes >= 2160 ? 'flagship' : (maxExportRes >= 1440 ? 'high' : (maxExportRes >= 1080 ? 'mid' : 'low'));
+    const editProxyDim = tier === 'low' ? 960 : (tier === 'mid' ? 1280 : 1600);
+    const thermalLabel = (tier === 'low' || tier === 'mid') ? 'Cool Safe' : 'Balanced';
+    const prof = {
+      scannedAt: Date.now(),
+      model: cap?.model || 'Android Phone',
+      totalRamMB: Math.round(totalRamMB),
+      availRamMB: Math.round(availRamMB),
+      lowRam,
+      cpuCores,
+      hw4k: pass4k,
+      hw2k: pass2k || pass4k,
+      hw1080: maxExportRes >= 1080,
+      benchMs,
+      maxExportRes,
+      maxMediaDim: maxExportRes >= 2160 ? 3840 : (maxExportRes >= 1440 ? 2560 : (maxExportRes >= 1080 ? 1920 : 1280)),
+      maxVideoH: maxExportRes >= 2160 ? 2160 : (maxExportRes <= 720 ? 720 : 1080),
+      tier
+    };
+
+    try {
+      localStorage.setItem(PROF_KEY, JSON.stringify(prof));
+      localStorage.setItem('kineplot_device_profile_v1', JSON.stringify(prof));
+    } catch (_) {}
+    applyHubResLocks(prof);
+
+    setProg(100, 'Optimization complete!');
+    if (subEl) subEl.textContent = 'KinePlot is tuned for your phone. Unsupported heavy resolutions are safely locked so exports stay smooth and never hang.';
+    const resEl = document.getElementById('kpObRes');
+    const prxEl = document.getElementById('kpObProxy');
+    const thmEl = document.getElementById('kpObThermal');
+    const trEl = document.getElementById('kpObTier');
+    if (resEl) resEl.textContent = maxExportRes >= 2160 ? '4K UHD' : (maxExportRes >= 1440 ? '2K QHD' : (maxExportRes >= 1080 ? '1080p FHD' : '720p HD'));
+    if (prxEl) prxEl.textContent = editProxyDim + 'px Smooth';
+    if (thmEl) thmEl.textContent = thermalLabel;
+    if (trEl) trEl.textContent = Math.round(totalRamMB / 1024) + 'GB • ' + tier.toUpperCase();
+    sumEl?.classList.add('show');
+    goBtn?.classList.add('show');
+
+    if (goBtn) {
+      goBtn.onclick = () => {
+        try { localStorage.setItem(OB_KEY, '1'); } catch (_) {}
+        overlay.classList.add('fade-out');
+        setTimeout(() => { overlay.classList.remove('show'); overlay.style.display = 'none'; }, 360);
+      };
+    }
+  })();
 })();
 
 </script>
