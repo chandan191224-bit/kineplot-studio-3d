@@ -23,16 +23,17 @@ public class StageView extends View {
     private ProjectModel.CameraState activeCam = new ProjectModel.CameraState();
     private float currentTimeSec = 0f;
     private String selectedId = null;
-    private String toolMode = "select"; // select, pan, yarn, orbit
+    private String toolMode = "select";
     private boolean showGuides = false;
     private boolean lock2D = false;
     private boolean camViewMode = true;
     private Listener listener;
 
-    private float lastX, lastY;
-    private float downX, downY;
+    private float lastX, lastY, downX, downY;
     private boolean isDraggingElement = false;
     private boolean isPanningCam = false;
+    private int activeHandle = BoardRenderer.HANDLE_NONE;
+    private float origW, origH, origRot, origAngle;
     private ProjectModel.BoardElement yarnSource = null;
 
     private final ScaleGestureDetector scaleDetector;
@@ -48,7 +49,7 @@ public class StageView extends View {
             public boolean onScale(ScaleGestureDetector detector) {
                 if (project == null) return false;
                 float f = detector.getScaleFactor();
-                activeCam.zoom = Math.max(0.25f, Math.min(8.0f, activeCam.zoom * f));
+                activeCam.zoom = Math.max(0.22f, Math.min(10.0f, activeCam.zoom * f));
                 if (listener != null) listener.onCameraModified(activeCam);
                 invalidate();
                 return true;
@@ -69,10 +70,7 @@ public class StageView extends View {
         }
         invalidate();
     }
-    public void setCameraState(ProjectModel.CameraState cam) {
-        this.activeCam = cam.copy();
-        invalidate();
-    }
+    public void setCameraState(ProjectModel.CameraState cam) { this.activeCam = cam.copy(); invalidate(); }
     public ProjectModel.CameraState getCameraState() { return activeCam; }
     public void setSelectedId(String id) { this.selectedId = id; invalidate(); }
     public void setToolMode(String mode) { this.toolMode = mode; yarnSource = null; invalidate(); }
@@ -83,10 +81,7 @@ public class StageView extends View {
         if (c && project != null) activeCam = project.evaluateCamera(currentTimeSec);
         invalidate();
     }
-
-    public void releaseCaches() {
-        renderer.releaseMediaCaches();
-    }
+    public void releaseCaches() { renderer.releaseMediaCaches(); }
 
     @Override
     protected void onDraw(Canvas canvas) {
@@ -102,6 +97,7 @@ public class StageView extends View {
         if (scaleDetector.isInProgress()) {
             isDraggingElement = false;
             isPanningCam = false;
+            activeHandle = BoardRenderer.HANDLE_NONE;
             return true;
         }
 
@@ -110,22 +106,38 @@ public class StageView extends View {
 
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                downX = lastX = x;
-                downY = lastY = y;
+                downX = lastX = x; downY = lastY = y;
                 isDraggingElement = false;
                 isPanningCam = false;
+                activeHandle = BoardRenderer.HANDLE_NONE;
 
                 if ("pan".equals(toolMode) || "orbit".equals(toolMode)) {
                     isPanningCam = true;
                     return true;
                 }
 
+                // Check on-stage resize/rotate gizmo handles on currently selected element first!
+                if ("select".equals(toolMode) && selectedId != null) {
+                    ProjectModel.BoardElement curSel = findById(selectedId);
+                    if (curSel != null && !curSel.locked) {
+                        int h = renderer.hitTestHandle(x, y, getWidth(), getHeight(), project, activeCam, curSel, currentTimeSec);
+                        if (h != BoardRenderer.HANDLE_NONE) {
+                            activeHandle = h;
+                            origW = curSel.width;
+                            origH = curSel.height;
+                            origRot = curSel.rotation;
+                            float[] bp = renderer.screenToBoard(x, y, getWidth(), getHeight(), project, activeCam);
+                            origAngle = (float) Math.toDegrees(Math.atan2(bp[1] - curSel.y, bp[0] - curSel.x));
+                            return true;
+                        }
+                    }
+                }
+
                 ProjectModel.BoardElement hit = renderer.hitTest(x, y, getWidth(), getHeight(), project, activeCam, currentTimeSec);
                 if ("yarn".equals(toolMode)) {
                     if (hit != null) {
                         if (yarnSource == null) {
-                            yarnSource = hit;
-                            selectedId = hit.id;
+                            yarnSource = hit; selectedId = hit.id;
                             if (listener != null) listener.onElementSelected(hit);
                         } else if (!yarnSource.id.equals(hit.id)) {
                             if (listener != null) listener.onYarnConnected(yarnSource, hit);
@@ -155,7 +167,22 @@ public class StageView extends View {
                 float dy = y - lastY;
                 lastX = x; lastY = y;
 
-                if (isDraggingElement && selectedId != null) {
+                if (activeHandle != BoardRenderer.HANDLE_NONE && selectedId != null) {
+                    ProjectModel.BoardElement sel = findById(selectedId);
+                    if (sel != null) {
+                        float[] bp = renderer.screenToBoard(x, y, getWidth(), getHeight(), project, activeCam);
+                        if (activeHandle == BoardRenderer.HANDLE_ROTATE) {
+                            float ang = (float) Math.toDegrees(Math.atan2(bp[1] - sel.y, bp[0] - sel.x));
+                            sel.rotation = origRot + (ang - origAngle);
+                        } else {
+                            float dW = Math.abs(bp[0] - sel.x) * 2f;
+                            float dH = Math.abs(bp[1] - sel.y) * 2f;
+                            sel.width = Math.max(80f, Math.min(1200f, dW));
+                            sel.height = Math.max(60f, Math.min(900f, dH));
+                        }
+                        invalidate();
+                    }
+                } else if (isDraggingElement && selectedId != null) {
                     ProjectModel.BoardElement sel = findById(selectedId);
                     if (sel != null && !sel.locked) {
                         float[] p0 = renderer.screenToBoard(x - dx, y - dy, getWidth(), getHeight(), project, activeCam);
@@ -180,11 +207,13 @@ public class StageView extends View {
 
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
-                if (isDraggingElement && (Math.abs(x - downX) > 4 || Math.abs(y - downY) > 4)) {
+                if ((isDraggingElement || activeHandle != BoardRenderer.HANDLE_NONE)
+                        && (Math.abs(x - downX) > 4 || Math.abs(y - downY) > 4)) {
                     if (listener != null) listener.onBoardModified();
                 }
                 isDraggingElement = false;
                 isPanningCam = false;
+                activeHandle = BoardRenderer.HANDLE_NONE;
                 return true;
         }
         return true;
@@ -192,9 +221,7 @@ public class StageView extends View {
 
     private ProjectModel.BoardElement findById(String id) {
         if (project == null || id == null) return null;
-        for (ProjectModel.BoardElement e : project.elements) {
-            if (id.equals(e.id)) return e;
-        }
+        for (ProjectModel.BoardElement e : project.elements) if (id.equals(e.id)) return e;
         return null;
     }
 }

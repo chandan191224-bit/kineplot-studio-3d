@@ -8,6 +8,7 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
+import android.view.ScaleGestureDetector;
 import android.view.View;
 
 import com.kineplot.studio.model.ProjectModel;
@@ -20,12 +21,12 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * Native 60fps Multi-Layer Timeline View matching KinePlot's exact visual layout:
- * - Time ruler with red playhead + triangle handle
- * - Camera Keyframe diamond track + Audio/VO track
- * - Slim 34dp left dragger rail
- * - Independent vertical drag of any split clip across layers
- * - Strict same-layer zero-overlap collision guard on horizontal drag & trim
+ * Native 60fps Multi-Layer TimelineView (v5.2):
+ * - Time ruler with timeline flag markers + red playhead
+ * - Camera Keyframe diamond track + Audio/VO waveform track
+ * - Gold Element Keyframe diamonds directly on clip bars
+ * - Pinch-to-zoom timeline horizontally
+ * - Independent vertical split-clip drag + strict same-layer zero-overlap guard
  */
 public class TimelineView extends View {
 
@@ -45,31 +46,18 @@ public class TimelineView extends View {
     private boolean snapEnabled = true;
     private Listener listener;
 
-    private float dp;
-    private float railW;
-    private float rulerH;
-    private float camRowH;
-    private float voRowH;
-    private float laneH;
-    private float pxPerSec;
-    private float scrollX = 0f;
-    private float scrollY = 0f;
-
+    private float dp, railW, rulerH, camRowH, voRowH, laneH, pxPerSec;
+    private float scrollX = 0f, scrollY = 0f;
     private List<String> laneOrder = new ArrayList<>();
 
-    // Touch state
-    private static final int MODE_NONE = 0;
-    private static final int MODE_SCRUB = 1;
-    private static final int MODE_SCROLL = 2;
-    private static final int MODE_DRAG_CLIP = 3;
-    private static final int MODE_TRIM_LEFT = 4;
-    private static final int MODE_TRIM_RIGHT = 5;
-
+    private static final int MODE_NONE = 0, MODE_SCRUB = 1, MODE_SCROLL = 2, MODE_DRAG_CLIP = 3, MODE_TRIM_LEFT = 4, MODE_TRIM_RIGHT = 5;
     private int touchMode = MODE_NONE;
     private float downX, downY, lastX, lastY;
     private ProjectModel.BoardElement activeClip = null;
     private float origStartSec, origEndSec;
     private int dragTargetLaneIdx = -1;
+
+    private final ScaleGestureDetector scaleDetector;
 
     public TimelineView(Context context) {
         super(context);
@@ -77,9 +65,18 @@ public class TimelineView extends View {
         railW = 34f * dp;
         rulerH = 26f * dp;
         camRowH = 30f * dp;
-        voRowH = 26f * dp;
+        voRowH = 28f * dp;
         laneH = 34f * dp;
         pxPerSec = 56f * dp;
+
+        scaleDetector = new ScaleGestureDetector(context, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
+            @Override
+            public boolean onScale(ScaleGestureDetector d) {
+                pxPerSec = Math.max(24f * dp, Math.min(200f * dp, pxPerSec * d.getScaleFactor()));
+                invalidate();
+                return true;
+            }
+        });
     }
 
     public void setListener(Listener l) { this.listener = l; }
@@ -112,14 +109,11 @@ public class TimelineView extends View {
         if (targetIdx == curIdx) return;
 
         String targetLane = laneOrder.get(targetIdx);
-        // Check zero-overlap on target lane; if occupied at this time range, detach into a fresh layer between them
         if (wouldOverlap(sel, targetLane, sel.startSec, sel.endSec)) {
             sel.trackLaneId = "lane_" + System.currentTimeMillis();
         } else {
             sel.trackLaneId = targetLane;
         }
-        // Reassign layerOrder cleanly from top (highest) to bottom (lowest)
-        int maxOrder = project.elements.size() + 2;
         if (delta < 0) sel.layerOrder += 2;
         else sel.layerOrder = Math.max(0, sel.layerOrder - 2);
         normalizeLayerOrders();
@@ -131,71 +125,54 @@ public class TimelineView extends View {
     private void normalizeLayerOrders() {
         if (project == null) return;
         Collections.sort(project.elements, Comparator.comparingInt(e -> e.layerOrder));
-        for (int i = 0; i < project.elements.size(); i++) {
-            project.elements.get(i).layerOrder = i;
-        }
+        for (int i = 0; i < project.elements.size(); i++) project.elements.get(i).layerOrder = i;
     }
 
     private boolean wouldOverlap(ProjectModel.BoardElement moving, String laneId, float candStart, float candEnd) {
         for (ProjectModel.BoardElement o : project.elements) {
-            if (o == moving) continue;
-            if (!laneId.equals(o.trackLaneId)) continue;
-            if (candStart < o.endSec - 0.02f && candEnd > o.startSec + 0.02f) {
-                return true;
-            }
+            if (o == moving || !laneId.equals(o.trackLaneId)) continue;
+            if (candStart < o.endSec - 0.02f && candEnd > o.startSec + 0.02f) return true;
         }
         return false;
     }
 
     private float[] clampNoOverlapMove(ProjectModel.BoardElement moving, String laneId, float candStart, float dur) {
-        float minStart = 0f;
-        float maxStart = Math.max(0f, project.durationSec - dur);
-        float s = Math.max(minStart, Math.min(maxStart, candStart));
+        float s = Math.max(0f, Math.min(Math.max(0f, project.durationSec - dur), candStart));
         float e = s + dur;
         for (ProjectModel.BoardElement o : project.elements) {
             if (o == moving || !laneId.equals(o.trackLaneId)) continue;
             if (s < o.endSec - 0.01f && e > o.startSec + 0.01f) {
-                // Push cleanly to whichever side we came from
                 if (origStartSec + (origEndSec - origStartSec) * 0.5f <= o.startSec + (o.endSec - o.startSec) * 0.5f) {
-                    e = Math.min(e, o.startSec);
-                    s = Math.max(0f, e - dur);
+                    e = Math.min(e, o.startSec); s = Math.max(0f, e - dur);
                 } else {
-                    s = Math.max(s, o.endSec);
-                    e = Math.min(project.durationSec, s + dur);
-                    s = Math.max(0f, e - dur);
+                    s = Math.max(s, o.endSec); e = Math.min(project.durationSec, s + dur); s = Math.max(0f, e - dur);
                 }
             }
         }
-        // Final hard check
-        if (wouldOverlap(moving, laneId, s, s + dur)) {
-            return new float[]{moving.startSec, moving.endSec};
-        }
+        if (wouldOverlap(moving, laneId, s, s + dur)) return new float[]{moving.startSec, moving.endSec};
         return new float[]{s, s + dur};
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-        int w = getWidth();
-        int h = getHeight();
+        int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        // Background
         canvas.drawColor(0xFF090C12);
         if (project == null) return;
         rebuildLanes();
 
         float topTracksY = rulerH + camRowH + voRowH;
 
-        // 1. Ruler Bar
+        // 1. Ruler Bar + Red Beat Markers
         paint.reset(); paint.setColor(0xFF101520);
         canvas.drawRect(0, 0, w, rulerH, paint);
         linePaint.reset(); linePaint.setColor(0xFF1F2736); linePaint.setStrokeWidth(1f * dp);
         canvas.drawLine(0, rulerH, w, rulerH, linePaint);
 
         textPaint.reset(); textPaint.setAntiAlias(true);
-        textPaint.setColor(0xFF8C97AC); textPaint.setTextSize(10f * dp);
-        textPaint.setTypeface(Typeface.MONOSPACE);
+        textPaint.setColor(0xFF8C97AC); textPaint.setTextSize(10f * dp); textPaint.setTypeface(Typeface.MONOSPACE);
 
         int maxSec = (int) Math.ceil(project.durationSec) + 2;
         for (int sec = 0; sec <= maxSec; sec++) {
@@ -204,8 +181,15 @@ public class TimelineView extends View {
             canvas.drawLine(sx, rulerH - 8 * dp, sx, rulerH, linePaint);
             canvas.drawText(sec + "s", sx + 3 * dp, rulerH - 10 * dp, textPaint);
         }
+        for (ProjectModel.TimelineMarker mk : project.markers) {
+            float mx = railW + mk.timeSec * pxPerSec - scrollX;
+            if (mx < railW || mx > w) continue;
+            paint.setColor(0xFFFF5252);
+            canvas.drawRect(mx - 1 * dp, 2 * dp, mx + 1 * dp, rulerH, paint);
+            canvas.drawCircle(mx, 6 * dp, 3.5f * dp, paint);
+        }
 
-        // 2. Camera Keyframe Track Row
+        // 2. Camera Keyframe Track
         float camY = rulerH;
         paint.setColor(0xFF0D121B);
         canvas.drawRect(railW, camY, w, camY + camRowH, paint);
@@ -215,26 +199,33 @@ public class TimelineView extends View {
             if (kx < railW || kx > w) continue;
             float ky = camY + camRowH * 0.5f;
             boolean near = Math.abs(kf.timeSec - currentTimeSec) < 0.15f;
-            float r = 6.5f * dp;
-            Path diamond = new Path();
-            diamond.moveTo(kx, ky - r);
-            diamond.lineTo(kx + r, ky);
-            diamond.lineTo(kx, ky + r);
-            diamond.lineTo(kx - r, ky);
-            diamond.close();
-            paint.setColor(near ? 0xFFFFCA28 : 0xFF4FC3F7);
-            canvas.drawPath(diamond, paint);
-            linePaint.setStyle(Paint.Style.STROKE); linePaint.setColor(Color.WHITE); linePaint.setStrokeWidth(1.2f * dp);
-            canvas.drawPath(diamond, linePaint);
-            linePaint.setStyle(Paint.Style.FILL);
+            drawDiamond(canvas, kx, ky, 6.2f * dp, near ? 0xFFFFCA28 : 0xFF4FC3F7);
         }
 
-        // 3. Audio / VO Track Row
+        // 3. Audio / VO Track with waveform clips
         float voY = rulerH + camRowH;
-        paint.setColor(0xFF0A1412);
+        paint.setColor(0xFF091513);
         canvas.drawRect(railW, voY, w, voY + voRowH, paint);
         linePaint.setColor(0xFF1F2736); linePaint.setStrokeWidth(1f * dp);
         canvas.drawLine(0, voY + voRowH, w, voY + voRowH, linePaint);
+
+        for (ProjectModel.AudioClip ac : project.audioClips) {
+            float x1 = Math.max(railW + 1, railW + ac.startSec * pxPerSec - scrollX);
+            float x2 = Math.min(w, railW + ac.endSec * pxPerSec - scrollX);
+            if (x2 < railW || x1 > w) continue;
+            RectF ab = new RectF(x1, voY + 3 * dp, x2, voY + voRowH - 3 * dp);
+            paint.setColor(ac.muted ? 0xFF2E3B39 : 0xFF00695C);
+            canvas.drawRoundRect(ab, 4 * dp, 4 * dp, paint);
+            paint.setColor(0x8880CBC4);
+            for (float wx = ab.left + 4 * dp; wx < ab.right - 4 * dp; wx += 4 * dp) {
+                float bh = (3 + (float) Math.abs(Math.sin(wx * 0.15f)) * 9) * dp;
+                canvas.drawRect(wx, ab.centerY() - bh * 0.5f, wx + 2 * dp, ab.centerY() + bh * 0.5f, paint);
+            }
+            textPaint.setColor(Color.WHITE); textPaint.setTextSize(9.5f * dp);
+            canvas.save(); canvas.clipRect(ab);
+            canvas.drawText("🎙 " + ac.title, ab.left + 6 * dp, ab.centerY() + 3.5f * dp, textPaint);
+            canvas.restore();
+        }
 
         // 4. Element Lanes
         canvas.save();
@@ -244,18 +235,12 @@ public class TimelineView extends View {
             float ly = topTracksY + li * laneH - scrollY;
             if (ly + laneH < topTracksY || ly > h) continue;
 
-            // Highlight target lane during vertical drag
-            if (touchMode == MODE_DRAG_CLIP && dragTargetLaneIdx == li) {
-                paint.setColor(0x3342A5F5);
-                canvas.drawRect(railW, ly, w, ly + laneH, paint);
-            } else {
-                paint.setColor((li % 2 == 0) ? 0xFF0B0E15 : 0xFF0E121B);
-                canvas.drawRect(railW, ly, w, ly + laneH, paint);
-            }
+            paint.setColor((touchMode == MODE_DRAG_CLIP && dragTargetLaneIdx == li)
+                    ? 0x3342A5F5 : ((li % 2 == 0) ? 0xFF0B0E15 : 0xFF0E121B));
+            canvas.drawRect(railW, ly, w, ly + laneH, paint);
             linePaint.setColor(0xFF1A202D);
             canvas.drawLine(0, ly + laneH, w, ly + laneH, linePaint);
 
-            // Draw all clips belonging to this lane
             for (ProjectModel.BoardElement el : project.elements) {
                 if (!laneId.equals(el.trackLaneId)) continue;
                 float x1 = railW + el.startSec * pxPerSec - scrollX;
@@ -264,24 +249,30 @@ public class TimelineView extends View {
 
                 RectF bar = new RectF(Math.max(railW + 1, x1), ly + 3 * dp, Math.min(w, x2), ly + laneH - 3 * dp);
                 boolean sel = el.id.equals(selectedId);
-                paint.setColor(sel ? 0xFFE53935 : 0xFFB71C1C);
-                if ("video".equals(el.type)) paint.setColor(sel ? 0xFF1E88E5 : 0xFF1565C0);
-                else if ("image".equals(el.type)) paint.setColor(sel ? 0xFF00897B : 0xFF00695C);
+                int barCol = sel ? 0xFFE53935 : 0xFFB71C1C;
+                if ("video".equals(el.type)) barCol = sel ? 0xFF1E88E5 : 0xFF1565C0;
+                else if ("image".equals(el.type)) barCol = sel ? 0xFF00897B : 0xFF00695C;
+                else if ("stamp".equals(el.type) || "highlighter".equals(el.type)) barCol = sel ? 0xFFF57C00 : 0xFFE65100;
+                paint.setColor(barCol);
                 canvas.drawRoundRect(bar, 5 * dp, 5 * dp, paint);
 
                 if (sel) {
-                    linePaint.setStyle(Paint.Style.STROKE);
-                    linePaint.setColor(Color.WHITE);
-                    linePaint.setStrokeWidth(1.6f * dp);
+                    linePaint.setStyle(Paint.Style.STROKE); linePaint.setColor(Color.WHITE); linePaint.setStrokeWidth(1.6f * dp);
                     canvas.drawRoundRect(bar, 5 * dp, 5 * dp, linePaint);
                     linePaint.setStyle(Paint.Style.FILL);
-                    // Trim handles
                     paint.setColor(Color.WHITE);
                     canvas.drawRoundRect(new RectF(bar.left + 2 * dp, bar.top + 6 * dp, bar.left + 5 * dp, bar.bottom - 6 * dp), 2 * dp, 2 * dp, paint);
                     canvas.drawRoundRect(new RectF(bar.right - 5 * dp, bar.top + 6 * dp, bar.right - 2 * dp, bar.bottom - 6 * dp), 2 * dp, 2 * dp, paint);
                 }
 
-                // Clip label
+                // Draw Element Keyframe gold diamonds inside clip bar
+                for (ProjectModel.ElementKeyframe ekf : el.keyframes) {
+                    float ekx = railW + ekf.timeSec * pxPerSec - scrollX;
+                    if (ekx >= bar.left + 4 * dp && ekx <= bar.right - 4 * dp) {
+                        drawDiamond(canvas, ekx, bar.centerY(), 4.5f * dp, 0xFFFFD54F);
+                    }
+                }
+
                 canvas.save();
                 canvas.clipRect(bar);
                 textPaint.setColor(Color.WHITE);
@@ -292,39 +283,43 @@ public class TimelineView extends View {
                 canvas.restore();
             }
 
-            // Slim 34dp left dragger handle cell (⋮⋮)
             paint.setColor(0xFF111622);
             canvas.drawRect(0, ly, railW, ly + laneH, paint);
             drawGripDots(canvas, railW * 0.5f, ly + laneH * 0.5f);
         }
         canvas.restore();
 
-        // 5. Left rail headers for Ruler, Camera, VO
+        // 5. Left Rail Headers
         paint.setColor(0xFF111622);
         canvas.drawRect(0, 0, railW, topTracksY, paint);
         linePaint.setColor(0xFF232C3D);
         canvas.drawLine(railW, 0, railW, h, linePaint);
 
         textPaint.setTextAlign(Paint.Align.CENTER);
-        textPaint.setTextSize(12f * dp);
-        textPaint.setColor(0xFFB0BEC5);
+        textPaint.setTextSize(12f * dp); textPaint.setColor(0xFFB0BEC5);
         canvas.drawText("⋮⋮", railW * 0.5f, rulerH * 0.68f, textPaint);
         canvas.drawText("🎥", railW * 0.5f, camY + camRowH * 0.68f, textPaint);
         canvas.drawText("🎙", railW * 0.5f, voY + voRowH * 0.68f, textPaint);
         textPaint.setTextAlign(Paint.Align.LEFT);
 
-        // 6. Red Playhead Line + Top Triangle
+        // 6. Red Playhead
         float phX = railW + currentTimeSec * pxPerSec - scrollX;
         if (phX >= railW && phX <= w) {
             paint.setColor(0xFFFF4D4D);
             canvas.drawRect(phX - 1f * dp, 0, phX + 1f * dp, h, paint);
             Path tri = new Path();
-            tri.moveTo(phX - 6 * dp, 0);
-            tri.lineTo(phX + 6 * dp, 0);
-            tri.lineTo(phX, 9 * dp);
-            tri.close();
+            tri.moveTo(phX - 6 * dp, 0); tri.lineTo(phX + 6 * dp, 0); tri.lineTo(phX, 9 * dp); tri.close();
             canvas.drawPath(tri, paint);
         }
+    }
+
+    private void drawDiamond(Canvas c, float cx, float cy, float r, int color) {
+        Path d = new Path();
+        d.moveTo(cx, cy - r); d.lineTo(cx + r, cy); d.lineTo(cx, cy + r); d.lineTo(cx - r, cy); d.close();
+        paint.setColor(color); c.drawPath(d, paint);
+        linePaint.setStyle(Paint.Style.STROKE); linePaint.setColor(Color.WHITE); linePaint.setStrokeWidth(1.1f * dp);
+        c.drawPath(d, linePaint);
+        linePaint.setStyle(Paint.Style.FILL);
     }
 
     private void drawGripDots(Canvas c, float cx, float cy) {
@@ -339,24 +334,20 @@ public class TimelineView extends View {
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         if (project == null) return false;
-        float x = ev.getX();
-        float y = ev.getY();
+        scaleDetector.onTouchEvent(ev);
+        if (scaleDetector.isInProgress()) {
+            touchMode = MODE_NONE;
+            return true;
+        }
+        float x = ev.getX(), y = ev.getY();
         float topTracksY = rulerH + camRowH + voRowH;
 
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                downX = lastX = x;
-                downY = lastY = y;
-                touchMode = MODE_NONE;
-                activeClip = null;
-                dragTargetLaneIdx = -1;
+                downX = lastX = x; downY = lastY = y;
+                touchMode = MODE_NONE; activeClip = null; dragTargetLaneIdx = -1;
 
-                if (y < topTracksY && x >= railW) {
-                    touchMode = MODE_SCRUB;
-                    scrubToX(x);
-                    return true;
-                }
-
+                if (y < topTracksY && x >= railW) { touchMode = MODE_SCRUB; scrubToX(x); return true; }
                 if (y >= topTracksY && x >= railW) {
                     int li = (int) Math.floor((y - topTracksY + scrollY) / laneH);
                     if (li >= 0 && li < laneOrder.size()) {
@@ -364,38 +355,29 @@ public class TimelineView extends View {
                         float tAtX = (x - railW + scrollX) / pxPerSec;
                         for (ProjectModel.BoardElement el : project.elements) {
                             if (laneId.equals(el.trackLaneId) && tAtX >= el.startSec - 0.15f && tAtX <= el.endSec + 0.15f) {
-                                activeClip = el;
-                                selectedId = el.id;
-                                origStartSec = el.startSec;
-                                origEndSec = el.endSec;
-                                dragTargetLaneIdx = li;
-
+                                activeClip = el; selectedId = el.id;
+                                origStartSec = el.startSec; origEndSec = el.endSec; dragTargetLaneIdx = li;
                                 float x1 = railW + el.startSec * pxPerSec - scrollX;
                                 float x2 = railW + el.endSec * pxPerSec - scrollX;
                                 if (Math.abs(x - x1) < 16 * dp) touchMode = MODE_TRIM_LEFT;
                                 else if (Math.abs(x - x2) < 16 * dp) touchMode = MODE_TRIM_RIGHT;
                                 else touchMode = MODE_DRAG_CLIP;
-
                                 if (listener != null) listener.onElementSelected(el);
                                 invalidate();
                                 return true;
                             }
                         }
                     }
-                    touchMode = MODE_SCROLL;
-                    return true;
+                    touchMode = MODE_SCROLL; return true;
                 }
-                touchMode = MODE_SCROLL;
-                return true;
+                touchMode = MODE_SCROLL; return true;
 
             case MotionEvent.ACTION_MOVE:
-                float dx = x - lastX;
-                float dy = y - lastY;
+                if (ev.getPointerCount() > 1) return true;
+                float dx = x - lastX, dy = y - lastY;
                 lastX = x; lastY = y;
-
-                if (touchMode == MODE_SCRUB) {
-                    scrubToX(x);
-                } else if (touchMode == MODE_SCROLL) {
+                if (touchMode == MODE_SCRUB) { scrubToX(x); }
+                else if (touchMode == MODE_SCROLL) {
                     float maxScrollX = Math.max(0f, (project.durationSec + 2f) * pxPerSec - (getWidth() - railW));
                     scrollX = Math.max(0f, Math.min(maxScrollX, scrollX - dx));
                     float maxScrollY = Math.max(0f, laneOrder.size() * laneH - (getHeight() - topTracksY));
@@ -407,28 +389,19 @@ public class TimelineView extends View {
                     float candStart = origStartSec + dt;
                     if (snapEnabled) candStart = Math.round(candStart * 10f) / 10f;
                     float[] clamped = clampNoOverlapMove(activeClip, activeClip.trackLaneId, candStart, dur);
-                    activeClip.startSec = clamped[0];
-                    activeClip.endSec = clamped[1];
-
-                    // Track vertical target lane for independent split-clip layer shifting
+                    activeClip.startSec = clamped[0]; activeClip.endSec = clamped[1];
                     int targetLi = (int) Math.floor((y - topTracksY + scrollY) / laneH);
                     dragTargetLaneIdx = Math.max(0, Math.min(laneOrder.size() - 1, targetLi));
                     invalidate();
                 } else if (touchMode == MODE_TRIM_LEFT && activeClip != null) {
-                    float dt = (x - downX) / pxPerSec;
-                    float cand = Math.max(0f, Math.min(activeClip.endSec - 0.3f, origStartSec + dt));
+                    float cand = Math.max(0f, Math.min(activeClip.endSec - 0.3f, origStartSec + (x - downX) / pxPerSec));
                     if (snapEnabled) cand = Math.round(cand * 10f) / 10f;
-                    if (!wouldOverlap(activeClip, activeClip.trackLaneId, cand, activeClip.endSec)) {
-                        activeClip.startSec = cand;
-                    }
+                    if (!wouldOverlap(activeClip, activeClip.trackLaneId, cand, activeClip.endSec)) activeClip.startSec = cand;
                     invalidate();
                 } else if (touchMode == MODE_TRIM_RIGHT && activeClip != null) {
-                    float dt = (x - downX) / pxPerSec;
-                    float cand = Math.max(activeClip.startSec + 0.3f, Math.min(project.durationSec, origEndSec + dt));
+                    float cand = Math.max(activeClip.startSec + 0.3f, Math.min(project.durationSec, origEndSec + (x - downX) / pxPerSec));
                     if (snapEnabled) cand = Math.round(cand * 10f) / 10f;
-                    if (!wouldOverlap(activeClip, activeClip.trackLaneId, activeClip.startSec, cand)) {
-                        activeClip.endSec = cand;
-                    }
+                    if (!wouldOverlap(activeClip, activeClip.trackLaneId, activeClip.startSec, cand)) activeClip.endSec = cand;
                     invalidate();
                 }
                 return true;
@@ -439,13 +412,8 @@ public class TimelineView extends View {
                     int origLi = laneOrder.indexOf(activeClip.trackLaneId);
                     if (dragTargetLaneIdx != origLi) {
                         String targetLane = laneOrder.get(dragTargetLaneIdx);
-                        if (!wouldOverlap(activeClip, targetLane, activeClip.startSec, activeClip.endSec)) {
-                            activeClip.trackLaneId = targetLane;
-                        } else {
-                            // Detach into its own clean lane so zero overlap is guaranteed
-                            activeClip.trackLaneId = "lane_" + System.currentTimeMillis();
-                        }
-                        // Update layerOrder so visual z-order matches timeline position
+                        activeClip.trackLaneId = !wouldOverlap(activeClip, targetLane, activeClip.startSec, activeClip.endSec)
+                                ? targetLane : ("lane_" + System.currentTimeMillis());
                         activeClip.layerOrder = Math.max(0, laneOrder.size() - dragTargetLaneIdx);
                         normalizeLayerOrders();
                         rebuildLanes();
@@ -454,9 +422,7 @@ public class TimelineView extends View {
                 if ((touchMode == MODE_DRAG_CLIP || touchMode == MODE_TRIM_LEFT || touchMode == MODE_TRIM_RIGHT) && listener != null) {
                     listener.onTimelineModified();
                 }
-                touchMode = MODE_NONE;
-                activeClip = null;
-                dragTargetLaneIdx = -1;
+                touchMode = MODE_NONE; activeClip = null; dragTargetLaneIdx = -1;
                 invalidate();
                 return true;
         }
@@ -464,16 +430,13 @@ public class TimelineView extends View {
     }
 
     private void scrubToX(float x) {
-        float t = (x - railW + scrollX) / pxPerSec;
-        currentTimeSec = Math.max(0f, Math.min(project.durationSec, t));
+        currentTimeSec = Math.max(0f, Math.min(project.durationSec, (x - railW + scrollX) / pxPerSec));
         if (listener != null) listener.onTimeScrubbed(currentTimeSec);
         invalidate();
     }
 
     private ProjectModel.BoardElement findById(String id) {
-        for (ProjectModel.BoardElement e : project.elements) {
-            if (id.equals(e.id)) return e;
-        }
+        for (ProjectModel.BoardElement e : project.elements) if (id.equals(e.id)) return e;
         return null;
     }
 }
