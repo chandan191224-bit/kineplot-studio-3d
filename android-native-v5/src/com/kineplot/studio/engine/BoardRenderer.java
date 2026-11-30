@@ -564,7 +564,10 @@ public class BoardRenderer {
         float my = (ay + by) * 0.5f + 22f;
 
         Path path = new Path(); path.moveTo(ax, ay); path.quadTo(mx, my, bx, by);
+        // Subtle ambient glow pass under yarn thread
         linePaint.reset(); linePaint.setAntiAlias(true); linePaint.setStyle(Paint.Style.STROKE);
+        linePaint.setStrokeWidth(8.5f); linePaint.setColor((conn.color & 0x00FFFFFF) | 0x38000000);
+        canvas.drawPath(path, linePaint);
         linePaint.setStrokeWidth(3.2f); linePaint.setColor(conn.color);
         if (conn.dashed) linePaint.setPathEffect(new DashPathEffect(new float[]{12, 8}, 0));
         canvas.drawPath(path, linePaint);

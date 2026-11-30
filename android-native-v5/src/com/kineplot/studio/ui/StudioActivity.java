@@ -26,7 +26,10 @@ import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.kineplot.studio.engine.NativeSfxEngine;
 import com.kineplot.studio.engine.NativeVideoExporter;
+import java.util.HashSet;
+import java.util.Set;
 import com.kineplot.studio.model.ProjectModel;
 import com.kineplot.studio.storage.ProjectRepository;
 
@@ -88,6 +91,10 @@ public class StudioActivity extends Activity {
     private boolean showGuides = false;
     private String selectedId = null;
     private ProjectModel.BoardElement clipboardElement = null;
+    private NativeSfxEngine sfxEngine;
+    private boolean multiSelectMode = false;
+    private final Set<String> multiSelectedIds = new HashSet<>();
+    private final Set<String> playedSfxIds = new HashSet<>();
 
     private final Deque<String> undoStack = new ArrayDeque<>();
     private final Deque<String> redoStack = new ArrayDeque<>();
@@ -101,7 +108,7 @@ public class StudioActivity extends Activity {
                 float dt = (frameTimeNanos - lastFrameNs) / 1_000_000_000f;
                 currentTimeSec += Math.min(0.1f, dt);
                 if (currentTimeSec >= project.durationSec) {
-                    if (loopEnabled) { currentTimeSec = 0f; syncAudioPlayback(true); }
+                    if (loopEnabled) { currentTimeSec = 0f; playedSfxIds.clear(); syncAudioPlayback(true); }
                     else { currentTimeSec = project.durationSec; togglePlayback(false); }
                 }
                 updateTimeUi();
@@ -121,6 +128,7 @@ public class StudioActivity extends Activity {
 
         dp = getResources().getDisplayMetrics().density;
         repo = new ProjectRepository(this);
+        sfxEngine = new NativeSfxEngine();
 
         String projId = getIntent().getStringExtra("project_id");
         project = repo.loadProject(projId);
@@ -258,7 +266,16 @@ public class StudioActivity extends Activity {
             stageView.setShowGuides(showGuides);
             btnGuides.setBackground(makeBg(showGuides ? 0xFF1D3557 : 0x00000000, 0, 8));
         });
-        grp1.addView(btnGuides);
+        grp1.addView(btnGuides, lpMargin(0, 0, 4, 0));
+        TextView btnMulti = makeChip("Multi", 0x00000000, 0xFFD0D8E8);
+        btnMulti.setOnClickListener(v -> {
+            multiSelectMode = !multiSelectMode;
+            if (!multiSelectMode) multiSelectedIds.clear();
+            btnMulti.setBackground(makeBg(multiSelectMode ? 0xFF3A2D12 : 0x00000000, multiSelectMode ? 0xFFE9A84C : 0, 8));
+            btnMulti.setTextColor(multiSelectMode ? 0xFFE9A84C : 0xFFD0D8E8);
+            Toast.makeText(this, multiSelectMode ? "Multi-Select ON: tap elements then Group" : "Multi-Select OFF", Toast.LENGTH_SHORT).show();
+        });
+        grp1.addView(btnMulti);
         toolRow.addView(grp1, lpMargin(0, 0, 8, 0));
 
         LinearLayout grp2 = new LinearLayout(this);
@@ -291,6 +308,11 @@ public class StudioActivity extends Activity {
         stageView.setListener(new StageView.Listener() {
             @Override public void onElementSelected(ProjectModel.BoardElement el) {
                 selectedId = el != null ? el.id : null;
+                if (multiSelectMode && el != null) {
+                    if (multiSelectedIds.contains(el.id)) multiSelectedIds.remove(el.id);
+                    else multiSelectedIds.add(el.id);
+                    Toast.makeText(StudioActivity.this, multiSelectedIds.size() + " selected", Toast.LENGTH_SHORT).show();
+                }
                 timelineView.setSelectedId(selectedId);
                 updateContextBar();
                 if ("edit".equals(activeTrayKey)) populateSplitTray("edit");
@@ -483,11 +505,32 @@ public class StudioActivity extends Activity {
         ribRow.addView(pasteBtn, lpFixed(34, 28, 0, 0, 6, 0));
 
         TextView grpBtn = makeChip("Group", 0xFF262014, 0xFFE9A84C);
-        grpBtn.setOnClickListener(v -> Toast.makeText(this, "Element grouped", Toast.LENGTH_SHORT).show());
+        grpBtn.setOnClickListener(v -> {
+            if (multiSelectedIds.size() < 2) {
+                Toast.makeText(this, "Turn on Multi & tap 2+ elements to Group", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            String gid = "grp_" + System.currentTimeMillis();
+            for (ProjectModel.BoardElement e : project.elements) {
+                if (multiSelectedIds.contains(e.id)) e.groupId = gid;
+            }
+            pushUndoState(); repo.saveProject(project);
+            Toast.makeText(this, "Grouped " + multiSelectedIds.size() + " elements!", Toast.LENGTH_SHORT).show();
+        });
         ribRow.addView(grpBtn, lpMargin(0, 0, 5, 0));
 
         TextView ungrpBtn = makeChip("Ungroup", 0xFF141820, 0xFFD0D8E8);
-        ungrpBtn.setOnClickListener(v -> Toast.makeText(this, "Element ungrouped", Toast.LENGTH_SHORT).show());
+        ungrpBtn.setOnClickListener(v -> {
+            ProjectModel.BoardElement sel = findSelected();
+            if (sel != null && sel.groupId != null && !sel.groupId.isEmpty()) {
+                String gid = sel.groupId;
+                for (ProjectModel.BoardElement e : project.elements) if (gid.equals(e.groupId)) e.groupId = "";
+                pushUndoState(); repo.saveProject(project);
+                Toast.makeText(this, "Ungrouped elements", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Selected element is not in a group", Toast.LENGTH_SHORT).show();
+            }
+        });
         ribRow.addView(ungrpBtn, lpMargin(0, 0, 6, 0));
 
         ImageView layerUpBtn = makeVecIconBtn("layer_up", 0xFF162235, 0xFF4CC2FF, 34, 28);
@@ -808,6 +851,9 @@ public class StudioActivity extends Activity {
 
         addSlider(body, "Vignette%", 0, 100, Math.round(project.vignetteStrength * 100), v -> { project.vignetteStrength = v / 100f; stageView.invalidate(); });
         addSlider(body, "Grid %", 0, 100, Math.round(project.gridOpacity * 100), v -> { project.gridOpacity = v / 100f; stageView.invalidate(); });
+        addChoiceRow(body, "Live SFX", new String[]{"SFX On", "Muted"}, (sfxEngine != null && sfxEngine.isEnabled()) ? 0 : 1, idx -> {
+            if (sfxEngine != null) { sfxEngine.setEnabled(idx == 0); if (idx == 0) sfxEngine.playAsync("pop"); }
+        });
     }
 
     private void buildCameraTray(LinearLayout body) {
@@ -900,6 +946,38 @@ public class StudioActivity extends Activity {
             });
             body.addView(row, lpRowMargin(0, 0, 0, 6));
         }
+        if (!project.connections.isEmpty()) {
+            addTraySectionLabel(body, "YARN CONNECTORS (" + project.connections.size() + ")");
+            int[] yCols = {0xFFE5383B, 0xFFE9A84C, 0xFF4CC2FF, 0xFF22C55E, 0xFFFFFFFF};
+            for (int ci = 0; ci < project.connections.size(); ci++) {
+                ProjectModel.YarnConnection cn = project.connections.get(ci);
+                LinearLayout crow = new LinearLayout(this);
+                crow.setOrientation(LinearLayout.HORIZONTAL); crow.setGravity(Gravity.CENTER_VERTICAL);
+                crow.setPadding(d(10), d(7), d(8), d(7));
+                crow.setBackground(makeBg(0xFF141820, 0x18FFFFFF, 10));
+                TextView clbl = new TextView(this);
+                clbl.setText((cn.label.isEmpty() ? "YARN LINK" : cn.label) + (cn.dashed ? " (Dashed)" : " (Solid)"));
+                clbl.setTextColor(cn.color); clbl.setTextSize(12f); clbl.setTypeface(Typeface.DEFAULT_BOLD);
+                clbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                crow.addView(clbl);
+
+                TextView styleBtn = makeChip(cn.dashed ? "Solid" : "Dash", 0xFF1D2434, Color.WHITE);
+                styleBtn.setOnClickListener(v -> { cn.dashed = !cn.dashed; repo.saveProject(project); stageView.invalidate(); populateSplitTray("layers"); });
+                crow.addView(styleBtn, lpMargin(0, 0, 5, 0));
+
+                TextView colBtn = makeChip("Color", 0xFF1D2434, cn.color);
+                colBtn.setOnClickListener(v -> {
+                    int idx = 0; for (int k = 0; k < yCols.length; k++) if (yCols[k] == cn.color) idx = (k + 1) % yCols.length;
+                    cn.color = yCols[idx]; repo.saveProject(project); stageView.invalidate(); populateSplitTray("layers");
+                });
+                crow.addView(colBtn, lpMargin(0, 0, 5, 0));
+
+                ImageView cdel = makeVecIconBtn("delete", 0xFF2E1418, 0xFFFF6B6B, 28, 26);
+                cdel.setOnClickListener(v -> { project.connections.remove(cn); repo.saveProject(project); stageView.invalidate(); populateSplitTray("layers"); });
+                crow.addView(cdel, lpFixed(28, 26, 0, 0, 0, 0));
+                body.addView(crow, lpRowMargin(0, 0, 0, 6));
+            }
+        }
     }
 
     private void buildProjectTray(LinearLayout body) {
@@ -941,14 +1019,23 @@ public class StudioActivity extends Activity {
         final int[] selBr = {12_000_000};
         final String[] selThermal = {"balanced"};
 
-        TextView info = new TextView(this);
-        info.setText("Zero-Copy Hardware H.264 • Exact Constant-FPS PTS • 2GB+ Ready");
-        info.setTextColor(0xFF81D4FA); info.setTextSize(11f);
-        body.addView(info, lpRowMargin(0, 0, 0, 8));
+        TextView riskBadge = new TextView(this);
+        Runnable updateRisk = () -> {
+            float estMB = (project.durationSec * selBr[0]) / 8f / (1024f * 1024f);
+            boolean heavy = (selRes[0] >= 1440 && selFps[0] >= 60) || estMB > 1800f;
+            riskBadge.setText(String.format(Locale.US, "%s • Est. ~%.1f MB • Native HW Surface (Flat ~20MB RAM)",
+                    heavy ? "⚠️ HEAVY LOAD" : "✅ SAFE PROFILE", estMB));
+            riskBadge.setTextColor(heavy ? 0xFFE9A84C : 0xFF4ADE80);
+            riskBadge.setBackground(makeBg(heavy ? 0x22E9A84C : 0x1E22C55E, heavy ? 0x55E9A84C : 0x4422C55E, 9));
+        };
+        riskBadge.setTextSize(11f); riskBadge.setTypeface(Typeface.DEFAULT_BOLD);
+        riskBadge.setPadding(d(10), d(7), d(10), d(7));
+        updateRisk.run();
+        body.addView(riskBadge, lpRowMargin(0, 0, 0, 8));
 
-        addChoiceRow(body, "Resolution", new String[]{"720p", "1080p", "1440p"}, 1, idx -> selRes[0] = (idx == 0 ? 720 : (idx == 1 ? 1080 : 1440)));
-        addChoiceRow(body, "Frame Rate", new String[]{"24 fps", "30 fps", "60 fps"}, 1, idx -> selFps[0] = (idx == 0 ? 24 : (idx == 1 ? 30 : 60)));
-        addChoiceRow(body, "Bitrate", new String[]{"8M", "12M", "18M"}, 1, idx -> selBr[0] = (idx == 0 ? 8_000_000 : (idx == 1 ? 12_000_000 : 18_000_000)));
+        addChoiceRow(body, "Resolution", new String[]{"720p", "1080p", "1440p"}, 1, idx -> { selRes[0] = (idx == 0 ? 720 : (idx == 1 ? 1080 : 1440)); updateRisk.run(); });
+        addChoiceRow(body, "Frame Rate", new String[]{"24 fps", "30 fps", "60 fps"}, 1, idx -> { selFps[0] = (idx == 0 ? 24 : (idx == 1 ? 30 : 60)); updateRisk.run(); });
+        addChoiceRow(body, "Bitrate", new String[]{"8M", "12M", "18M"}, 1, idx -> { selBr[0] = (idx == 0 ? 8_000_000 : (idx == 1 ? 12_000_000 : 18_000_000)); updateRisk.run(); });
         addChoiceRow(body, "Thermal", new String[]{"Cool", "Balanced", "Fast"}, 1, idx -> selThermal[0] = (idx == 0 ? "cool" : (idx == 1 ? "balanced" : "fast")));
 
         ProgressBar pb = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -1036,13 +1123,25 @@ public class StudioActivity extends Activity {
         timecodeView.setText(String.format(Locale.US, "%02d:%05.2f", mins, secs));
         stageView.setCurrentTime(currentTimeSec);
         timelineView.setCurrentTime(currentTimeSec);
+        if (isPlaying && sfxEngine != null && sfxEngine.isEnabled() && project != null) {
+            for (ProjectModel.BoardElement el : project.elements) {
+                if (!el.visible) continue;
+                if (currentTimeSec >= el.startSec && currentTimeSec < el.startSec + 0.14f && !playedSfxIds.contains(el.id)) {
+                    playedSfxIds.add(el.id);
+                    if ("stamp".equals(el.type)) sfxEngine.playAsync("slam");
+                    else if ("radar".equals(el.type)) sfxEngine.playAsync("ping");
+                    else if ("marker_circle".equals(el.type) || "highlighter".equals(el.type)) sfxEngine.playAsync("scribble");
+                    else sfxEngine.playAsync("pop");
+                }
+            }
+        }
     }
 
     private void togglePlayback(boolean play) {
         isPlaying = play;
         playBtn.setText(isPlaying ? "❚❚ Pause" : "▶ Play");
         lastFrameNs = 0L;
-        if (isPlaying) { syncAudioPlayback(true); Choreographer.getInstance().postFrameCallback(playCallback); }
+        if (isPlaying) { playedSfxIds.clear(); syncAudioPlayback(true); Choreographer.getInstance().postFrameCallback(playCallback); }
         else { syncAudioPlayback(false); Choreographer.getInstance().removeFrameCallback(playCallback); }
     }
 

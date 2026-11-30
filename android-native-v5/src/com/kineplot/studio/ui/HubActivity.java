@@ -27,6 +27,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import com.kineplot.studio.model.ProjectModel;
+import com.kineplot.studio.storage.ExportsVault;
 import com.kineplot.studio.storage.ProjectRepository;
 
 import java.text.SimpleDateFormat;
@@ -65,7 +66,7 @@ public class HubActivity extends Activity {
 
     private TextView heroHeading, heroCaption, he3D, he2D;
     private LinearLayout screenHome, screenTemplates, screenProjects, screenSettings;
-    private LinearLayout homeProjectsList, allProjectsList;
+    private LinearLayout homeProjectsList, allProjectsList, exportsVaultList;
     private TextView homeProjCount;
     private final ImageView[] navIcons = new ImageView[4];
     private final TextView[] navLabels = new TextView[4];
@@ -314,7 +315,7 @@ public class HubActivity extends Activity {
         bento.addView(makeBentoTile("layers", "3D Cine", () -> launchDemo("16:9", true)), lpBento(0, 4));
         bento.addView(makeBentoTile("phone_vertical", "9:16 Reel", () -> launchDemo("9:16", true)), lpBento(4, 4));
         bento.addView(makeBentoTile("templates", "Templates", () -> switchTab("templates")), lpBento(4, 4));
-        bento.addView(makeBentoTile("guide", "Guide", () -> Toast.makeText(this, "Pinch stage to zoom • Drag clips vertically to change layers!", Toast.LENGTH_LONG).show()), lpBento(4, 0));
+        bento.addView(makeBentoTile("folder", "Vault", () -> switchTab("projects")), lpBento(4, 0));
 
         LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         blp.bottomMargin = d(20);
@@ -398,12 +399,22 @@ public class HubActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView h = new TextView(this);
-        h.setText("All Projects"); h.setTextColor(TXT_0); h.setTextSize(18); h.setTypeface(Typeface.DEFAULT_BOLD);
-        h.setPadding(0, d(4), 0, d(12));
+        h.setText("Projects & Exports Vault"); h.setTextColor(TXT_0); h.setTextSize(18); h.setTypeface(Typeface.DEFAULT_BOLD);
+        h.setPadding(0, d(4), 0, d(10));
         col.addView(h);
+
         allProjectsList = new LinearLayout(this);
         allProjectsList.setOrientation(LinearLayout.VERTICAL);
         col.addView(allProjectsList);
+
+        TextView vh = new TextView(this);
+        vh.setText("Rendered MP4 Vault (Downloads/KinePlot)"); vh.setTextColor(0xFF4CC2FF); vh.setTextSize(13.5f); vh.setTypeface(Typeface.DEFAULT_BOLD);
+        vh.setPadding(0, d(14), 0, d(8));
+        col.addView(vh);
+
+        exportsVaultList = new LinearLayout(this);
+        exportsVaultList.setOrientation(LinearLayout.VERTICAL);
+        col.addView(exportsVaultList);
         return col;
     }
 
@@ -427,7 +438,7 @@ public class HubActivity extends Activity {
                 {"Video Pipeline", "MediaCodec HW Surface + Direct MediaMuxer"},
                 {"Device Memory", totalRamMB + " MB RAM • " + Runtime.getRuntime().availableProcessors() + " CPU Cores"},
                 {"Export Budget", "Constant ~20 MB RAM (10 MB → 2 GB+ Ready)"},
-                {"Version", "KinePlot Studio 3D v5.5.0"}
+                {"Version", "KinePlot Studio 3D v5.9.0"}
         };
         for (String[] r : rows) {
             LinearLayout card = new LinearLayout(this);
@@ -473,6 +484,62 @@ public class HubActivity extends Activity {
         if (homeProjCount != null) homeProjCount.setText(String.valueOf(list.size()));
         populateProjectContainer(homeProjectsList, list, 6);
         populateProjectContainer(allProjectsList, list, 999);
+        refreshExportsVault();
+    }
+
+    private void refreshExportsVault() {
+        if (exportsVaultList == null) return;
+        exportsVaultList.removeAllViews();
+        List<ExportsVault.ExportItem> items = ExportsVault.listExports(this);
+        if (items.isEmpty()) {
+            TextView emp = new TextView(this);
+            emp.setText("No rendered MP4 exports yet. Export a board to see it here!");
+            emp.setTextColor(TXT_2); emp.setTextSize(12); emp.setPadding(d(4), d(6), d(4), d(12));
+            exportsVaultList.addView(emp);
+            return;
+        }
+        SimpleDateFormat sdf = new SimpleDateFormat("dd MMM • HH:mm", Locale.US);
+        for (ExportsVault.ExportItem item : items) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.HORIZONTAL); card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(d(12), d(11), d(10), d(11));
+            card.setBackground(makeBg(SURF_1, BORDER, 14));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = d(8);
+            card.setLayoutParams(lp);
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            TextView t = new TextView(this);
+            t.setText(item.name); t.setTextColor(TXT_0); t.setTextSize(13f); t.setSingleLine(true); t.setTypeface(Typeface.DEFAULT_BOLD);
+            TextView m = new TextView(this);
+            m.setText(String.format(Locale.US, "%.1f MB • %s", item.sizeBytes / (1024f * 1024f), sdf.format(new Date(item.dateAddedMs))));
+            m.setTextColor(TXT_1); m.setTextSize(10.5f);
+            info.addView(t); info.addView(m);
+            card.addView(info);
+
+            TextView playBtn = makeSmallPill("▶ Play", SURF_3, TXT_0);
+            playBtn.setOnClickListener(v -> {
+                try {
+                    Intent view = new Intent(Intent.ACTION_VIEW);
+                    view.setDataAndType(item.uri, "video/mp4");
+                    view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(view);
+                } catch (Exception e) { Toast.makeText(this, "No video player found", Toast.LENGTH_SHORT).show(); }
+            });
+            card.addView(playBtn, lpWrap(6, 0, 5, 0));
+
+            TextView shBtn = makeSmallPill("Share", 0xFF172B22, 0xFF4ADE80);
+            shBtn.setOnClickListener(v -> {
+                Intent sh = new Intent(Intent.ACTION_SEND);
+                sh.setType("video/mp4"); sh.putExtra(Intent.EXTRA_STREAM, item.uri);
+                sh.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(Intent.createChooser(sh, "Share MP4"));
+            });
+            card.addView(shBtn, lpWrap(0, 0, 0, 0));
+            exportsVaultList.addView(card);
+        }
     }
 
     private void populateProjectContainer(LinearLayout container, List<ProjectModel.Project> list, int limit) {

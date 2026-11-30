@@ -187,8 +187,19 @@ public class StageView extends View {
                     if (sel != null && !sel.locked) {
                         float[] p0 = renderer.screenToBoard(x - dx, y - dy, getWidth(), getHeight(), project, activeCam);
                         float[] p1 = renderer.screenToBoard(x, y, getWidth(), getHeight(), project, activeCam);
-                        sel.x += (p1[0] - p0[0]);
-                        sel.y += (p1[1] - p0[1]);
+                        float mdx = p1[0] - p0[0];
+                        float mdy = p1[1] - p0[1];
+                        if (sel.groupId != null && !sel.groupId.isEmpty()) {
+                            for (ProjectModel.BoardElement ge : project.elements) {
+                                if (sel.groupId.equals(ge.groupId) && !ge.locked) {
+                                    ge.x += mdx;
+                                    ge.y += mdy;
+                                }
+                            }
+                        } else {
+                            sel.x += mdx;
+                            sel.y += mdy;
+                        }
                         invalidate();
                     }
                 } else if (isPanningCam) {
