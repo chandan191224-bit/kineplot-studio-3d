@@ -159,16 +159,16 @@ public class TimelineView extends View {
         int w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        canvas.drawColor(0xFF090C12);
+        canvas.drawColor(0xFF07080B);
         if (project == null) return;
         rebuildLanes();
 
         float topTracksY = rulerH + camRowH + voRowH;
 
         // 1. Ruler Bar + Red Beat Markers
-        paint.reset(); paint.setColor(0xFF101520);
+        paint.reset(); paint.setColor(0xFF0D0F14);
         canvas.drawRect(0, 0, w, rulerH, paint);
-        linePaint.reset(); linePaint.setColor(0xFF1F2736); linePaint.setStrokeWidth(1f * dp);
+        linePaint.reset(); linePaint.setColor(0x18FFFFFF); linePaint.setStrokeWidth(1f * dp);
         canvas.drawLine(0, rulerH, w, rulerH, linePaint);
 
         textPaint.reset(); textPaint.setAntiAlias(true);
@@ -191,7 +191,7 @@ public class TimelineView extends View {
 
         // 2. Camera Keyframe Track
         float camY = rulerH;
-        paint.setColor(0xFF0D121B);
+        paint.setColor(0xFF0B0D12);
         canvas.drawRect(railW, camY, w, camY + camRowH, paint);
         canvas.drawLine(0, camY + camRowH, w, camY + camRowH, linePaint);
         for (ProjectModel.CameraKeyframe kf : project.cameraKeyframes) {
@@ -199,14 +199,14 @@ public class TimelineView extends View {
             if (kx < railW || kx > w) continue;
             float ky = camY + camRowH * 0.5f;
             boolean near = Math.abs(kf.timeSec - currentTimeSec) < 0.15f;
-            drawDiamond(canvas, kx, ky, 6.2f * dp, near ? 0xFFFFCA28 : 0xFF4FC3F7);
+            drawDiamond(canvas, kx, ky, 6.2f * dp, near ? 0xFFFFCA28 : 0xFF4CC2FF);
         }
 
         // 3. Audio / VO Track with waveform clips
         float voY = rulerH + camRowH;
         paint.setColor(0xFF091513);
         canvas.drawRect(railW, voY, w, voY + voRowH, paint);
-        linePaint.setColor(0xFF1F2736); linePaint.setStrokeWidth(1f * dp);
+        linePaint.setColor(0x18FFFFFF); linePaint.setStrokeWidth(1f * dp);
         canvas.drawLine(0, voY + voRowH, w, voY + voRowH, linePaint);
 
         for (ProjectModel.AudioClip ac : project.audioClips) {
@@ -236,9 +236,9 @@ public class TimelineView extends View {
             if (ly + laneH < topTracksY || ly > h) continue;
 
             paint.setColor((touchMode == MODE_DRAG_CLIP && dragTargetLaneIdx == li)
-                    ? 0x3342A5F5 : ((li % 2 == 0) ? 0xFF0B0E15 : 0xFF0E121B));
+                    ? 0x3342A5F5 : ((li % 2 == 0) ? 0xFF0A0C10 : 0xFF0D0F14));
             canvas.drawRect(railW, ly, w, ly + laneH, paint);
-            linePaint.setColor(0xFF1A202D);
+            linePaint.setColor(0x12FFFFFF);
             canvas.drawLine(0, ly + laneH, w, ly + laneH, linePaint);
 
             for (ProjectModel.BoardElement el : project.elements) {
@@ -249,7 +249,7 @@ public class TimelineView extends View {
 
                 RectF bar = new RectF(Math.max(railW + 1, x1), ly + 3 * dp, Math.min(w, x2), ly + laneH - 3 * dp);
                 boolean sel = el.id.equals(selectedId);
-                int barCol = sel ? 0xFFE53935 : 0xFFB71C1C;
+                int barCol = sel ? 0xFFE5383B : 0xFFB71C1C;
                 if ("video".equals(el.type)) barCol = sel ? 0xFF1E88E5 : 0xFF1565C0;
                 else if ("image".equals(el.type)) barCol = sel ? 0xFF00897B : 0xFF00695C;
                 else if ("stamp".equals(el.type) || "highlighter".equals(el.type)) barCol = sel ? 0xFFF57C00 : 0xFFE65100;
@@ -283,16 +283,16 @@ public class TimelineView extends View {
                 canvas.restore();
             }
 
-            paint.setColor(0xFF111622);
+            paint.setColor(0xFF0D0F14);
             canvas.drawRect(0, ly, railW, ly + laneH, paint);
             drawGripDots(canvas, railW * 0.5f, ly + laneH * 0.5f);
         }
         canvas.restore();
 
         // 5. Left Rail Headers
-        paint.setColor(0xFF111622);
+        paint.setColor(0xFF0D0F14);
         canvas.drawRect(0, 0, railW, topTracksY, paint);
-        linePaint.setColor(0xFF232C3D);
+        linePaint.setColor(0x18FFFFFF);
         canvas.drawLine(railW, 0, railW, h, linePaint);
 
         textPaint.setTextAlign(Paint.Align.CENTER);
