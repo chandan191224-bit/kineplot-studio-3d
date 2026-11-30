@@ -1396,10 +1396,10 @@ engineJs = replaceExact(
                 targetEl.trackLaneId = targetLane;
                 item.trackLaneId = targetLane;
               } else {
-                item.trackLaneId = 'lane_' + item.id;
+                item.trackLaneId = 'lane_' + item.id + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
               }
             } else {
-              item.trackLaneId = 'lane_' + item.id;
+              item.trackLaneId = 'lane_' + item.id + '_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
             }
             reorderElementByDisplayIndex(dispIdx, targetDispIdx);
           } else {
@@ -5209,8 +5209,8 @@ window.addEventListener('DOMContentLoaded', () => {
       if (tlMode === 'pending' && dist > 7) {
         clearTlLp();
         if (tlStart.barEl) {
-          const isSelectedMusic = tlStart.barEl.classList.contains('music') && tlStart.barEl.classList.contains('selected');
-          if (Math.abs(dx) >= Math.abs(dy) * 0.9 || isSelectedMusic) {
+          const isSelectedBar = tlStart.barEl.classList.contains('selected');
+          if (Math.abs(dx) >= Math.abs(dy) * 0.9 || isSelectedBar) {
             tlMode = 'drag';
             tlStart.target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: tlStart.x, clientY: tlStart.y, ctrlKey: kpMultiMode }));
           } else {
