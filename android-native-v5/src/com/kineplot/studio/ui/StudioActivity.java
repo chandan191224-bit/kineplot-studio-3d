@@ -31,7 +31,9 @@ import com.kineplot.studio.engine.NativeVideoExporter;
 import java.util.HashSet;
 import java.util.Set;
 import com.kineplot.studio.model.ProjectModel;
+import com.kineplot.studio.storage.AppSettings;
 import com.kineplot.studio.storage.ProjectRepository;
+import android.text.TextUtils;
 
 import org.json.JSONObject;
 
@@ -129,6 +131,9 @@ public class StudioActivity extends Activity {
         dp = getResources().getDisplayMetrics().density;
         repo = new ProjectRepository(this);
         sfxEngine = new NativeSfxEngine();
+        sfxEngine.setEnabled(AppSettings.getSfxEnabled(this));
+        autoKfEnabled = AppSettings.getAutoKf(this);
+        snapEnabled = AppSettings.getSnapEnabled(this);
 
         String projId = getIntent().getStringExtra("project_id");
         project = repo.loadProject(projId);
@@ -190,14 +195,14 @@ public class StudioActivity extends Activity {
         titleView = new TextView(this);
         titleView.setTextColor(Color.WHITE);
         titleView.setTextSize(14f);
-        titleView.setSingleLine(true);
+        titleView.setSingleLine(true); titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleView.setTypeface(Typeface.DEFAULT_BOLD);
         titleCol.addView(titleView);
 
         subtitleView = new TextView(this);
         subtitleView.setTextColor(0xFF8A95AA);
         subtitleView.setTextSize(9.5f);
-        subtitleView.setSingleLine(true);
+        subtitleView.setSingleLine(true); subtitleView.setEllipsize(TextUtils.TruncateAt.END); titleView.setEllipsize(TextUtils.TruncateAt.END);
         subtitleView.setTypeface(Typeface.MONOSPACE);
         titleCol.addView(subtitleView);
         topBar.addView(titleCol);
@@ -223,7 +228,7 @@ public class StudioActivity extends Activity {
 
         TextView exportBtn = makeChip("Export ↑", Color.WHITE, 0xFF07080B);
         exportBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        exportBtn.setPadding(d(12), d(7), d(12), d(7));
+        exportBtn.setPadding(d(9), d(6), d(9), d(6));
         exportBtn.setOnClickListener(v -> openSplitTray("export", "fx", "Native HW H.264 Export"));
         topBar.addView(exportBtn);
         root.addView(topBar);
@@ -788,6 +793,18 @@ public class StudioActivity extends Activity {
             addSlider(tabContent, "Rotate°", -180, 180, Math.round(sel.rotation), v -> { sel.rotation = v; stageView.invalidate(); });
             addSlider(tabContent, "Tilt X°", -45, 45, Math.round(sel.tiltX), v -> { sel.tiltX = v; stageView.invalidate(); });
             addSlider(tabContent, "Tilt Y°", -45, 45, Math.round(sel.tiltY), v -> { sel.tiltY = v; stageView.invalidate(); });
+            LinearLayout alignRow = new LinearLayout(this); alignRow.setOrientation(LinearLayout.HORIZONTAL);
+            TextView cx = makeChip("Center X", 0xFF141820, Color.WHITE);
+            cx.setOnClickListener(v -> { sel.x = 0; repo.saveProject(project); stageView.invalidate(); });
+            TextView cy = makeChip("Center Y", 0xFF141820, Color.WHITE);
+            cy.setOnClickListener(v -> { sel.y = 0; repo.saveProject(project); stageView.invalidate(); });
+            TextView r0 = makeChip("0° Rot", 0xFF141820, Color.WHITE);
+            r0.setOnClickListener(v -> { sel.rotation = 0; sel.tiltX = 0; sel.tiltY = 0; repo.saveProject(project); stageView.invalidate(); });
+            TextView lk = makeChip(sel.locked ? "Unlock" : "Lock", 0xFF262014, 0xFFE9A84C);
+            lk.setOnClickListener(v -> { sel.locked = !sel.locked; repo.saveProject(project); lk.setText(sel.locked ? "Unlock" : "Lock"); });
+            alignRow.addView(cx, lpMargin(0, 8, 5, 0)); alignRow.addView(cy, lpMargin(0, 8, 5, 0));
+            alignRow.addView(r0, lpMargin(0, 8, 5, 0)); alignRow.addView(lk, lpMargin(0, 8, 0, 0));
+            tabContent.addView(alignRow);
         };
         builders[2] = () -> {
             tabContent.removeAllViews();
@@ -909,6 +926,33 @@ public class StudioActivity extends Activity {
             ProjectModel.CameraState c = stageView.getCameraState().copy(); c.pitchX = v; stageView.setCameraState(c);
             if (autoKfEnabled) project.upsertCameraKeyframe(currentTimeSec, c);
         });
+        if (!project.cameraKeyframes.isEmpty()) {
+            addTraySectionLabel(body, "CAMERA KEYFRAMES (" + project.cameraKeyframes.size() + ")");
+            for (int ki = 0; ki < project.cameraKeyframes.size(); ki++) {
+                ProjectModel.CameraKeyframe kf = project.cameraKeyframes.get(ki);
+                LinearLayout krow = new LinearLayout(this);
+                krow.setOrientation(LinearLayout.HORIZONTAL); krow.setGravity(Gravity.CENTER_VERTICAL);
+                krow.setPadding(d(10), d(6), d(8), d(6));
+                krow.setBackground(makeBg(0xFF141820, 0x18FFFFFF, 9));
+                TextView klbl = new TextView(this);
+                klbl.setText(String.format(Locale.US, "◆ %.2fs • Zoom %.2f× • Yaw %.0f°", kf.timeSec, kf.zoom, kf.yawY));
+                klbl.setTextColor(0xFF4CC2FF); klbl.setTextSize(11.5f); klbl.setTypeface(Typeface.MONOSPACE);
+                klbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                krow.addView(klbl);
+
+                TextView jmp = makeChip("Jump", 0xFF1D2434, Color.WHITE);
+                jmp.setOnClickListener(v -> { currentTimeSec = kf.timeSec; updateTimeUi(); });
+                krow.addView(jmp, lpMargin(0, 0, 5, 0));
+
+                ImageView kdel = makeVecIconBtn("delete", 0xFF2E1418, 0xFFFF6B6B, 28, 26);
+                kdel.setOnClickListener(v -> {
+                    project.cameraKeyframes.remove(kf); repo.saveProject(project);
+                    timelineView.invalidate(); populateSplitTray("camera");
+                });
+                krow.addView(kdel, lpFixed(28, 26, 0, 0, 0, 0));
+                body.addView(krow, lpRowMargin(0, 0, 0, 5));
+            }
+        }
     }
 
     private void buildLayersTray(LinearLayout body) {
@@ -1014,10 +1058,10 @@ public class StudioActivity extends Activity {
 
     private void buildExportTray(LinearLayout body) {
         togglePlayback(false);
-        final int[] selRes = {1080};
-        final int[] selFps = {30};
+        final int[] selRes = {AppSettings.getDefaultRes(this)};
+        final int[] selFps = {AppSettings.getDefaultFps(this)};
         final int[] selBr = {12_000_000};
-        final String[] selThermal = {"balanced"};
+        final String[] selThermal = {AppSettings.getDefaultThermal(this)};
 
         TextView riskBadge = new TextView(this);
         Runnable updateRisk = () -> {
