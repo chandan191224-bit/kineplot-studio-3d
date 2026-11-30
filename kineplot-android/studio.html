@@ -1300,7 +1300,7 @@
               <input type="number" id="durationInput" value="12" min="3" max="3600" step="1" title="Duration (seconds)" style="display:none" />
             </div>
             <div class="tl-grp">
-              <button class="btn sm active" id="loopBtn" title="Loop">Loop</button>
+              <button class="btn sm active" id="loopBtn" title="Loop" aria-label="Loop" style="padding:0 7px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="17 1 21 5 17 9"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><polyline points="7 23 3 19 7 15"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg></button>
               <button class="btn sm" id="liveEditBtn" title="Live Edit">Live</button>
               <button class="btn sm active" id="tlSnapBtn" title="Magnetic Timeline Snap">🧲</button>
               <button class="btn sm" id="tlAddMarkerBtn" style="border-color:rgba(251,191,36,0.45);color:#fde047" title="Add Marker Flag">🚩</button>
@@ -1318,10 +1318,10 @@
             <button class="btn sm" id="tlAddMusicTrackBtn" style="display:none">+ Track</button>
             <input type="file" id="musicFileInput" accept="audio/*" multiple style="display:none" />
             <button class="btn sm" id="kpTlLassoBtn" onclick="kpToggleTlLasso()" style="display:none">Box</button>
-            <button class="btn sm amber" id="tlSplitBtn">Split</button>
-            <button class="btn sm" id="tlCutBtn">Cut</button>
-            <button class="btn sm" id="tlCopyBtn">Copy</button>
-            <button class="btn sm" id="tlPasteBtn">Paste</button>
+            <button class="btn sm amber" id="tlSplitBtn" title="Split" aria-label="Split" style="padding:0 8px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="3" x2="12" y2="21"/><path d="M8 7H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h3"/><path d="M16 7h3a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2h-3"/></svg></button>
+            <button class="btn sm" id="tlCutBtn" title="Cut" aria-label="Cut" style="padding:0 8px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><line x1="20" y1="4" x2="8.12" y2="15.88"/><line x1="14.47" y1="14.48" x2="20" y2="20"/><line x1="8.12" y1="8.12" x2="12" y2="12"/></svg></button>
+            <button class="btn sm" id="tlCopyBtn" title="Copy" aria-label="Copy" style="padding:0 8px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg></button>
+            <button class="btn sm" id="tlPasteBtn" title="Paste" aria-label="Paste" style="padding:0 8px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg></button>
             <button class="btn sm amber" id="tlGroupBtn">Group</button>
             <button class="btn sm" id="tlUngroupBtn">Ungroup</button>
             <button class="btn sm cyan" id="tlAddKfBtn" style="display:none">◆ +Cam KF</button>
