@@ -1654,7 +1654,7 @@ const mobileHtml = `<!DOCTYPE html>
 <link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Caveat:wght@600;700&family=Cinzel:wght@700;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+Devanagari:wght@600;800&family=Oswald:wght@600;700&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Plus+Jakarta+Sans:wght@600;700;800&family=Space+Grotesk:wght@600;700&family=Special+Elite&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Caveat:wght@600;700&family=Cinzel:wght@700;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+Devanagari:wght@600;800&family=Oswald:wght@600;700&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Plus+Jakarta+Sans:wght@600;700;800&family=Space+Grotesk:wght@600;700&family=Special+Elite&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
 <script src="vendor/mp4-muxer.js"></script>
 <style>
   :root {
@@ -3278,7 +3278,7 @@ const mobileHtml = `<!DOCTYPE html>
               <select id="exportFps"><option value="24">24</option><option value="30" selected>30</option><option value="60">60</option></select>
               <select id="exportBitrate">
                 <option value="80000000">80M</option><option value="50000000">50M</option><option value="30000000">30M</option>
-                <option value="18000000">18M</option><option value="10000000" selected>10M</option><option value="5000000">5M</option>
+                <option value="18000000" selected>18M</option><option value="10000000">10M</option><option value="5000000">5M</option>
               </select>
               <select id="exportThermalMode">
                 <option value="cool">Cool (No Heat)</option>
@@ -5020,7 +5020,7 @@ window.addEventListener('DOMContentLoaded', () => {
 /* =========================================================
    FIRST-LAUNCH DEVICE SCANNER, STRICT 4K LOCK & BACKGROUND 4K MEDIA OPTIMIZER
    ========================================================= */
-const KP_DEV_PROF_KEY = 'kineplot_device_profile_v6';
+const KP_DEV_PROF_KEY = 'kineplot_device_profile_v7';
 
 async function kpProbeWebCodecsRes(w, h) {
   if (typeof VideoEncoder === 'undefined') return false;
@@ -5114,12 +5114,12 @@ function kpApplyDeviceProfileToUI(prof, isFirstScan = false) {
   if (parseInt(document.getElementById('exportBitrate')?.value || '10000000', 10) > maxBr) kpPickSelect('exportBitrate', String(Math.min(10000000, maxBr)));
   if (!allowTurbo && document.getElementById('exportThermalMode')?.value === 'turbo') kpPickSelect('exportThermalMode', 'cool');
 
-  const _appliedDefaultsKey = 'kineplot_defaults_applied_v6';
+  const _appliedDefaultsKey = 'kineplot_defaults_applied_v7';
   const shouldApplyDefaults = isFirstScan || !localStorage.getItem(_appliedDefaultsKey);
   if (shouldApplyDefaults) {
-    const bestRes = String(prof.defaultRes || maxRes);
+    const bestRes = String(prof.defaultRes || Math.min(1080, maxRes));
     const bestFps = String(prof.defaultFps || 30);
-    const bestBr = String(prof.defaultBitrate || (maxRes >= 1440 ? 18000000 : (maxRes >= 1080 ? 10000000 : 5000000)));
+    const bestBr = String(prof.defaultBitrate || (maxRes <= 720 ? 10000000 : 18000000));
     const bestTh = prof.defaultThermal || (prof.tier === 'low' ? 'cool' : 'balanced');
     kpPickSelect('resSelect', bestRes);
     kpPickSelect('exportRes', bestRes);
@@ -5250,10 +5250,10 @@ async function kpRunDeviceScanAndOptimize(forceRescan = false) {
     safeMaxFileMB: Math.max(55, Math.min(360, Math.round(availRamMB * 0.18))),
     warnFileMB: Math.max(35, Math.min(240, Math.round(availRamMB * 0.12))),
     safeMaxDurationSec: tier === 'low' ? 120 : (tier === 'mid' ? 240 : (tier === 'high' ? 360 : 480)),
-    defaultRes: maxExportRes,
-    defaultFps: (tier === 'flagship' && benchMs <= 10 && totalRamMB >= 7500) ? 60 : 30,
-    defaultBitrate: maxExportRes >= 2160 ? 18000000 : (maxExportRes >= 1440 ? 18000000 : (maxExportRes >= 1080 ? 10000000 : 5000000)),
-    defaultThermal: (tier === 'low' || availRamMB < 1500) ? 'cool' : 'balanced',
+    defaultRes: Math.min(1080, maxExportRes),
+    defaultFps: 30,
+    defaultBitrate: maxExportRes <= 720 ? 10000000 : 18000000,
+    defaultThermal: tier === 'low' ? 'cool' : 'balanced',
     tier
   };
   try { localStorage.setItem(KP_DEV_PROF_KEY, JSON.stringify(prof)); } catch (_) {}

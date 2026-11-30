@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icon-192.png" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" />
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
 <style>
   :root {
     /* Quiet Luxury Editorial Dark (Default) */
@@ -932,6 +932,7 @@
     <div class="kp-ob-foot">One-time setup • Settings saved permanently on this device</div>
   </div>
 </div>
+<script>try{if(localStorage.getItem("kineplot_onboarded_v7")!=="1"){document.getElementById("kpOnboardOverlay").classList.add("show");}}catch(_){}</script>
 
 
 <button class="exit-native-btn" onclick="setNativeMode(false)">← Back to Phone Frame</button>
@@ -2137,7 +2138,8 @@ function drawDocScene(cv, scene, t) {
 /* Unified Ticker */
 let lastCardTick = 0;
 function loopTick(now) {
-  if (document.hidden || (window.__KP_HUB_SCROLLING && window.__KP_HUB_SCROLLING())) { setTimeout(() => requestAnimationFrame(loopTick), 240); return; }
+  const _ob = document.getElementById('kpOnboardOverlay');
+  if (document.hidden || (_ob && _ob.classList.contains('show')) || (window.__KP_HUB_SCROLLING && window.__KP_HUB_SCROLLING())) { setTimeout(() => requestAnimationFrame(loopTick), 280); return; }
   const t = now * 0.001;
   if (currentTab === 'home') drawHeroAmbient(t);
 
@@ -2154,13 +2156,13 @@ function loopTick(now) {
     }
   }
 
-  if (animOn && (now - lastCardTick > 42)) {
+  if (animOn && (now - lastCardTick > 110)) {
     lastCardTick = now;
     registry.forEach((m, cv) => {
       if (m.vis && cv.offsetParent !== null) drawDocScene(cv, m.scene, t + (m.ph || 0));
     });
   }
-  requestAnimationFrame(loopTick);
+  setTimeout(() => requestAnimationFrame(loopTick), 80);
 }
 
 /* =========================================================
@@ -2907,8 +2909,8 @@ window.addEventListener('DOMContentLoaded', () => {
 
 /* === KINEPLOT FIRST-LAUNCH WELCOME & HARDWARE OPTIMIZER (ONE-TIME ONLY) === */
 (function kpInitFirstLaunchOnboarding() {
-  const OB_KEY = 'kineplot_onboarded_v6';
-  const PROF_KEY = 'kineplot_device_profile_v6';
+  const OB_KEY = 'kineplot_onboarded_v7';
+  const PROF_KEY = 'kineplot_device_profile_v7';
 
   function applyHubResLocks(prof) {
     if (!prof) return;
@@ -3107,10 +3109,10 @@ window.addEventListener('DOMContentLoaded', () => {
       safeMaxFileMB: Math.max(55, Math.min(360, Math.round(availRamMB * 0.18))),
       warnFileMB: Math.max(35, Math.min(240, Math.round(availRamMB * 0.12))),
       safeMaxDurationSec: tier === 'low' ? 120 : (tier === 'mid' ? 240 : (tier === 'high' ? 360 : 480)),
-      defaultRes: maxExportRes,
-      defaultFps: (tier === 'flagship' && benchMs <= 10 && totalRamMB >= 7500) ? 60 : 30,
-      defaultBitrate: maxExportRes >= 2160 ? 18000000 : (maxExportRes >= 1440 ? 18000000 : (maxExportRes >= 1080 ? 10000000 : 5000000)),
-      defaultThermal: (tier === 'low' || availRamMB < 1500) ? 'cool' : 'balanced',
+      defaultRes: Math.min(1080, maxExportRes),
+      defaultFps: 30,
+      defaultBitrate: maxExportRes <= 720 ? 10000000 : 18000000,
+      defaultThermal: tier === 'low' ? 'cool' : 'balanced',
       tier
     };
 
