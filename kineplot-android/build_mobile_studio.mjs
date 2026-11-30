@@ -1359,6 +1359,13 @@ engineJs = replaceExact(
   'skipDuplicateLaneAppend'
 );
 
+engineJs = replaceExact(
+  engineJs,
+  "      } else {\r\n        lbl.textContent = name;",
+  "      } else {\n        lbl.textContent = kind === 'connection' ? '🧶' : (kind === 'voiceover' ? '🎙' : '⋮⋮');",
+  'iconOnlyNonElTrackLabel'
+);
+
 // Native Android bridge for Save Project JSON
 engineJs = replaceExact(
   engineJs,
@@ -2223,7 +2230,7 @@ const mobileHtml = `<!DOCTYPE html>
   .tl-ribbon .btn.sm { flex-shrink: 0; height: 24px; padding: 0 8px; font-size: 9.5px; border-radius: 6px; }
 
   .tl-body {
-    height: 156px; display: grid; grid-template-columns: 112px 1fr;
+    height: 156px; display: grid; grid-template-columns: 34px 1fr;
     overflow: hidden; background: var(--bg-0); position: relative;
   }
   .tl-body.compact-tl { height: 84px; }
@@ -2241,14 +2248,28 @@ const mobileHtml = `<!DOCTYPE html>
   }
   .tl-track-label {
     height: 30px; border-bottom: 1px solid var(--border);
-    padding: 0 6px; display: flex; align-items: center; gap: 4px;
-    font-size: 9.5px; color: var(--text-1); white-space: nowrap; overflow: hidden;
-    text-overflow: ellipsis; cursor: pointer;
+    padding: 0 2px; display: flex; align-items: center; justify-content: center; gap: 0;
+    font-size: 10px; color: var(--text-1); white-space: nowrap; overflow: hidden;
+    cursor: grab;
   }
+  .tl-track-label > span:not(.tl-grip) { display: none !important; }
+  .tl-track-label.grp-row > span:first-child { display: flex !important; justify-content: center; }
+  .tl-track-label.grp-row > span:first-child > span { display: none !important; }
+  .tl-track-label.grp-row > span:last-child { display: none !important; }
+  .tl-track-label.cam-row, .tl-track-label.vo-row, .tl-track-label.music-row, .tl-track-label.music-add-row {
+    font-size: 11px; padding: 0; justify-content: center;
+  }
+  .tl-track-label.cam-row *, .tl-track-label.vo-row *, .tl-track-label.music-row * { font-size: 0; }
+  .tl-track-label.cam-row::after { content: "🎥"; font-size: 12px; }
+  .tl-track-label.vo-row::after { content: "🎙"; font-size: 12px; }
+  .tl-track-label.music-row::after { content: "🎵"; font-size: 12px; }
+  .tl-track-label.music-add-row { font-size: 13px; }
+  .tl-ruler-label { justify-content: center !important; padding: 0 !important; font-size: 0 !important; }
+  .tl-ruler-label::after { content: "⋮⋮"; font-size: 11px; color: var(--text-2); }
   .tl-track-label.cam-row { background: rgba(76,194,255,0.08); color: #BAE6FD; font-weight: 700; }
   .tl-track-label.vo-row { background: rgba(34,197,94,0.08); color: #86EFAC; font-weight: 600; justify-content: space-between; }
   .tl-track-label.grp-row { background: rgba(245,158,11,0.10); color: #fcd34d; font-weight: 700; justify-content: space-between; }
-  .tl-track-label.grp-child { padding-left: 16px; background: rgba(245,158,11,0.03); border-left: 2px solid rgba(245,158,11,0.45); }
+  .tl-track-label.grp-child { padding-left: 2px; background: rgba(245,158,11,0.03); border-left: 2px solid rgba(245,158,11,0.55); }
   .tl-track-label.music-row { background: rgba(168,85,247,0.10); color: #d8b4fe; font-weight: 600; justify-content: space-between; border-top: 1px solid rgba(168,85,247,0.18); }
   .tl-track-label.music-row.selected { background: rgba(168,85,247,0.26); color: #fff; }
   .tl-track-label.music-row.solo { box-shadow: inset 3px 0 0 #fbbf24; }
@@ -2257,7 +2278,7 @@ const mobileHtml = `<!DOCTYPE html>
   .tl-track-label.drag-src, .tl-row.drag-src { opacity: 0.45; }
   .tl-track-label.drop-above, .tl-row.drop-above { box-shadow: inset 0 2px 0 var(--cyan); }
   .tl-track-label.drop-below, .tl-row.drop-below { box-shadow: inset 0 -2px 0 var(--cyan); }
-  .tl-grip { color: var(--text-2); cursor: grab; font-size: 11px; padding: 3px 2px; flex-shrink: 0; }
+  .tl-grip { color: var(--text-1); cursor: grab; font-size: 13px; width: 100%; text-align: center; padding: 4px 0; flex-shrink: 0; }
 
   .tl-tracks {
     position: relative; overflow: auto; background: var(--bg-0);
