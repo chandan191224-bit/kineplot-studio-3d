@@ -1284,6 +1284,81 @@ engineJs = replaceExact(
   'lockedLayerMoveHint'
 );
 
+
+// V4.10 Same-Layer Split: split clips stay in the exact same timeline track row & z-order slot!
+engineJs = replaceExact(
+  engineJs,
+  "      partitionElementKeyframesAtSplit(el, rightEl, t);\r\n      el.clipDuration = splitOffset;\r\n      state.elements.push(rightEl);",
+  `      if (!el.trackLaneId) el.trackLaneId = 'lane_' + el.id;
+      rightEl.trackLaneId = el.trackLaneId;
+      partitionElementKeyframesAtSplit(el, rightEl, t);
+      el.clipDuration = splitOffset;
+      const _origElIdx = state.elements.indexOf(el);
+      if (_origElIdx >= 0) state.elements.splice(_origElIdx + 1, 0, rightEl);
+      else state.elements.push(rightEl);`,
+  'splitElementSameLayer'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "      c.clipDuration = splitOffset;\r\n      state.connections.push(rightC);",
+  `      if (!c.trackLaneId) c.trackLaneId = 'clane_' + c.id;
+      rightC.trackLaneId = c.trackLaneId;
+      c.clipDuration = splitOffset;
+      const _origCIdx = state.connections.indexOf(c);
+      if (_origCIdx >= 0) state.connections.splice(_origCIdx + 1, 0, rightC);
+      else state.connections.push(rightC);`,
+  'splitConnectionSameLayer'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "    items.forEach(({ kind, item, groupMembers, name, dispIdx, inGroup }) => {",
+  "    const laneRowMap = new Map();\n    items.forEach(({ kind, item, groupMembers, name, dispIdx, inGroup }) => {",
+  'initTimelineLaneRowMap'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "      const isSel = isItemSelected(kind, item.id);\r\n      const lbl = document.createElement('div');",
+  `      const isSel = isItemSelected(kind, item.id);
+      const _laneKey = ((kind === 'element' || kind === 'connection') && item.trackLaneId)
+        ? (kind + ':' + (inGroup ? inGroup.id : '') + ':' + item.trackLaneId)
+        : null;
+      const _existingLane = _laneKey ? laneRowMap.get(_laneKey) : null;
+      let lbl = _existingLane ? _existingLane.lbl : null;
+      let row = _existingLane ? _existingLane.row : null;
+      if (_existingLane) {
+        if (isSel && lbl) lbl.classList.add('selected');
+      } else {
+      lbl = document.createElement('div');`,
+  'reuseTimelineLaneRowStart'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "      const row = document.createElement('div');\r\n      row.className = 'tl-row';\r\n      if (kind === 'element') {\r\n        elLblRefs[dispIdx] = lbl;\r\n        elRowRefs[dispIdx] = row;\r\n      }",
+  `      row = document.createElement('div');
+      row.className = 'tl-row';
+      if (_laneKey) laneRowMap.set(_laneKey, { row, lbl });
+      }
+      if (kind === 'element') {
+        elLblRefs[dispIdx] = lbl;
+        elRowRefs[dispIdx] = row;
+      }`,
+  'reuseTimelineLaneRowEnd'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "          row.appendChild(kd);\r\n        });\r\n      }\r\n      rows.appendChild(row);",
+  `          row.appendChild(kd);
+        });
+      }
+      if (!_existingLane) rows.appendChild(row);`,
+  'skipDuplicateLaneAppend'
+);
+
 // Native Android bridge for Save Project JSON
 engineJs = replaceExact(
   engineJs,
@@ -2527,21 +2602,32 @@ const mobileHtml = `<!DOCTYPE html>
   .layer-act { background: rgba(255,255,255,0.04); border: 1px solid transparent; border-radius: 6px; color: var(--text-1); cursor: pointer; padding: 3px 6px; font-size: 11px; flex-shrink: 0; }
   .layer-act:hover { color: #fff; border-color: var(--border-hi); }
 
-  /* Quick-Edit Bottom Sheet & Backdrop */
+  /* Smart Non-Covering Quick-Edit Bottom Sheet (Preview Always 100% Visible & Full Brightness!) */
+  body.kp-qe-open .stage-wrap {
+    align-items: flex-start !important;
+    padding-top: 42px;
+  }
   .qe-backdrop {
-    position: absolute; inset: 0; z-index: 94; background: rgba(4,5,8,0.6); /* blur disabled for 120fps Android scroll */
+    position: absolute; inset: 0; z-index: 94; background: transparent;
     display: none;
   }
   .qe-backdrop.show { display: block; }
   .qe-panel {
     position: absolute; left: 0; right: 0; bottom: 0; z-index: 96; display: none;
-    width: 100%; max-height: 76%; overflow-y: auto;
-    background: var(--bg-1); border-top: 1px solid var(--border-hi);
-    border-radius: 22px 22px 0 0; padding: 14px 14px calc(20px + var(--safe-bottom));
-    box-shadow: 0 -20px 50px rgba(0,0,0,0.75);
+    width: 100%; max-height: 46dvh; overflow-y: auto;
+    -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+    background: rgba(16,19,26,0.97); border-top: 1px solid var(--border-hi);
+    border-radius: 20px 20px 0 0; padding: 10px 13px calc(16px + var(--safe-bottom));
+    box-shadow: 0 -14px 36px rgba(0,0,0,0.62);
     color: var(--text-0); font-size: 11px;
+    transition: opacity 0.14s ease;
+  }
+  .qe-panel::before {
+    content: ""; display: block; width: 36px; height: 4px; border-radius: 99px;
+    background: rgba(255,255,255,0.22); margin: 0 auto 8px;
   }
   .qe-panel.show { display: block; }
+  .qe-panel.qe-scrubbing { opacity: 0.72; }
   .qe-head { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px solid var(--border); }
   .qe-badge { font-family: var(--font-mono); font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 5px; background: var(--accent-soft); border: 1px solid rgba(229,56,59,0.5); color: #FCA5A5; text-transform: uppercase; flex-shrink: 0; }
   .qe-title-inp { flex: 1; min-width: 0; padding: 6px 8px; font-size: 11.5px; font-weight: 600; }
@@ -5656,6 +5742,42 @@ window.addEventListener('kineplot-engine-ready', () => {
       }
     }, true);
   }
+});
+
+
+/* === SMART QUICK-EDIT PREVIEW MANAGER === */
+window.addEventListener('kineplot-engine-ready', () => {
+  const qe = document.getElementById('quickEditMenu') || document.querySelector('.qe-panel');
+  if (!qe) return;
+  const syncQeBody = () => {
+    const isOpen = qe.classList.contains('show');
+    document.body.classList.toggle('kp-qe-open', isOpen);
+    if (!isOpen) qe.classList.remove('qe-scrubbing');
+  };
+  new MutationObserver(syncQeBody).observe(qe, { attributes: true, attributeFilter: ['class'] });
+  syncQeBody();
+
+  // Live preview peek while dragging sliders inside Quick Edit
+  const setScrub = (on) => qe.classList.toggle('qe-scrubbing', on);
+  qe.addEventListener('touchstart', (e) => { if (e.target && e.target.type === 'range') setScrub(true); }, { passive: true });
+  qe.addEventListener('mousedown', (e) => { if (e.target && e.target.type === 'range') setScrub(true); }, { passive: true });
+  ['touchend', 'touchcancel', 'mouseup'].forEach(ev => window.addEventListener(ev, () => setScrub(false), { passive: true }));
+
+  // Swipe down from top of Quick Edit when scrolled to top -> smoothly dismiss
+  let qeY0 = null;
+  qe.addEventListener('touchstart', (e) => {
+    if (e.touches.length === 1 && qe.scrollTop <= 2 && !(e.target && e.target.type === 'range')) {
+      qeY0 = e.touches[0].clientY;
+    } else { qeY0 = null; }
+  }, { passive: true });
+  qe.addEventListener('touchend', (e) => {
+    if (qeY0 == null) return;
+    const dy = (e.changedTouches[0]?.clientY ?? qeY0) - qeY0;
+    qeY0 = null;
+    if (dy > 72 && window.__KP_ENGINE && window.__KP_ENGINE.closeQuickEditMenu) {
+      window.__KP_ENGINE.closeQuickEditMenu();
+    }
+  }, { passive: true });
 });
 
 </script>
