@@ -1366,6 +1366,49 @@ engineJs = replaceExact(
   'iconOnlyNonElTrackLabel'
 );
 
+
+// V4.20 Independent Split-Clip Layer Shifting: dragging an individual split clip vertically moves ONLY that clip!
+engineJs = replaceExact(
+  engineJs,
+  "            if (targetDispIdx !== dispIdx && elLblRefs[targetDispIdx] && elRowRefs[targetDispIdx]) {\r\n              const cls = targetDispIdx < dispIdx ? 'drop-above' : 'drop-below';\r\n              elLblRefs[targetDispIdx].classList.add(cls);\r\n              elRowRefs[targetDispIdx].classList.add(cls);\r\n            }\r\n          }\r\n        };\r\n        const onUp = () => {\r\n          window.removeEventListener('mousemove', onMove);\r\n          window.removeEventListener('mouseup', onUp);\r\n          clearDropIndicators();\r\n          if (kind === 'element' && verticalMoved && targetDispIdx !== dispIdx) {\r\n            reorderElementByDisplayIndex(dispIdx, targetDispIdx);\r\n          } else {\r\n            refreshAllUI();\r\n          }\r\n        };",
+  `            if (targetDispIdx !== dispIdx && elRowRefs[targetDispIdx] && elRowRefs[targetDispIdx] !== row && elLblRefs[targetDispIdx]) {
+              const cls = targetDispIdx < dispIdx ? 'drop-above' : 'drop-below';
+              elLblRefs[targetDispIdx].classList.add(cls);
+              elRowRefs[targetDispIdx].classList.add(cls);
+            }
+          }
+        };
+        const onUp = () => {
+          window.removeEventListener('mousemove', onMove);
+          window.removeEventListener('mouseup', onUp);
+          clearDropIndicators();
+          if (kind === 'element' && verticalMoved && targetDispIdx !== dispIdx && elRowRefs[targetDispIdx] !== row) {
+            const targetEl = revElements[targetDispIdx];
+            if (targetEl) {
+              const myStart = item.startTime || 0, myEnd = getElementEndTime(item);
+              const targetLane = targetEl.trackLaneId || ('lane_' + targetEl.id);
+              const lanePeers = state.elements.filter(e => e.id !== item.id && (e.id === targetEl.id || (e.trackLaneId && e.trackLaneId === targetLane)));
+              const overlapsTarget = lanePeers.some(p => {
+                const ps = p.startTime || 0, pe = getElementEndTime(p);
+                return myStart < pe - 0.05 && myEnd > ps + 0.05;
+              });
+              if (!overlapsTarget && (targetEl.groupId || null) === (item.groupId || null)) {
+                targetEl.trackLaneId = targetLane;
+                item.trackLaneId = targetLane;
+              } else {
+                item.trackLaneId = 'lane_' + item.id;
+              }
+            } else {
+              item.trackLaneId = 'lane_' + item.id;
+            }
+            reorderElementByDisplayIndex(dispIdx, targetDispIdx);
+          } else {
+            refreshAllUI();
+          }
+        };`,
+  'independentSplitClipVerticalShift'
+);
+
 // Native Android bridge for Save Project JSON
 engineJs = replaceExact(
   engineJs,

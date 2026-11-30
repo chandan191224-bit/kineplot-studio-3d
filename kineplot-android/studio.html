@@ -16953,7 +16953,7 @@ window.addEventListener('kineplot-engine-ready', () => {
                 break;
               }
             }
-            if (targetDispIdx !== dispIdx && elLblRefs[targetDispIdx] && elRowRefs[targetDispIdx]) {
+            if (targetDispIdx !== dispIdx && elRowRefs[targetDispIdx] && elRowRefs[targetDispIdx] !== row && elLblRefs[targetDispIdx]) {
               const cls = targetDispIdx < dispIdx ? 'drop-above' : 'drop-below';
               elLblRefs[targetDispIdx].classList.add(cls);
               elRowRefs[targetDispIdx].classList.add(cls);
@@ -16964,7 +16964,25 @@ window.addEventListener('kineplot-engine-ready', () => {
           window.removeEventListener('mousemove', onMove);
           window.removeEventListener('mouseup', onUp);
           clearDropIndicators();
-          if (kind === 'element' && verticalMoved && targetDispIdx !== dispIdx) {
+          if (kind === 'element' && verticalMoved && targetDispIdx !== dispIdx && elRowRefs[targetDispIdx] !== row) {
+            const targetEl = revElements[targetDispIdx];
+            if (targetEl) {
+              const myStart = item.startTime || 0, myEnd = getElementEndTime(item);
+              const targetLane = targetEl.trackLaneId || ('lane_' + targetEl.id);
+              const lanePeers = state.elements.filter(e => e.id !== item.id && (e.id === targetEl.id || (e.trackLaneId && e.trackLaneId === targetLane)));
+              const overlapsTarget = lanePeers.some(p => {
+                const ps = p.startTime || 0, pe = getElementEndTime(p);
+                return myStart < pe - 0.05 && myEnd > ps + 0.05;
+              });
+              if (!overlapsTarget && (targetEl.groupId || null) === (item.groupId || null)) {
+                targetEl.trackLaneId = targetLane;
+                item.trackLaneId = targetLane;
+              } else {
+                item.trackLaneId = 'lane_' + item.id;
+              }
+            } else {
+              item.trackLaneId = 'lane_' + item.id;
+            }
             reorderElementByDisplayIndex(dispIdx, targetDispIdx);
           } else {
             refreshAllUI();
