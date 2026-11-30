@@ -1,0 +1,3772 @@
+/**
+ * build_mobile_studio.mjs
+ * Builds studios/kineplot-android/studio.html by combining:
+ *  - KinePlot's Pro Cinema Split-Deck Mobile Studio Architecture (Non-occluding Editing Deck + Drag-to-Expand)
+ *  - Sub-Tabbed Multi-Pane Inspector, Visual Ratio/Material/LUT/Template Grids, Segmented Pill Controls,
+ *    Universal Custom Mobile Option Picker Sheet (ZERO native browser <select> popups!), Pro Progress Sliders,
+ *    and iOS/Android Pill Switches
+ *  - The 100% REAL latest Detective Board Studio PRO 3D V3 engine (unmodified source file)
+ *  - Mobile-first touch engines: Stage 1-finger/2-finger pinch+pan+twist+long-press, NLE Timeline
+ *    scroll-vs-drag classifier, Floating Selection Pill Bar, On-Stage 3D/Transform Scrub Dial,
+ *    Material Rename Dialog (zero prompt/confirm/alert), Exports Vault + Android Share Sheet,
+ *    and Android Hardware Back Stack.
+ */
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SOURCE_HTML = path.resolve(__dirname, '../detective-board-studio/Detective Board Studio PRO 3D V3 (Web Local Edition).html');
+const OUT_HTML = path.resolve(__dirname, 'studio.html');
+
+if (!fs.existsSync(SOURCE_HTML)) {
+  console.error('Source 3D V3 studio not found:', SOURCE_HTML);
+  process.exit(1);
+}
+
+const raw = fs.readFileSync(SOURCE_HTML, 'utf8');
+
+function replaceExact(src, needleLF, replacement, label, allowCRLF = true) {
+  const candidates = [needleLF];
+  if (allowCRLF) candidates.push(needleLF.replace(/\n/g, '\r\n'));
+  for (const n of candidates) {
+    if (src.includes(n)) {
+      return src.replace(n, replacement);
+    }
+  }
+  console.error(`PATCH FAILED [${label}]: could not locate exact needle in 3D V3 source.`);
+  process.exit(1);
+}
+
+// Extract the main engine <script> block (starts right after exportModal)
+const scriptAnchor = raw.indexOf('<script>\r\n(() => {') !== -1
+  ? raw.indexOf('<script>\r\n(() => {')
+  : raw.indexOf('<script>\n(() => {');
+if (scriptAnchor === -1) {
+  console.error('Could not locate main engine <script> in 3D V3 studio HTML.');
+  process.exit(1);
+}
+const scriptEnd = raw.lastIndexOf('</script>');
+let engineJs = raw.slice(scriptAnchor + '<script>'.length, scriptEnd);
+
+// ============================================================
+// 1. EXACT ENGINE PATCHES (IN MEMORY ONLY — SOURCE NEVER EDITED)
+// ============================================================
+
+// 1. Mobile stage padding + minimum fit bounds
+engineJs = replaceExact(
+  engineJs,
+  "const pad = 28;",
+  "const pad = window.innerWidth <= 820 ? 10 : 12;",
+  'stagePadding'
+);
+engineJs = replaceExact(
+  engineJs,
+  "const maxW = Math.max(200, wrap.clientWidth - pad);\n    const maxH = Math.max(150, wrap.clientHeight - pad);",
+  "const maxW = Math.max(120, wrap.clientWidth - pad);\n    const maxH = Math.max(96, wrap.clientHeight - pad);",
+  'stageMinSize'
+);
+
+// 2. Shared IndexedDB v2 + 'exports' store + versionchange close guard
+engineJs = replaceExact(
+  engineJs,
+  "const IDB_VER = 1;",
+  "const IDB_VER = 2;",
+  'idbVersion'
+);
+engineJs = replaceExact(
+  engineJs,
+  `        const req = indexedDB.open(IDB_NAME, IDB_VER);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects');
+          if (!db.objectStoreNames.contains('media')) db.createObjectStore('media');
+        };
+        req.onsuccess = () => resolve(req.result);`,
+  `        const req = indexedDB.open(IDB_NAME, IDB_VER);
+        req.onupgradeneeded = (e) => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains('projects')) db.createObjectStore('projects');
+          if (!db.objectStoreNames.contains('media')) db.createObjectStore('media');
+          if (!db.objectStoreNames.contains('exports')) db.createObjectStore('exports');
+        };
+        req.onblocked = () => console.warn('KinePlot IDB upgrade waiting for another open tab.');
+        req.onsuccess = () => {
+          const db = req.result;
+          db.onversionchange = () => { try { db.close(); } catch (_) {} };
+          resolve(db);
+        };`,
+  'openStudioDB'
+);
+
+// 3. Per-project IndexedDB key scoping
+engineJs = engineJs.replaceAll(
+  "idbGet('projects', 'autosave')",
+  "idbGet('projects', window.__KP_SAVE_KEY || 'autosave')"
+);
+engineJs = engineJs.replaceAll(
+  "idbPut('projects', 'autosave',",
+  "idbPut('projects', window.__KP_SAVE_KEY || 'autosave',"
+);
+
+// 4. Save Video & PNG Exports to IndexedDB 'exports' Vault + Broadcast Share Event
+engineJs = replaceExact(
+  engineJs,
+  `  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  }`,
+  `  async function saveExportToVault(blob, filename, kind) {
+    try {
+      const id = 'exp_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+      const kp = window.__KP_PARAMS || {};
+      const rec = {
+        id,
+        projectId: kp.projectId || '',
+        projectTitle: kp.title || 'KinePlot Board',
+        filename,
+        kind: kind || (String(blob.type || '').startsWith('image/') ? 'image' : 'video'),
+        mime: blob.type || (kind === 'image' ? 'image/png' : 'video/mp4'),
+        size: blob.size || 0,
+        createdAt: Date.now(),
+        blob
+      };
+      await idbPut('exports', id, rec);
+      const url = URL.createObjectURL(blob);
+      window.__KP_LAST_EXPORT = { ...rec, url };
+      window.dispatchEvent(new CustomEvent('kineplot-export-ready', { detail: window.__KP_LAST_EXPORT }));
+    } catch (e) { console.warn('Vault save skipped:', e); }
+  }
+  function downloadBlob(blob, filename) {
+    saveExportToVault(blob, filename, String(blob.type || '').startsWith('image/') ? 'image' : 'video');
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 12000);
+  }`,
+  'downloadBlobVault'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = \`detective-board-still-\${w}x\${h}.png\`;
+    a.click();`,
+  `    const pngName = \`kineplot-still-\${w}x\${h}.png\`;
+    if (c.toBlob) {
+      c.toBlob((blob) => {
+        if (blob) {
+          saveExportToVault(blob, pngName, 'image');
+          showToast('Still saved to Exports Vault');
+        }
+      }, 'image/png');
+    }
+    const a = document.createElement('a');
+    a.href = c.toDataURL('image/png');
+    a.download = pngName;
+    a.click();`,
+  'exportPNGVault'
+);
+
+// 5. Finger-Sized Mobile Selection Handles, Separated Rotate / 3D Spin, 3D Gizmo & Subtools
+engineJs = replaceExact(
+  engineJs,
+  "const hitR = 20 / Math.max(0.35, cam.zoom);",
+  "const hitR = 34 / Math.max(0.35, cam.zoom);",
+  'hitTest3DGizmoRadius'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `    if (isSelected && !state.exporting) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.5;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(-hw - 5, -hh - 5, w + 10, h + 10);
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(hw - 1, hh - 1, 13, 13);
+      // Amber 2D Z-Roll Handle (center top)
+      ctx.beginPath(); ctx.moveTo(0, -hh - 5); ctx.lineTo(0, -hh - 28); ctx.stroke();
+      ctx.fillStyle = '#f4a261';
+      ctx.beginPath(); ctx.arc(0, -hh - 32, 7, 0, Math.PI * 2); ctx.fill();
+      // Cyan 3D Trackball Spin Handle (right of top handle — drag to spin Pitch X & Yaw Y on ANY element or 3D object!)
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(14, -hh - 5); ctx.lineTo(28, -hh - 26); ctx.stroke();
+      ctx.fillStyle = '#0ea5e9';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(32, -hh - 32, 8.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 8px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('3D', 32, -hh - 31.5);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    }`,
+  `    if (isSelected && !state.exporting) {
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.8;
+      ctx.setLineDash([6, 4]);
+      ctx.strokeRect(-hw - 5, -hh - 5, w + 10, h + 10);
+      ctx.setLineDash([]);
+
+      // Finger-sized corner Resize grip
+      ctx.fillStyle = '#38bdf8';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.8;
+      ctx.fillRect(hw - 5, hh - 5, 20, 20);
+      ctx.strokeRect(hw - 5, hh - 5, 20, 20);
+
+      // Separated Left-Top Amber 2D Rotate Handle (-28px)
+      ctx.strokeStyle = '#f4a261';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(-12, -hh - 5); ctx.lineTo(-24, -hh - 23); ctx.stroke();
+      ctx.fillStyle = '#f4a261';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(-28, -hh - 34, 11.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#08090C';
+      ctx.font = '900 11px "Inter", sans-serif';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('↻', -28, -hh - 33.5);
+
+      // Separated Right-Top Cyan 3D Spin Handle (+28px — 56px gap for thumb safety)
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.moveTo(12, -hh - 5); ctx.lineTo(24, -hh - 23); ctx.stroke();
+      ctx.fillStyle = '#0ea5e9';
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(28, -hh - 34, 11.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '800 9px "JetBrains Mono", monospace';
+      ctx.fillText('3D', 28, -hh - 33.5);
+      ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    }`,
+  'drawElementMobileHandles'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `      if (el.type === 'connector') {
+        const nodes = getSmartConnectorNodes(el, state.currentTime);
+        const pA = nodes[0], pB = nodes[nodes.length - 1];
+        if (Math.hypot(wx - pA.x, wy - pA.y) < 18) return { el, part: 'connEndA' };
+        if (Math.hypot(wx - pB.x, wy - pB.y) < 18) return { el, part: 'connEndB' };
+        for (let s = 0; s < nodes.length - 1; s++) {
+          const n0 = nodes[s], n1 = nodes[s + 1];
+          const vx = n1.x - n0.x, vy = n1.y - n0.y;
+          const l2 = vx * vx + vy * vy || 1;
+          const u = Math.max(0, Math.min(1, ((wx - n0.x) * vx + (wy - n0.y) * vy) / l2));
+          const px = n0.x + u * vx, py = n0.y + u * vy;
+          if (Math.hypot(wx - px, wy - py) < 16) return { el, part: 'move' };
+        }
+        continue;
+      }`,
+  `      if (el.type === 'connector') {
+        const nodes = getSmartConnectorNodes(el, state.currentTime);
+        const pA = nodes[0], pB = nodes[nodes.length - 1];
+        if (Math.hypot(wx - pA.x, wy - pA.y) < 30) return { el, part: 'connEndA' };
+        if (Math.hypot(wx - pB.x, wy - pB.y) < 30) return { el, part: 'connEndB' };
+        for (let s = 0; s < nodes.length - 1; s++) {
+          const n0 = nodes[s], n1 = nodes[s + 1];
+          const vx = n1.x - n0.x, vy = n1.y - n0.y;
+          const l2 = vx * vx + vy * vy || 1;
+          const u = Math.max(0, Math.min(1, ((wx - n0.x) * vx + (wy - n0.y) * vy) / l2));
+          const px = n0.x + u * vx, py = n0.y + u * vy;
+          if (Math.hypot(wx - px, wy - py) < 24) return { el, part: 'move' };
+        }
+        continue;
+      }`,
+  'hitTestConnectorFingerRadius'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `      if (state.selectedType === 'element' && state.selectedId === el.id) {
+        if (Math.hypot(lx - 32, ly - (-hh - 32)) < 18) return { el, part: 'spin3d' };
+        if (Math.hypot(lx - 0, ly - (-hh - 32)) < 18) return { el, part: 'rotate' };
+        const _hPad = Math.max(18, 24 / Math.max(0.18, sc * Math.max(0.35, activeCam.zoom || 1)));
+        if (Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= _hPad || (lx >= hw - 10 && lx <= hw + 22 && ly >= hh - 10 && ly <= hh + 22)) return { el, part: 'resize' };
+      }`,
+  `      if (state.selectedType === 'element' && state.selectedId === el.id) {
+        if (Math.hypot(lx - 28, ly - (-hh - 34)) < 26) return { el, part: 'spin3d' };
+        if (Math.hypot(lx - (-28), ly - (-hh - 34)) < 26) return { el, part: 'rotate' };
+        const _hPad = Math.max(26, 32 / Math.max(0.18, sc * Math.max(0.35, activeCam.zoom || 1)));
+        if (Math.hypot(lx - (hw + 5), ly - (hh + 5)) <= _hPad || (lx >= hw - 16 && lx <= hw + 32 && ly >= hh - 16 && ly <= hh + 32)) return { el, part: 'resize' };
+      }`,
+  'hitTestElementFingerHandles'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "if (Math.hypot(wx - px, wy - py) < 16) return c;",
+  "if (Math.hypot(wx - px, wy - py) < 26) return c;",
+  'hitTestConnectionFingerRadius'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `    if (ev.button === 1 || ev.altKey) {
+      drag = { mode: 'pan', startX: sx, startY: sy, origCam: { ...cam } };
+      return;
+    }`,
+  `    if (ev.button === 1 || ev.altKey || window.__KP_CANVAS_SUBTOOL === 'pan') {
+      drag = { mode: 'pan', startX: sx, startY: sy, origCam: { ...cam } };
+      return;
+    }
+    if (window.__KP_CANVAS_SUBTOOL === 'lasso') {
+      drag = { mode: 'marquee', startW: wpt, curW: wpt };
+      return;
+    }`,
+  'stagePanAndLassoSubtools'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "if (ev.shiftKey && state.selectedType === 'group' && state.selectedGroupId) {",
+  "if ((ev.shiftKey || window.__KP_MOVE_GROUP_MODE) && state.selectedType === 'group' && state.selectedGroupId) {",
+  'mobileMoveGroupFlag'
+);
+
+// 6. Quick Edit Bottom Sheet Positioning, Tappable Banner, Inspector/Layers/Anim Hooks & Zero Native Prompt
+engineJs = replaceExact(
+  engineJs,
+  `  function positionQuickEditMenu(clientX, clientY) {
+    qeMenu.classList.add('show');
+    const pad = 10;
+    const rect = qeMenu.getBoundingClientRect();
+    let x = clientX + 4;
+    let y = clientY + 4;
+    if (x + rect.width + pad > window.innerWidth) x = Math.max(pad, window.innerWidth - rect.width - pad);
+    if (y + rect.height + pad > window.innerHeight) y = Math.max(pad, window.innerHeight - rect.height - pad);
+    qeMenu.style.left = \`\${x}px\`;
+    qeMenu.style.top = \`\${y}px\`;
+  }`,
+  `  function positionQuickEditMenu(clientX, clientY) {
+    qeMenu.classList.add('show');
+    if (window.__KP_MOBILE_SHELL) {
+      qeMenu.style.left = '';
+      qeMenu.style.top = '';
+      return;
+    }
+    const pad = 10;
+    const rect = qeMenu.getBoundingClientRect();
+    let x = clientX + 4;
+    let y = clientY + 4;
+    if (x + rect.width + pad > window.innerWidth) x = Math.max(pad, window.innerWidth - rect.width - pad);
+    if (y + rect.height + pad > window.innerHeight) y = Math.max(pad, window.innerHeight - rect.height - pad);
+    qeMenu.style.left = \`\${x}px\`;
+    qeMenu.style.top = \`\${y}px\`;
+  }`,
+  'positionQuickEditMobileSheet'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `    const banner = document.getElementById('toolBanner');
+    if (tool === 'link') {
+      banner.textContent = '🧶 YARN LINK MODE: Click Source Card → Click Target Card (Esc to exit)';
+      banner.classList.add('show');
+    } else if (tool === 'orbit') {
+      banner.textContent = '🌐 3D ORBIT MODE: Drag anywhere to Pitch & Yaw 3D Camera (Esc to exit)';
+      banner.classList.add('show');
+    } else {
+      banner.classList.remove('show');
+    }`,
+  `    const banner = document.getElementById('toolBanner');
+    if (tool === 'link') {
+      banner.innerHTML = '<span>YARN LINK: Tap Source → Tap Target</span><button type="button" class="tb-done" onclick="kpSetToolMode(\\'select\\')">Done</button>';
+      banner.classList.add('show');
+    } else if (tool === 'orbit') {
+      banner.innerHTML = '<span>3D ORBIT: 1-Finger Drag to Pitch &amp; Yaw</span><button type="button" class="tb-done" onclick="kpSetToolMode(\\'select\\')">Done</button>';
+      banner.classList.add('show');
+    } else {
+      banner.classList.remove('show');
+    }
+    window.dispatchEvent(new CustomEvent('kineplot-tool-changed', { detail: { tool } }));`,
+  'setToolMobileBanner'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "document.getElementById('toggleEditModeBtn').textContent = isCam ? '🎥 Camera View' : '🗺️ Board Overview';",
+  "document.getElementById('toggleEditModeBtn').textContent = isCam ? 'Cam View' : 'Free View';",
+  'compactToggleEditModeLabel'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "function renderInspector() {",
+  "function renderInspector() { if (window.__KP_ON_INSPECTOR) window.__KP_ON_INSPECTOR();",
+  'renderInspectorSyncHook'
+);
+engineJs = replaceExact(
+  engineJs,
+  "function renderLayers() {",
+  "function renderLayers() { if (window.__KP_ON_LAYERS) window.__KP_ON_LAYERS();",
+  'renderLayersSyncHook'
+);
+engineJs = replaceExact(
+  engineJs,
+  "function syncInspectorAnimatedValues() {",
+  "function syncInspectorAnimatedValues() { if (window.__KP_ON_ANIM_SYNC) window.__KP_ON_ANIM_SYNC();",
+  'syncInspectorAnimHook'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `      mLbl.ondblclick = () => {
+        const nn = prompt('Rename Music Layer:', tr.name);
+        if (nn && nn.trim()) { pushHistory(); tr.name = nn.trim().slice(0, 24); refreshAllUI(); }
+      };`,
+  `      mLbl.ondblclick = async () => {
+        const nn = window.__KP_PROMPT ? await window.__KP_PROMPT('Rename Music Layer', tr.name) : null;
+        if (nn && nn.trim()) { pushHistory(); tr.name = nn.trim().slice(0, 24); refreshAllUI(); }
+      };`,
+  'musicTrackMaterialRename'
+);
+
+// 7. Layout guard + Boot params + Comprehensive window.__KP_ENGINE Handle
+engineJs = replaceExact(
+  engineJs,
+  "function applyLayout(save = true) {",
+  "function applyLayout(save = true) { if (window.__KP_MOBILE_SHELL) { requestAnimationFrame(() => resizeStageCanvas()); return; }",
+  'applyLayoutMobileGuard'
+);
+
+const bootNeedle = "if (!resumed) {\n      loadTemplate('truecrime');\n    }\n    setStudioMode(state.studioMode || '2d');";
+const bootReplacement = `const kp = window.__KP_PARAMS || {};
+    if (!resumed || kp.forceNew) {
+      const wantTpl = kp.template && kp.template !== 'blank' ? kp.template : (kp.forceNew ? 'blank' : 'truecrime');
+      loadTemplate(wantTpl);
+      if (kp.ratio && ASPECTS[kp.ratio]) {
+        state.aspect = kp.ratio;
+        const aSel = document.getElementById('aspectSelect');
+        if (aSel) aSel.value = kp.ratio;
+      }
+      if (kp.res) {
+        const rh = parseInt(String(kp.res).replace(/[^0-9]/g, ''), 10);
+        if ([720, 1080, 1440, 2160].includes(rh)) {
+          state.resHeight = rh;
+          const rSel = document.getElementById('resSelect');
+          if (rSel) rSel.value = String(rh);
+        }
+      }
+      if (kp.fps) {
+        const fv = parseInt(kp.fps, 10);
+        if ([24, 30, 60].includes(fv)) {
+          state.fps = fv;
+          const fSel = document.getElementById('fpsSelect');
+          if (fSel) fSel.value = String(fv);
+        }
+      }
+      if (kp.surface && !kp.template) {
+        state.board.surface = kp.surface;
+        surfaceCacheKey = '';
+      }
+      if (kp.engine === '3D' || kp.engine === '2D') {
+        state.studioMode = kp.engine.toLowerCase();
+      }
+      if (wantTpl && wantTpl !== 'blank' && state.currentTime === 0) {
+        state.currentTime = +Math.min(3.0, state.duration * 0.25).toFixed(2);
+      }
+      refreshAllUI();
+      updatePlayheadUI();
+      resizeStageCanvas();
+    }
+    setStudioMode(state.studioMode || (kp.engine === '2D' ? '2d' : '3d'));
+    window.__KP_ENGINE = {
+      saveNow: () => { try { saveAutoSaveNow(); } catch (_) {} },
+      resize: () => { try { resizeStageCanvas(); } catch (_) {} },
+      getState: () => state,
+      setTab: (tabName) => {
+        state.activeTab = tabName;
+        document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === tabName));
+        renderInspector();
+      },
+      selectSingleItem,
+      selectSingleElement,
+      focusCameraOnSelected,
+      splitSelectedAtPlayhead,
+      duplicateSelected,
+      deleteSelected,
+      deleteSelectedOrKf: () => {
+        const hasKf = Boolean(state.selectedElKfId || state.selectedMusicKfId || state.selectedKfId ||
+          (state.selectedElKfs && state.selectedElKfs.length) ||
+          (state.selectedMusicKfs && state.selectedMusicKfs.length));
+        if (hasKf) {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', code: 'Backspace', bubbles: true }));
+        } else {
+          deleteSelected();
+        }
+      },
+      groupSelectedElements,
+      ungroupSelected,
+      alignGroupMemberEnds,
+      autoChoreograph,
+      getSelectedElementsList,
+      getSelectedItemsList,
+      upsertElementKeyframe,
+      applyElementAnimatedProp,
+      getElementPoseAt,
+      setTool,
+      openQuickEditMenu,
+      closeQuickEditMenu,
+      undo,
+      redo,
+      refreshAllUI,
+      renderTimeline,
+      renderLayers,
+      renderInspector,
+      getCameraAt,
+      upsertCameraKeyframeAtCurrent,
+      getActiveCamera,
+      getTimelineZoom: () => PX_PER_SEC,
+      setTimelineZoom: (px) => { PX_PER_SEC = Math.max(0.25, Math.min(220, px)); renderTimeline(); },
+      invalidateSurface: () => { surfaceCacheKey = ''; },
+      resetCamera: () => {
+        if (state.viewMode === 'edit') {
+          Object.assign(state.editCam, { x: 960, y: 540, z: 500, pitch: 0, yaw: 0, rot: 0, zoom: 0.96 });
+        } else {
+          upsertCameraKeyframeAtCurrent({ x: 960, y: 540, z: 500, focusRange: 800, fadeRange: 300, pitch: 0, yaw: 0, zoom: 0.96, rot: 0, fov: 500, ease: 'easeInOutCubic' }, true, false);
+        }
+        refreshAllUI();
+        showToast('↺ Camera Reset');
+      }
+    };
+    window.dispatchEvent(new CustomEvent('kineplot-engine-ready'));`;
+
+engineJs = replaceExact(engineJs, bootNeedle, bootReplacement, 'bootStudioParamsAndAPI');
+
+// ============================================================
+// 2. PRO STUDIO MOBILE SHELL HTML & DESIGN SYSTEM
+// ============================================================
+const mobileHtml = `<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<meta name="theme-color" content="#08090C" id="metaThemeColor" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<title>KinePlot Studio — 2D & 3D Board Editor</title>
+<link rel="manifest" href="manifest.json" />
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+<link rel="apple-touch-icon" href="icon-192.png" />
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Caveat:wght@600;700&family=Cinzel:wght@700;900&family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600;700&family=Noto+Sans+Devanagari:wght@600;800&family=Oswald:wght@600;700&family=Playfair+Display:ital,wght@0,700;0,900;1,700&family=Plus+Jakarta+Sans:wght@600;700;800&family=Space+Grotesk:wght@600;700&family=Special+Elite&display=swap" rel="stylesheet" />
+<script src="vendor/mp4-muxer.js"></script>
+<style>
+  :root {
+    --bg-0: #07080B;
+    --bg-1: #0D0F14;
+    --bg-2: #141820;
+    --bg-3: #1C212C;
+    --bg-elev: #191D27;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-hi: rgba(255, 255, 255, 0.16);
+    --text-0: #F4F6FA;
+    --text-1: #9DA6B8;
+    --text-2: #646D80;
+    --accent: #E5383B;
+    --accent-hi: #F24C4F;
+    --accent-soft: rgba(229, 56, 59, 0.16);
+    --amber: #E9A84C;
+    --cyan: #4CC2FF;
+    --cyan-soft: rgba(76, 194, 255, 0.15);
+    --green: #22C55E;
+    --purple: #A855F7;
+    --invert-bg: #F4F6FA;
+    --invert-fg: #07080B;
+    --radius: 10px;
+    --stage-bg: radial-gradient(circle at 28% 15%, #161922 0%, #050609 72%);
+    --font-display: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-body: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --safe-top: env(safe-area-inset-top, 0px);
+    --safe-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    overscroll-behavior: none;
+    background: var(--bg-0); color: var(--text-0);
+    font-family: var(--font-body); font-size: 11.5px;
+    overflow: hidden; -webkit-font-smoothing: antialiased;
+  }
+  input, textarea, select { user-select: text; font-family: inherit; color: var(--text-0); }
+
+  /* Subtle Pro Dark Scrollbars Everywhere (Zero White OS Bars!) */
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.14); border-radius: 99px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255,255,255,0.26); }
+
+  /* =========================================================
+     DESKTOP PHONE FRAME + NATIVE ANDROID FULLSCREEN SHELL
+     ========================================================= */
+  .kp-stage-shell {
+    width: 100%; height: 100%;
+    display: flex; align-items: center; justify-content: center; gap: 32px;
+    background: var(--stage-bg); padding: 14px;
+  }
+  .kp-phone-shell {
+    position: relative;
+    width: 394px; height: min(856px, calc(100vh - 24px));
+    border-radius: 46px; padding: 9px;
+    background: linear-gradient(155deg, #2D313D 0%, #13151C 48%, #232732 100%);
+    box-shadow: 0 36px 90px rgba(0,0,0,0.62), 0 0 0 1px rgba(255,255,255,0.12) inset, 0 0 0 2px #050608;
+    flex-shrink: 0; transition: width 0.24s ease, height 0.24s ease;
+  }
+  .kp-phone-shell.landscape {
+    width: min(890px, calc(100vw - 332px));
+    height: min(440px, calc(100vh - 28px));
+  }
+  .kp-phone-screen {
+    position: relative; width: 100%; height: 100%;
+    border-radius: 37px; overflow: hidden;
+    background: var(--bg-0); display: flex; flex-direction: column;
+  }
+
+  .android-status {
+    height: 28px; padding: 0 22px;
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 11px; font-weight: 600; color: var(--text-0);
+    background: var(--bg-0); flex-shrink: 0; position: relative; z-index: 20;
+  }
+  .punch-hole {
+    position: absolute; left: 50%; top: 7px; transform: translateX(-50%);
+    width: 12px; height: 12px; border-radius: 50%; background: #020305;
+  }
+  .status-right { display: flex; align-items: center; gap: 5px; opacity: 0.8; }
+  .status-right svg { width: 12px; height: 12px; }
+
+  body.mobile-native .kp-stage-shell { padding: 0; background: var(--bg-0); }
+  body.mobile-native .kp-desktop-panel { display: none !important; }
+  body.mobile-native .kp-phone-shell {
+    width: 100vw !important; height: 100dvh !important; max-height: none;
+    border-radius: 0 !important; padding: 0 !important; box-shadow: none !important; background: var(--bg-0) !important;
+  }
+  body.mobile-native .kp-phone-screen { border-radius: 0 !important; }
+  body.mobile-native .android-status, body.mobile-native .android-gesture { display: none; }
+  body.mobile-native .studio-topbar { padding-top: calc(5px + var(--safe-top)); }
+
+  @media (max-width: 820px), ((orientation: landscape) and (max-height: 540px)) {
+    .kp-stage-shell { padding: 0; background: var(--bg-0); }
+    .kp-desktop-panel { display: none !important; }
+    .kp-phone-shell {
+      width: 100vw !important; height: 100dvh !important; max-height: none;
+      border-radius: 0 !important; padding: 0 !important; box-shadow: none !important; background: var(--bg-0) !important;
+    }
+    .kp-phone-screen { border-radius: 0 !important; }
+    .android-status, .android-gesture { display: none; }
+    .studio-topbar { padding-top: calc(4px + var(--safe-top)); }
+  }
+
+  .exit-native-btn {
+    position: fixed; bottom: calc(64px + var(--safe-bottom)); right: 12px; z-index: 260; display: none;
+    background: rgba(12,14,20,0.92); color: #fff; border: 1px solid rgba(255,255,255,0.22);
+    padding: 6px 11px; border-radius: 99px; font-size: 10.5px; font-weight: 600; cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  }
+  body.mobile-native.desktop-override .exit-native-btn { display: inline-flex; }
+
+  /* Desktop Companion Panel */
+  .kp-desktop-panel {
+    width: 296px; max-height: calc(100vh - 36px);
+    overflow-y: auto;
+    background: var(--bg-1); border: 1px solid var(--border);
+    border-radius: 22px; padding: 17px;
+    display: flex; flex-direction: column; gap: 12px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.4);
+  }
+  .dp-pill {
+    font-family: var(--font-mono); font-size: 9px; font-weight: 700;
+    letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--green); background: rgba(34,197,94,0.14);
+    padding: 4px 9px; border-radius: 99px; width: fit-content;
+  }
+  .dp-h { margin: 6px 0 3px; font-family: var(--font-display); font-size: 18px; font-weight: 800; letter-spacing: -0.025em; }
+  .dp-p { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--text-1); }
+  .dp-lbl { font-family: var(--font-mono); font-size: 9px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-2); margin-bottom: 5px; }
+  .dp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .dp-btn {
+    border: 1px solid var(--border); background: var(--bg-2); color: var(--text-0);
+    border-radius: 9px; padding: 8px; font-size: 11px; font-weight: 600;
+    cursor: pointer; text-decoration: none; text-align: center;
+  }
+  .dp-btn:hover { border-color: var(--border-hi); background: var(--bg-3); }
+  .dp-btn.active { border-color: var(--accent); background: var(--accent-soft); color: #FCA5A5; }
+  .dp-btn.solid { width: 100%; background: var(--invert-bg); color: var(--invert-fg); border-color: transparent; font-weight: 700; display: block; }
+  .dp-note { font-size: 11px; line-height: 1.5; color: var(--text-1); background: var(--bg-2); border: 1px solid var(--border); border-radius: 11px; padding: 10px 11px; }
+
+  /* =========================================================
+     PRO STUDIO CONTROLS: BUTTONS, SELECTS, SLIDERS, SWITCHES
+     ========================================================= */
+  .app {
+    flex: 1; min-height: 0; width: 100%;
+    display: flex; flex-direction: column;
+    position: relative; overflow: hidden;
+  }
+
+  .btn {
+    background: var(--bg-2); color: var(--text-0);
+    border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 10px; font-size: 10.5px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+    white-space: nowrap; transition: all 0.14s ease; flex-shrink: 0;
+  }
+  .btn:hover { background: var(--bg-3); border-color: var(--border-hi); }
+  .btn:active { transform: scale(0.96); }
+  .btn.sm { padding: 4.5px 8px; font-size: 10px; border-radius: 7px; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; box-shadow: 0 4px 14px rgba(229,56,59,0.28); }
+  .btn.amber { background: rgba(233,168,76,0.14); border-color: rgba(233,168,76,0.42); color: #FCD34D; }
+  .btn.cyan { background: var(--cyan-soft); border-color: rgba(76,194,255,0.42); color: #BAE6FD; }
+  .btn.active { background: var(--invert-bg); border-color: transparent; color: var(--invert-fg); font-weight: 700; }
+  .btn.rec-active { background: rgba(229,56,59,0.28); border-color: rgba(229,56,59,0.75); color: #fff; box-shadow: 0 0 10px rgba(229,56,59,0.45); }
+  .btn.lock2d-active { background: rgba(245,158,11,0.28) !important; border-color: #fbbf24 !important; color: #fef08a !important; box-shadow: 0 0 10px rgba(245,158,11,0.45); }
+
+  /* Crisp Obsidian Text & Number Inputs */
+  input[type="text"], input[type="number"], textarea {
+    background: #0B0D12; color: var(--text-0);
+    border: 1px solid var(--border-hi); border-radius: 9px;
+    padding: 7px 9px; font-size: 11px; font-weight: 500; outline: none;
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  input[type="text"]:focus, input[type="number"]:focus, textarea:focus {
+    border-color: var(--cyan); box-shadow: 0 0 0 2px rgba(76,194,255,0.15);
+  }
+  textarea { width: 100%; min-height: 52px; resize: vertical; line-height: 1.45; }
+
+  /* Custom Obsidian Pill Trigger for ALL <select> (Intercepted — Never Opens OS Dropdown!) */
+  select {
+    appearance: none; -webkit-appearance: none;
+    background-color: #131720;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239DA6B8' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 9px center;
+    color: var(--text-0);
+    border: 1px solid var(--border-hi);
+    border-radius: 9px;
+    padding: 7px 28px 7px 10px;
+    font-size: 11px; font-weight: 600;
+    cursor: pointer; outline: none;
+    white-space: nowrap; text-overflow: ellipsis; overflow: hidden;
+    transition: border-color 0.14s, background-color 0.14s;
+  }
+  select:hover, select:active { background-color: var(--bg-3); border-color: rgba(76,194,255,0.45); }
+
+  /* Pro NLE Filled-Track Range Sliders */
+  input[type="range"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 22px; background: transparent; cursor: pointer; margin: 0;
+    --pct: 50%;
+  }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 5px; border-radius: 99px;
+    background: linear-gradient(90deg, var(--cyan) 0%, var(--cyan) var(--pct), rgba(255,255,255,0.12) var(--pct), rgba(255,255,255,0.12) 100%);
+  }
+  input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 16px; height: 16px; border-radius: 50%;
+    background: #FFFFFF; border: 2px solid #0B0D12;
+    box-shadow: 0 2px 7px rgba(0,0,0,0.6), 0 0 0 1px rgba(76,194,255,0.5);
+    margin-top: -5.5px; transition: transform 0.1s;
+  }
+  input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.18); background: var(--cyan); }
+
+  /* True Animated Pill Toggle Switches for All Checkboxes */
+  input[type="checkbox"] {
+    -webkit-appearance: none; appearance: none;
+    width: 34px; height: 19px; border-radius: 99px;
+    background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.16);
+    position: relative; cursor: pointer; flex-shrink: 0;
+    transition: background 0.18s ease, border-color 0.18s ease; margin: 0;
+  }
+  input[type="checkbox"]::after {
+    content: ""; position: absolute; top: 2px; left: 2px;
+    width: 13px; height: 13px; border-radius: 50%;
+    background: #CBD5E1; transition: transform 0.18s cubic-bezier(0.2, 0.9, 0.3, 1), background 0.18s;
+    box-shadow: 0 1px 3px rgba(0,0,0,0.45);
+  }
+  input[type="checkbox"]:checked {
+    background: var(--cyan); border-color: var(--cyan);
+  }
+  input[type="checkbox"]:checked::after {
+    transform: translateX(15px); background: #06080B;
+  }
+
+  /* Sleek Studio Color Swatch Inputs */
+  input[type="color"] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 31px; border: 1px solid var(--border-hi);
+    background: #131720; border-radius: 9px; padding: 3px; cursor: pointer;
+  }
+  input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type="color"]::-webkit-color-swatch { border: none; border-radius: 6px; }
+
+  /* Segmented Pill Controls (Project & Export) */
+  .kp-seg {
+    display: flex; background: #0A0C10; border: 1px solid var(--border);
+    border-radius: 10px; padding: 3px; gap: 3px; width: 100%;
+  }
+  .kp-seg-btn {
+    flex: 1; min-width: 0; border: none; background: transparent; color: var(--text-1);
+    font-family: var(--font-body); font-size: 10.5px; font-weight: 600;
+    padding: 6.5px 4px; border-radius: 7px; cursor: pointer;
+    text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: all 0.15s ease;
+  }
+  .kp-seg-btn:hover { color: var(--text-0); }
+  .kp-seg-btn.active {
+    background: var(--bg-3); color: #FFFFFF; font-weight: 700;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(255,255,255,0.12);
+  }
+  .kp-seg-btn.active.accent {
+    background: var(--cyan-soft); color: #BAE6FD;
+    box-shadow: inset 0 0 0 1px rgba(76,194,255,0.45);
+  }
+
+  /* 1. TOP BAR */
+  .studio-topbar {
+    height: 44px; padding: 0 9px;
+    background: var(--bg-0); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    flex-shrink: 0; z-index: 25;
+  }
+  .tb-left, .tb-right { display: flex; align-items: center; gap: 4px; min-width: 0; }
+  .tb-icon {
+    width: 30px; height: 30px; border-radius: 8px;
+    border: 1px solid var(--border); background: var(--bg-1);
+    color: var(--text-0); display: inline-flex; align-items: center; justify-content: center;
+    cursor: pointer; flex-shrink: 0; font-size: 13px; padding: 0;
+  }
+  .tb-icon svg { width: 16px; height: 16px; }
+  .proj-title-btn {
+    background: transparent; border: none; padding: 3px 5px; border-radius: 7px;
+    text-align: left; cursor: pointer; min-width: 0; max-width: 145px; color: var(--text-0);
+  }
+  .proj-title-txt { font-family: var(--font-display); font-size: 12.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15; }
+  .proj-sub-txt { font-family: var(--font-mono); font-size: 8.5px; color: var(--text-2); white-space: nowrap; }
+
+  .mode-mini {
+    display: inline-flex; background: var(--bg-2);
+    border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 1px;
+  }
+  .mode-mini .btn.sm { border: none; background: transparent; color: var(--text-2); padding: 3px 6px; font-family: var(--font-mono); font-size: 9px; font-weight: 700; border-radius: 6px; }
+  .mode-mini .btn.sm.active { background: var(--bg-1); color: var(--amber); }
+  #mode2dBtn.active { color: var(--cyan); }
+
+  .export-cta {
+    height: 30px; padding: 0 10px; border-radius: 8px; border: none;
+    background: var(--invert-bg); color: var(--invert-fg);
+    font-family: var(--font-display); font-size: 11px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 4px; cursor: pointer; flex-shrink: 0;
+  }
+
+  /* 2. CENTER REAL ENGINE STAGE (ALWAYS VISIBLE ABOVE LOWER DECK!) */
+  .stage-wrap {
+    flex: 1; min-height: 148px;
+    position: relative; overflow: hidden;
+    background: #050608;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #stageCanvas {
+    box-shadow: 0 12px 36px rgba(0,0,0,0.65);
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 4px;
+    touch-action: none;
+    display: block;
+  }
+
+  .stage-hud-top {
+    position: absolute; top: 6px; left: 6px; right: 6px; z-index: 12;
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    overflow-x: auto; scrollbar-width: none; pointer-events: none;
+  }
+  .stage-hud-top::-webkit-scrollbar { display: none; }
+  .stage-hud-top > * { pointer-events: auto; flex-shrink: 0; }
+  .hud-pill {
+    display: inline-flex; align-items: center; gap: 1.5px;
+    background: rgba(10,12,17,0.82); backdrop-filter: blur(10px);
+    border: 1px solid rgba(255,255,255,0.12); border-radius: 9px; padding: 2px;
+  }
+  .hud-pill .btn.sm { background: transparent; border-color: transparent; padding: 3px 5px; font-size: 8.5px; color: rgba(245,246,248,0.8); border-radius: 6px; }
+  .hud-pill .btn.sm.active { background: rgba(255,255,255,0.18); color: #fff; }
+  .hud-pill .btn.sm.cyan { background: rgba(76,194,255,0.18); color: #BAE6FD; }
+  .hud-pill .btn.sm.multi-on { background: rgba(233,168,76,0.28); color: #FDE68A; border-color: rgba(233,168,76,0.55); }
+
+  .stage-hud-bottom {
+    position: absolute; bottom: 6px; left: 6px; right: 6px; z-index: 12;
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    overflow-x: auto; scrollbar-width: none; pointer-events: none;
+  }
+  .stage-hud-bottom::-webkit-scrollbar { display: none; }
+  .stage-hud-bottom > * { pointer-events: auto; flex-shrink: 0; }
+  .stage-hud-bottom .btn.sm {
+    background: rgba(10,12,17,0.84); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.13); font-size: 9px; padding: 4px 7px; border-radius: 7px;
+  }
+  .stage-hud-bottom .btn.sm.rec-active { background: rgba(229,56,59,0.34); border-color: rgba(229,56,59,0.75); color: #fff; }
+  .stage-hud-bottom .btn.sm.cyan { background: rgba(76,194,255,0.18); border-color: rgba(76,194,255,0.45); color: #BAE6FD; }
+  #hudCamStats {
+    display: inline-block; max-width: 78px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    vertical-align: bottom; font-family: var(--font-mono); font-size: 8.5px;
+  }
+
+  /* Floating Contextual Selection Bar & On-Stage 3D/Transform Dial */
+  .kp-context-bar {
+    position: absolute; left: 6px; right: 6px; bottom: 38px; z-index: 14;
+    display: none; align-items: center; gap: 4px; padding: 4px 6px;
+    background: rgba(12,14,20,0.92); backdrop-filter: blur(12px);
+    border: 1px solid rgba(76,194,255,0.34); border-radius: 12px;
+    overflow-x: auto; scrollbar-width: none;
+    box-shadow: 0 8px 24px rgba(0,0,0,0.5);
+  }
+  .kp-context-bar.show { display: flex; }
+  .kp-context-bar::-webkit-scrollbar { display: none; }
+  .kp-ctx-tag {
+    font-family: var(--font-mono); font-size: 8.5px; font-weight: 700;
+    color: var(--cyan); background: rgba(76,194,255,0.14); border: 1px solid rgba(76,194,255,0.35);
+    padding: 3px 6px; border-radius: 6px; white-space: nowrap; flex-shrink: 0;
+  }
+  .kp-context-bar .btn.sm { padding: 4px 7px; font-size: 9.5px; border-radius: 7px; }
+
+  .kp-dial-bar {
+    position: absolute; left: 6px; right: 6px; bottom: 78px; z-index: 15;
+    display: none; flex-direction: column; gap: 5px; padding: 7px 9px;
+    background: rgba(12,14,20,0.94); backdrop-filter: blur(14px);
+    border: 1px solid rgba(255,255,255,0.18); border-radius: 13px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.62);
+  }
+  .kp-dial-bar.show { display: flex; }
+  .kp-dial-top { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+  .kp-dial-top::-webkit-scrollbar { display: none; }
+  .kp-dial-tab {
+    border: 1px solid var(--border); background: var(--bg-2); color: var(--text-1);
+    font-size: 9px; font-weight: 700; padding: 3px 7px; border-radius: 6px; cursor: pointer; flex-shrink: 0;
+  }
+  .kp-dial-tab.active { background: var(--cyan); border-color: transparent; color: #050608; }
+  .kp-dial-row { display: flex; align-items: center; gap: 6px; }
+  .kp-dial-val {
+    min-width: 48px; text-align: center; font-family: var(--font-mono); font-size: 10px;
+    font-weight: 700; color: var(--amber); background: var(--bg-0); padding: 3px 5px;
+    border-radius: 6px; border: 1px solid var(--border);
+  }
+
+  .tool-banner {
+    position: absolute; top: 38px; left: 50%; transform: translateX(-50%);
+    z-index: 16; display: none; align-items: center; gap: 7px;
+    background: rgba(229,56,59,0.95); color: #fff;
+    padding: 4px 9px 4px 11px; border-radius: 99px; font-size: 10px; font-weight: 700; white-space: nowrap;
+    box-shadow: 0 6px 20px rgba(0,0,0,0.5);
+  }
+  .tool-banner.show { display: inline-flex; }
+  .tool-banner .tb-done {
+    border: none; background: rgba(0,0,0,0.34); color: #fff; border-radius: 99px;
+    padding: 2px 8px; font-size: 9.5px; font-weight: 800; cursor: pointer;
+  }
+
+  .stage-toast {
+    position: absolute; top: 42px; left: 50%; transform: translateX(-50%) translateY(-6px);
+    z-index: 40; background: rgba(14,16,22,0.94); color: #F5F6F8;
+    border: 1px solid rgba(76,194,255,0.45); border-radius: 9px;
+    padding: 6px 12px; font-size: 10.5px; font-weight: 600;
+    opacity: 0; pointer-events: none; transition: all 0.18s; white-space: nowrap;
+  }
+  .stage-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* =========================================================
+     3. REAL 3D V3 MULTI-TRACK TIMELINE
+     ========================================================= */
+  .timeline-panel {
+    background: var(--bg-1); border-top: 1px solid var(--border);
+    flex-shrink: 0; display: flex; flex-direction: column;
+  }
+  /* In Portrait: when Editing Deck is open, Timeline swaps out cleanly so Stage stays 100% uncovered! */
+  body.kp-deck-open .kp-phone-shell:not(.landscape) .timeline-panel {
+    display: none;
+  }
+  .tl-transport {
+    height: 36px; padding: 0 7px; border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .tl-transport::-webkit-scrollbar { display: none; }
+  .tl-grp { display: flex; align-items: center; gap: 3px; flex-shrink: 0; }
+  #playBtn {
+    background: var(--invert-bg); color: var(--invert-fg); border-color: transparent;
+    border-radius: 99px; padding: 4px 10px; font-size: 10px; font-weight: 700;
+  }
+  .timecode {
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 600;
+    color: var(--text-0); padding: 0 3px; white-space: nowrap;
+  }
+  #durationInput {
+    width: 40px; padding: 2px 4px; font-family: var(--font-mono); font-size: 9.5px;
+    text-align: center; height: 22px; border-radius: 6px;
+  }
+  .tl-ribbon {
+    height: 32px; padding: 0 7px; border-bottom: 1px solid var(--border);
+    background: var(--bg-0); display: flex; align-items: center; gap: 4px;
+    overflow-x: auto; scrollbar-width: none;
+  }
+  .tl-ribbon::-webkit-scrollbar { display: none; }
+  .tl-ribbon .btn.sm { flex-shrink: 0; height: 24px; padding: 0 8px; font-size: 9.5px; border-radius: 6px; }
+
+  .tl-body {
+    height: 156px; display: grid; grid-template-columns: 112px 1fr;
+    overflow: hidden; background: var(--bg-0); position: relative;
+  }
+  .tl-body.compact-tl { height: 84px; }
+  .tl-labels {
+    background: var(--bg-1); border-right: 1px solid var(--border);
+    overflow-y: hidden; overflow-x: hidden; padding-top: 0; position: relative;
+    touch-action: none;
+  }
+  .tl-ruler-label {
+    height: 24px; border-bottom: 1px solid var(--border);
+    padding: 0 7px; display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--font-mono); font-size: 8.5px; font-weight: 700;
+    color: var(--text-2); text-transform: uppercase; white-space: nowrap;
+    position: sticky; top: 0; z-index: 6; background: var(--bg-1);
+  }
+  .tl-track-label {
+    height: 30px; border-bottom: 1px solid var(--border);
+    padding: 0 6px; display: flex; align-items: center; gap: 4px;
+    font-size: 9.5px; color: var(--text-1); white-space: nowrap; overflow: hidden;
+    text-overflow: ellipsis; cursor: pointer;
+  }
+  .tl-track-label.cam-row { background: rgba(76,194,255,0.08); color: #BAE6FD; font-weight: 700; }
+  .tl-track-label.vo-row { background: rgba(34,197,94,0.08); color: #86EFAC; font-weight: 600; justify-content: space-between; }
+  .tl-track-label.grp-row { background: rgba(245,158,11,0.10); color: #fcd34d; font-weight: 700; justify-content: space-between; }
+  .tl-track-label.grp-child { padding-left: 16px; background: rgba(245,158,11,0.03); border-left: 2px solid rgba(245,158,11,0.45); }
+  .tl-track-label.music-row { background: rgba(168,85,247,0.10); color: #d8b4fe; font-weight: 600; justify-content: space-between; border-top: 1px solid rgba(168,85,247,0.18); }
+  .tl-track-label.music-row.selected { background: rgba(168,85,247,0.26); color: #fff; }
+  .tl-track-label.music-row.solo { box-shadow: inset 3px 0 0 #fbbf24; }
+  .tl-track-label.music-add-row { background: rgba(168,85,247,0.06); color: #c084fc; font-weight: 700; font-size: 9px; justify-content: center; border-top: 1px dashed rgba(168,85,247,0.32); }
+  .tl-track-label.selected { background: var(--accent-soft); color: #fff; }
+  .tl-track-label.drag-src, .tl-row.drag-src { opacity: 0.45; }
+  .tl-track-label.drop-above, .tl-row.drop-above { box-shadow: inset 0 2px 0 var(--cyan); }
+  .tl-track-label.drop-below, .tl-row.drop-below { box-shadow: inset 0 -2px 0 var(--cyan); }
+  .tl-grip { color: var(--text-2); cursor: grab; font-size: 11px; padding: 3px 2px; flex-shrink: 0; }
+
+  .tl-tracks {
+    position: relative; overflow: auto; background: var(--bg-0);
+    -webkit-overflow-scrolling: touch;
+  }
+  .tl-inner { position: relative; min-width: 100%; min-height: 100%; }
+  .tl-ruler {
+    height: 24px; position: sticky; top: 0; z-index: 8;
+    background: var(--bg-1); border-bottom: 1px solid var(--border);
+    cursor: ew-resize; touch-action: none;
+  }
+  .tl-range-bar {
+    position: absolute; top: 0; height: 4px; background: linear-gradient(90deg, var(--cyan), var(--green));
+    border-radius: 2px; pointer-events: none; z-index: 3;
+  }
+  .tl-tick {
+    position: absolute; top: 0; bottom: 0; border-left: 1px solid var(--border);
+    padding-left: 3px; font-family: var(--font-mono); font-size: 8px; color: var(--text-2); line-height: 24px; pointer-events: none;
+  }
+  .tl-row { height: 30px; position: relative; border-bottom: 1px solid var(--border); }
+  .tl-row.cam-row { background: rgba(76,194,255,0.04); }
+  .tl-row.vo-row { background: rgba(34,197,94,0.04); }
+  .tl-row.grp-row { background: rgba(245,158,11,0.05); }
+  .tl-row.music-row { background: rgba(168,85,247,0.045); }
+  .tl-row.music-row.music-drop-target { background: rgba(168,85,247,0.22); box-shadow: inset 0 0 0 1px #c084fc; }
+  .tl-row.music-add-row { background: rgba(168,85,247,0.02); }
+
+  .tl-bar {
+    position: absolute; top: 3px; height: 24px; border-radius: 5px;
+    background: linear-gradient(90deg, #991B1B, #DC2626);
+    border: 1px solid rgba(255,255,255,0.2);
+    color: #fff; font-size: 9px; font-weight: 600;
+    padding: 0 10px; display: flex; align-items: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: grab;
+  }
+  .tl-bar.selected { outline: 2px solid #fff; z-index: 3; }
+  .tl-bar.multi-selected { outline: 2px solid var(--amber); }
+  .tl-bar.marquee-hit, .kf-diamond.marquee-hit { outline: 2px solid var(--cyan) !important; box-shadow: 0 0 10px rgba(76,194,255,0.75); }
+  .tl-bar.conn { background: linear-gradient(90deg, #9A3412, #EA580C); }
+  .tl-bar.vid { background: linear-gradient(90deg, #4F46E5, #7C3AED); border-color: rgba(196,181,253,0.45); }
+  .tl-bar.grp { background: linear-gradient(90deg, #B45309, #F59E0B); border-color: rgba(253,230,138,0.55); }
+  .tl-bar.vo { background: linear-gradient(90deg, #0F766E, #16A34A); border-color: rgba(134,239,172,0.45); }
+  .tl-bar.vo.muted { opacity: 0.42; }
+  .tl-bar.vo canvas.vo-wave, .tl-bar.music canvas.music-wave { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0.65; }
+  .tl-bar.vo .vo-text, .tl-bar.music .music-text { position: relative; z-index: 2; text-shadow: 0 1px 2px rgba(0,0,0,0.8); pointer-events: none; display: inline-flex; align-items: center; gap: 4px; }
+  .tl-bar.music { background: linear-gradient(90deg, #581C87, #7E22CE, #6D28D9); border-color: rgba(216,180,254,0.52); }
+  .tl-bar.music.muted { opacity: 0.42; filter: grayscale(0.45); }
+
+  .tl-handle {
+    position: absolute; top: 0; bottom: 0; width: 14px; cursor: ew-resize; z-index: 5;
+    background: rgba(255,255,255,0.2); opacity: 0.25; transition: opacity 0.12s; touch-action: none;
+  }
+  .tl-handle::after {
+    content: ""; position: absolute; top: 6px; bottom: 6px; left: 5px; right: 5px;
+    border-radius: 2px; background: rgba(255,255,255,0.82);
+  }
+  .tl-handle.left { left: 0; border-radius: 5px 0 0 5px; }
+  .tl-handle.right { right: 0; border-radius: 0 5px 5px 0; }
+  .tl-bar.selected .tl-handle { opacity: 1; background: rgba(76,194,255,0.42); }
+
+  .kf-diamond {
+    position: absolute; top: 8px; width: 12px; height: 12px;
+    background: var(--cyan); border: 2px solid #fff;
+    transform: translateX(-6px) rotate(45deg); cursor: pointer; z-index: 6; touch-action: none;
+  }
+  .kf-diamond.active { background: var(--amber); transform: translateX(-6px) rotate(45deg) scale(1.25); }
+  .ekf-diamond {
+    position: absolute; top: 8px; width: 10px; height: 10px;
+    background: #fbbf24; border: 1.5px solid #08090C;
+    transform: translateX(-5px) rotate(45deg); cursor: pointer; z-index: 7; touch-action: none;
+  }
+  .ekf-diamond.active { background: var(--cyan); border-color: #fff; transform: translateX(-5px) rotate(45deg) scale(1.3); }
+  .mkf-diamond {
+    position: absolute; top: 9px; width: 10px; height: 10px;
+    background: #e879f9; border: 1.5px solid #fff;
+    transform: translateX(-5px) rotate(45deg); cursor: pointer; z-index: 7; touch-action: none;
+  }
+  .mkf-diamond.active { background: #fbbf24; transform: translateX(-5px) rotate(45deg) scale(1.35); }
+  .playhead {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 2px;
+    background: var(--accent-hi); z-index: 14; pointer-events: none;
+  }
+  .playhead::before {
+    content: ""; position: absolute; top: 0; left: -6px;
+    width: 13px; height: 11px; background: var(--accent-hi);
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+  }
+  .tl-marquee { position: absolute; display: none; border: 1.5px dashed var(--cyan); background: rgba(76,194,255,0.16); pointer-events: none; z-index: 15; }
+
+  /* =========================================================
+     4. PRO SPLIT-DECK EDITING WORKSPACE (NON-OCCLUDING STUDIO DECK)
+     ========================================================= */
+  .kp-tray {
+    display: none; flex-direction: column; flex-shrink: 0;
+    height: 344px; background: var(--bg-1);
+    border-top: 1px solid var(--border-hi);
+    position: relative; z-index: 35;
+  }
+  .kp-tray.open { display: flex; }
+  /* Optional Full-Height Sheet Mode when user taps Expand or swipes handle up */
+  .kp-tray.open.expanded {
+    position: absolute; left: 0; right: 0; bottom: calc(56px + var(--safe-bottom));
+    height: 75%; z-index: 46;
+    border-radius: 22px 22px 0 0;
+    box-shadow: 0 -24px 60px rgba(0,0,0,0.78);
+  }
+
+  .kp-deck-grab {
+    height: 14px; display: flex; align-items: center; justify-content: center;
+    cursor: ns-resize; flex-shrink: 0; touch-action: none;
+  }
+  .kp-deck-grab::after {
+    content: ""; width: 34px; height: 4px; border-radius: 99px;
+    background: rgba(255,255,255,0.2);
+  }
+  .kp-tray-head {
+    padding: 2px 11px 8px;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-shrink: 0;
+  }
+  .kp-tray-title-wrap { display: flex; align-items: center; gap: 7px; min-width: 0; }
+  .kp-tray-ico {
+    width: 22px; height: 22px; border-radius: 7px;
+    background: var(--cyan-soft); border: 1px solid rgba(76,194,255,0.32); color: var(--cyan);
+    display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+  }
+  .kp-tray-ico svg { width: 13px; height: 13px; }
+  .kp-tray-title {
+    font-family: var(--font-display); font-size: 13px; font-weight: 800;
+    letter-spacing: -0.015em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .kp-tray-actions { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+  .kp-deck-play {
+    height: 25px; padding: 0 8px; border-radius: 99px;
+    border: 1px solid var(--border-hi); background: #0A0C10; color: var(--text-0);
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 700;
+    display: inline-flex; align-items: center; gap: 5px; cursor: pointer;
+  }
+  .kp-deck-play.playing { border-color: var(--accent); background: var(--accent-soft); color: #FCA5A5; }
+  .kp-deck-tl-btn {
+    height: 25px; padding: 0 8px; border-radius: 7px;
+    border: 1px solid var(--border); background: var(--bg-2); color: var(--text-1);
+    font-size: 9.5px; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
+  }
+  .kp-deck-icon-btn {
+    width: 25px; height: 25px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--bg-2); color: var(--text-1); font-size: 13px;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer; padding: 0;
+  }
+
+  /* Sub-Tab Pill Ribbon inside Editing Deck */
+  .kp-subtab-bar {
+    display: flex; align-items: center; gap: 5px;
+    padding: 0 11px 8px; border-bottom: 1px solid var(--border);
+    overflow-x: auto; scrollbar-width: none; flex-shrink: 0;
+  }
+  .kp-subtab-bar:empty { display: none; }
+  .kp-subtab-bar::-webkit-scrollbar { display: none; }
+  .kp-subtab {
+    border: 1px solid transparent; background: rgba(255,255,255,0.045); color: var(--text-1);
+    font-family: var(--font-body); font-size: 10.5px; font-weight: 600;
+    padding: 5px 11px; border-radius: 99px; cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    transition: all 0.14s ease;
+  }
+  .kp-subtab:hover { color: var(--text-0); background: rgba(255,255,255,0.08); }
+  .kp-subtab.active {
+    background: var(--invert-bg); color: var(--invert-fg); font-weight: 700;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.35);
+  }
+
+  .kp-tray-body {
+    padding: 9px 12px 12px; overflow-y: auto; flex: 1; min-height: 0;
+  }
+  .kp-pane { display: none; }
+  .kp-pane.active { display: block; }
+  .kp-sec-hidden { display: none !important; }
+
+  /* Pro Asset Tiles inside Add Deck */
+  .palette-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; margin-bottom: 10px; }
+  .palette-item {
+    background: linear-gradient(180deg, #161A24 0%, #10131B 100%);
+    border: 1px solid var(--border); border-radius: 12px;
+    padding: 9px 7px 8px; text-align: left; cursor: pointer;
+    display: flex; align-items: center; gap: 8px;
+    transition: transform 0.12s, border-color 0.14s, background 0.14s;
+  }
+  .palette-item:hover { border-color: var(--border-hi); }
+  .palette-item:active { transform: scale(0.96); border-color: var(--cyan); }
+  .palette-item.kp-cat-hidden { display: none !important; }
+  .palette-item .kp-tile-ico {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--cyan);
+  }
+  .palette-item .kp-tile-ico svg { width: 15px; height: 15px; }
+  .palette-item .kp-tile-ico.crimson { color: #F87171; background: rgba(229,56,59,0.13); border-color: rgba(229,56,59,0.28); }
+  .palette-item .kp-tile-ico.amber { color: #FBBF24; background: rgba(233,168,76,0.13); border-color: rgba(233,168,76,0.28); }
+  .palette-item .kp-tile-ico.emerald { color: #4ADE80; background: rgba(34,197,94,0.13); border-color: rgba(34,197,94,0.28); }
+  .palette-item .kp-tile-meta { min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .palette-item .kp-tile-meta b { font-size: 10.5px; font-weight: 700; color: var(--text-0); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .palette-item .kp-tile-meta small { font-size: 8.5px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .kp-import-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .kp-import-card {
+    background: #11151E; border: 1px dashed var(--border-hi); border-radius: 10px;
+    padding: 8px 6px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+    color: var(--text-0); font-size: 9.5px; font-weight: 700; cursor: pointer; text-align: center;
+  }
+  .kp-import-card svg { width: 15px; height: 15px; color: var(--cyan); }
+  .kp-import-card:active { transform: scale(0.97); border-color: var(--cyan); }
+
+  /* Clean Flat Studio Inspector Layout (Inside Active Sub-Tab) */
+  .tabs { display: none; }
+  .sec {
+    background: transparent; border: none; border-radius: 0;
+    padding: 0; margin-bottom: 4px;
+  }
+  .sec-title {
+    display: flex; align-items: center; justify-content: space-between;
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 700;
+    letter-spacing: 0.06em; text-transform: uppercase;
+    color: var(--text-2); margin-bottom: 9px; padding-bottom: 5px;
+    border-bottom: 1px solid rgba(255,255,255,0.05);
+  }
+  .field {
+    margin-bottom: 9px; background: #11141C;
+    border: 1px solid rgba(255,255,255,0.055); border-radius: 10px;
+    padding: 7px 9px;
+  }
+  .row2 > .field, .row3 > .field { margin-bottom: 0; }
+  .row2, .row3 { margin-bottom: 8px; }
+  .field label {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 10px; font-weight: 600; color: var(--text-1); margin-bottom: 5px;
+  }
+  .field .val {
+    font-family: var(--font-mono); font-size: 9.5px; font-weight: 700;
+    color: var(--cyan); background: rgba(76,194,255,0.1);
+    padding: 1px 5px; border-radius: 4px;
+  }
+  .field.locked-2d label { opacity: 0.65; }
+  .field.locked-2d input, .field.locked-2d select { opacity: 0.38; pointer-events: none; }
+  .lock2d-banner { display: flex; align-items: center; justify-content: space-between; gap: 6px; background: rgba(245,158,11,0.14); border: 1px solid rgba(251,191,36,0.48); color: #fde68a; border-radius: 9px; padding: 6px 9px; font-size: 10px; margin-bottom: 8px; font-weight: 600; }
+  .insp-num { width: 54px; padding: 2px 5px; font-family: var(--font-mono); font-size: 10px; text-align: right; color: var(--cyan); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .row3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; }
+  .align-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
+  .checkbox-row {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 8px 10px; border-radius: 10px; background: #11141C;
+    border: 1px solid rgba(255,255,255,0.06); font-size: 11px; font-weight: 600; color: var(--text-0);
+    margin-bottom: 7px;
+  }
+
+  /* Visual Swatch Grids (Board Surface, LUTs, Aspect Ratios, Templates) */
+  .kp-swatch-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+  .kp-swatch-card {
+    background: #11141C; border: 1px solid var(--border); border-radius: 10px;
+    padding: 6px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 5px;
+    transition: all 0.14s;
+  }
+  .kp-swatch-card.active { border-color: var(--cyan); background: rgba(76,194,255,0.1); box-shadow: 0 0 0 1px rgba(76,194,255,0.35); }
+  .kp-swatch-preview { width: 100%; height: 26px; border-radius: 6px; border: 1px solid rgba(255,255,255,0.14); position: relative; overflow: hidden; }
+  .kp-swatch-card span { font-size: 9px; font-weight: 700; color: var(--text-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  .kp-swatch-card.active span { color: #FFF; }
+
+  /* Aspect Ratio Wireframe Cards */
+  .kp-ratio-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 7px; }
+  .kp-ratio-card {
+    background: #11141C; border: 1px solid var(--border); border-radius: 10px;
+    padding: 6px 4px 5px; cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 4px;
+    height: 52px; transition: all 0.14s;
+  }
+  .kp-ratio-card .kp-rbox {
+    border: 1.8px solid var(--text-2); border-radius: 3px; background: rgba(255,255,255,0.04);
+    transition: all 0.14s;
+  }
+  .kp-ratio-card b { font-family: var(--font-mono); font-size: 9.5px; color: var(--text-1); }
+  .kp-ratio-card.active { border-color: var(--cyan); background: rgba(76,194,255,0.11); }
+  .kp-ratio-card.active .kp-rbox { border-color: var(--cyan); background: rgba(76,194,255,0.22); }
+  .kp-ratio-card.active b { color: #FFF; }
+
+  /* Documentary Template Visual Grid in Project Deck */
+  .kp-tpl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+  .kp-tpl-card {
+    background: linear-gradient(180deg, #151923 0%, #0F1219 100%);
+    border: 1px solid var(--border); border-radius: 11px; padding: 9px 10px;
+    cursor: pointer; display: flex; flex-direction: column; gap: 5px; text-align: left;
+    position: relative; overflow: hidden; transition: all 0.14s;
+  }
+  .kp-tpl-card::before { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2.5px; background: var(--tpl-col, var(--accent)); }
+  .kp-tpl-card:hover { border-color: var(--border-hi); }
+  .kp-tpl-card:active, .kp-tpl-card.active { border-color: var(--cyan); background: rgba(76,194,255,0.1); }
+  .kp-tpl-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .kp-tpl-badge { font-family: var(--font-mono); font-size: 8px; font-weight: 800; padding: 1.5px 5px; border-radius: 4px; background: rgba(255,255,255,0.08); color: var(--text-1); }
+  .kp-tpl-badge.b3d { background: rgba(233,168,76,0.18); color: #FCD34D; }
+  .kp-tpl-name { font-family: var(--font-display); font-size: 11px; font-weight: 700; color: var(--text-0); line-height: 1.25; }
+  .kp-tpl-sub { font-size: 9px; color: var(--text-2); }
+
+  /* Pro Action List Cards (Save / Backup / Stills) */
+  .kp-act-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 8px; }
+  .kp-act-card {
+    background: #121620; border: 1px solid var(--border); border-radius: 11px;
+    padding: 10px; display: flex; align-items: center; gap: 9px;
+    cursor: pointer; color: var(--text-0); text-align: left; transition: all 0.14s;
+  }
+  .kp-act-card:hover { border-color: var(--border-hi); background: var(--bg-3); }
+  .kp-act-card:active { transform: scale(0.97); }
+  .kp-act-card svg { width: 17px; height: 17px; color: var(--cyan); flex-shrink: 0; }
+  .kp-act-card b { display: block; font-size: 11px; font-weight: 700; }
+  .kp-act-card small { display: block; font-size: 9px; color: var(--text-2); margin-top: 1px; }
+
+  /* Empty Inspector Quick-Picker */
+  .kp-empty-insp {
+    background: #11141C; border: 1px solid var(--border); border-radius: 13px;
+    padding: 12px; text-align: left;
+  }
+  .kp-empty-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 9px 0 10px; }
+  .kp-empty-chip {
+    background: var(--bg-2); border: 1px solid var(--border-hi); color: var(--text-0);
+    border-radius: 8px; padding: 5px 9px; font-size: 10px; font-weight: 600; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; max-width: 100%;
+  }
+  .kp-empty-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 140px; }
+  .kp-empty-chip small { font-family: var(--font-mono); font-size: 8px; color: var(--cyan); text-transform: uppercase; }
+
+  /* Real Layer List inside Layers Deck */
+  .layer-list { display: flex; flex-direction: column; gap: 5px; }
+  .layer-item {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 8px 10px; border-radius: 10px; background: #11151E; border: 1px solid var(--border); cursor: pointer;
+    transition: border-color 0.12s, background 0.12s;
+  }
+  .layer-item.kp-filter-hidden { display: none !important; }
+  .layer-item.selected { border-color: var(--cyan); background: rgba(76,194,255,0.12); }
+  .layer-item.music-item { border-left: 3px solid var(--purple); background: rgba(168,85,247,0.08); }
+  .layer-item.music-item.selected { background: rgba(168,85,247,0.22); border-color: #e879f9; }
+  .layer-music-header { margin-top: 8px; padding: 6px 9px; border-radius: 8px; background: rgba(168,85,247,0.12); border: 1px solid rgba(168,85,247,0.3); color: #d8b4fe; font-size: 9.5px; font-weight: 800; display: flex; align-items: center; justify-content: space-between; }
+  .music-pill { padding: 1px 5px; border-radius: 4px; font-size: 8.5px; font-weight: 700; background: rgba(251,191,36,0.22); color: #fde68a; border: 1px solid rgba(251,191,36,0.4); }
+  .music-solo-on { color: #fbbf24 !important; font-weight: 800 !important; }
+  .layer-tag { font-family: var(--font-mono); font-size: 8.5px; font-weight: 700; padding: 2px 5px; border-radius: 4px; background: var(--bg-0); color: var(--cyan); text-transform: uppercase; flex-shrink: 0; }
+  .layer-name { font-size: 11px; font-weight: 600; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .layer-act { background: rgba(255,255,255,0.04); border: 1px solid transparent; border-radius: 6px; color: var(--text-1); cursor: pointer; padding: 3px 6px; font-size: 11px; flex-shrink: 0; }
+  .layer-act:hover { color: #fff; border-color: var(--border-hi); }
+
+  /* Quick-Edit Bottom Sheet & Backdrop */
+  .qe-backdrop {
+    position: absolute; inset: 0; z-index: 94; background: rgba(4,5,8,0.6); backdrop-filter: blur(4px);
+    display: none;
+  }
+  .qe-backdrop.show { display: block; }
+  .qe-panel {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 96; display: none;
+    width: 100%; max-height: 76%; overflow-y: auto;
+    background: var(--bg-1); border-top: 1px solid var(--border-hi);
+    border-radius: 22px 22px 0 0; padding: 14px 14px calc(20px + var(--safe-bottom));
+    box-shadow: 0 -20px 50px rgba(0,0,0,0.75);
+    color: var(--text-0); font-size: 11px;
+  }
+  .qe-panel.show { display: block; }
+  .qe-head { display: flex; align-items: center; gap: 6px; margin-bottom: 9px; padding-bottom: 7px; border-bottom: 1px solid var(--border); }
+  .qe-badge { font-family: var(--font-mono); font-size: 9px; font-weight: 800; padding: 2px 6px; border-radius: 5px; background: var(--accent-soft); border: 1px solid rgba(229,56,59,0.5); color: #FCA5A5; text-transform: uppercase; flex-shrink: 0; }
+  .qe-title-inp { flex: 1; min-width: 0; padding: 6px 8px; font-size: 11.5px; font-weight: 600; }
+  .qe-sec { padding-top: 8px; margin-top: 8px; border-top: 1px solid var(--border); }
+  .qe-slider-row { display: grid; grid-template-columns: 62px 1fr 54px; align-items: center; gap: 6px; margin-bottom: 6px; font-size: 10px; color: var(--text-1); }
+  .qe-num { width: 100%; padding: 4px 5px; font-family: var(--font-mono); font-size: 10px; text-align: right; color: var(--cyan); }
+  .qe-panel .btn.sm { min-height: 31px; justify-content: center; font-size: 10px; }
+  .qe-grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 7px; }
+  .qe-grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 5px; margin-bottom: 7px; }
+  .qe-grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; margin-bottom: 7px; }
+
+  /* 5. BOTTOM 6-TOOL STUDIO DOCK */
+  .studio-dock {
+    height: calc(56px + var(--safe-bottom));
+    padding: 4px 5px calc(5px + var(--safe-bottom));
+    background: var(--bg-0); border-top: 1px solid var(--border);
+    display: grid; grid-template-columns: repeat(6, 1fr);
+    align-items: center; flex-shrink: 0; z-index: 50;
+  }
+  .tool-btn {
+    border: none; background: transparent; color: var(--text-2);
+    height: 44px; border-radius: 11px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    cursor: pointer; transition: all 0.14s;
+  }
+  .tool-btn svg { width: 16px; height: 16px; }
+  .tool-btn span { font-size: 9px; font-weight: 600; }
+  .tool-btn.active { color: #FFFFFF; background: var(--bg-2); box-shadow: inset 0 0 0 1px rgba(255,255,255,0.08); }
+  .tool-btn.active svg { color: var(--cyan); }
+
+  .android-gesture {
+    height: 11px; background: var(--bg-0);
+    display: flex; align-items: center; justify-content: center; flex-shrink: 0; z-index: 50;
+  }
+  .android-gesture::after { content: ""; width: 104px; height: 4px; border-radius: 99px; background: var(--text-2); opacity: 0.35; }
+
+  /* 6. EXPORT BOTTOM SHEET + SEGMENTED PRO CONTROLS */
+  .modal-backdrop {
+    position: absolute; inset: 0; z-index: 95;
+    background: rgba(4,5,8,0.8); backdrop-filter: blur(7px);
+    display: none; align-items: flex-end; justify-content: center;
+  }
+  .modal-backdrop.show, .modal-backdrop.open { display: flex; }
+  .modal {
+    width: 100%; max-height: 92%; overflow-y: auto;
+    background: var(--bg-1); border-top: 1px solid var(--border-hi);
+    border-radius: 24px 24px 0 0; padding: 15px 15px calc(20px + var(--safe-bottom));
+    box-shadow: 0 -20px 50px rgba(0,0,0,0.7);
+  }
+  .modal h3 { margin: 0 0 10px; font-family: var(--font-display); font-size: 15px; display: flex; align-items: center; justify-content: space-between; }
+  .export-badge {
+    font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+    color: var(--green); background: rgba(34,197,94,0.12);
+    border: 1px solid rgba(34,197,94,0.35); padding: 5px 9px; border-radius: 8px; margin-bottom: 9px;
+  }
+  .progress-wrap { height: 6px; border-radius: 99px; background: var(--bg-2); overflow: hidden; margin: 8px 0 6px; }
+  .progress-bar { height: 100%; width: 0%; background: var(--accent); transition: width 0.12s; }
+  .export-share-bar {
+    display: none; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+    background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.38);
+    border-radius: 10px; padding: 8px 10px; margin-bottom: 10px;
+  }
+  .export-share-bar.show { display: flex; }
+
+  /* 7. UNIVERSAL CUSTOM MOBILE OPTION PICKER SHEET (REPLACES OS <SELECT>!) */
+  .kp-picker-bg {
+    position: absolute; inset: 0; z-index: 140;
+    background: rgba(4,5,9,0.72); backdrop-filter: blur(6px);
+    display: none; align-items: flex-end; justify-content: center;
+  }
+  .kp-picker-bg.show { display: flex; }
+  .kp-picker-sheet {
+    width: 100%; max-height: 76%; display: flex; flex-direction: column;
+    background: var(--bg-1); border-top: 1px solid var(--border-hi);
+    border-radius: 22px 22px 0 0; padding: 12px 13px calc(18px + var(--safe-bottom));
+    box-shadow: 0 -24px 60px rgba(0,0,0,0.82);
+    animation: kpSlideUp 0.18s cubic-bezier(0.2, 0.9, 0.25, 1);
+  }
+  @keyframes kpSlideUp { from { transform: translateY(28px); opacity: 0.5; } to { transform: translateY(0); opacity: 1; } }
+  .kp-picker-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 9px; border-bottom: 1px solid var(--border);
+  }
+  .kp-picker-title { font-family: var(--font-display); font-size: 13.5px; font-weight: 800; }
+  .kp-picker-search { margin-top: 9px; width: 100%; }
+  .kp-picker-grid {
+    margin-top: 9px; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 6px;
+    padding-bottom: 4px;
+  }
+  .kp-picker-grid.single-col { grid-template-columns: 1fr; }
+  .kp-picker-opt {
+    background: #131722; border: 1px solid var(--border); border-radius: 10px;
+    padding: 9px 10px; color: var(--text-0); font-size: 11px; font-weight: 600;
+    cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    text-align: left; transition: all 0.12s;
+  }
+  .kp-picker-opt:hover { border-color: var(--border-hi); background: var(--bg-3); }
+  .kp-picker-opt.active {
+    background: var(--cyan-soft); border-color: rgba(76,194,255,0.55); color: #FFFFFF; font-weight: 700;
+  }
+  .kp-picker-chk {
+    width: 16px; height: 16px; border-radius: 50%; flex-shrink: 0;
+    border: 1.5px solid var(--border-hi); display: inline-flex; align-items: center; justify-content: center;
+    font-size: 10px; color: transparent;
+  }
+  .kp-picker-opt.active .kp-picker-chk {
+    background: var(--cyan); border-color: var(--cyan); color: #05070A; font-weight: 900;
+  }
+
+  /* ANDROID MATERIAL DIALOG */
+  .kp-dialog-bg {
+    position: absolute; inset: 0; z-index: 150;
+    background: rgba(4,5,8,0.72); backdrop-filter: blur(6px);
+    display: none; align-items: center; justify-content: center; padding: 18px;
+  }
+  .kp-dialog-bg.show { display: flex; }
+  .kp-dialog {
+    width: 100%; max-width: 330px; background: var(--bg-1);
+    border: 1px solid var(--border-hi); border-radius: 18px;
+    padding: 15px; box-shadow: 0 24px 60px rgba(0,0,0,0.7);
+  }
+  .kp-dialog h4 { margin: 0 0 10px; font-family: var(--font-display); font-size: 14px; }
+  .kp-dialog-acts { display: flex; justify-content: flex-end; gap: 7px; margin-top: 12px; }
+
+  /* =========================================================
+     TRUE LANDSCAPE MOBILE PRO DRAWER LAYOUT (SIMULTANEOUS TIMELINE + RIGHT DECK!)
+     ========================================================= */
+  .kp-phone-shell.landscape .studio-topbar { height: 38px; }
+  .kp-phone-shell.landscape .app {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: 38px minmax(0, 1fr) auto 44px;
+  }
+  .kp-phone-shell.landscape .studio-topbar { grid-column: 1 / -1; grid-row: 1; }
+  .kp-phone-shell.landscape .stage-wrap { grid-column: 1; grid-row: 2; min-height: 0; }
+  .kp-phone-shell.landscape .timeline-panel { grid-column: 1; grid-row: 3; display: flex !important; }
+  .kp-phone-shell.landscape .tl-body { height: 92px; }
+  .kp-phone-shell.landscape .studio-dock { grid-column: 1 / -1; grid-row: 4; height: 44px; padding: 2px 8px; }
+  .kp-phone-shell.landscape .android-gesture,
+  .kp-phone-shell.landscape .kp-deck-grab,
+  .kp-phone-shell.landscape #kpDeckExpandBtn,
+  .kp-phone-shell.landscape .kp-deck-tl-btn { display: none !important; }
+  .kp-phone-shell.landscape .kp-tray {
+    position: static !important; grid-column: 2; grid-row: 2 / 4;
+    width: 0; height: auto !important; max-height: none; overflow: hidden; border-radius: 0 !important;
+    border-top: none; border-left: 0 solid transparent; box-shadow: none !important;
+  }
+  .kp-phone-shell.landscape .kp-tray.open {
+    display: flex; width: 288px; border-left: 1px solid var(--border-hi);
+  }
+
+  @media (orientation: landscape) and (max-height: 540px) {
+    .studio-topbar { height: 38px; }
+    .app {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      grid-template-rows: 38px minmax(0, 1fr) auto 44px;
+    }
+    .studio-topbar { grid-column: 1 / -1; grid-row: 1; }
+    .stage-wrap { grid-column: 1; grid-row: 2; min-height: 0; }
+    .timeline-panel { grid-column: 1; grid-row: 3; display: flex !important; }
+    .tl-body { height: 92px; }
+    .studio-dock { grid-column: 1 / -1; grid-row: 4; height: 44px; padding: 2px 8px; }
+    .kp-deck-grab, #kpDeckExpandBtn, .kp-deck-tl-btn { display: none !important; }
+    .kp-tray {
+      position: static !important; grid-column: 2; grid-row: 2 / 4;
+      width: 0; height: auto !important; max-height: none; overflow: hidden; border-radius: 0 !important;
+      border-top: none; border-left: 0 solid transparent;
+    }
+    .kp-tray.open { display: flex; width: 288px; border-left: 1px solid var(--border-hi); }
+  }
+
+  .kp-hidden-compat { position: absolute; width: 0; height: 0; overflow: hidden; opacity: 0; pointer-events: none; }
+</style>
+</head>
+<body>
+
+<button class="exit-native-btn" onclick="kpSetNative(false)">← Phone Frame</button>
+
+<div class="kp-stage-shell">
+  <div class="kp-phone-shell" id="kpPhoneShell">
+    <div class="kp-phone-screen">
+
+      <div class="android-status">
+        <span id="kpClock">9:41</span>
+        <div class="punch-hole"></div>
+        <div class="status-right">
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M2 20h3v-5H2v5zm5 0h3v-9H7v9zm5 0h3V7h-3v13zm5 0h3V3h-3v17z"/></svg>
+          <svg viewBox="0 0 24 24" fill="currentColor"><path d="M16 7H4c-1.1 0-2 .9-2 2v6c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2v-1h2v-4h-2V9c0-1.1-.9-2-2-2zm0 8H4V9h12v6z"/><rect x="5.5" y="10.5" width="8.5" height="3" rx="0.8"/></svg>
+        </div>
+      </div>
+
+      <div class="app" id="appRoot">
+        <!-- 1. STUDIO TOP BAR -->
+        <header class="studio-topbar">
+          <div class="tb-left">
+            <button class="tb-icon" title="Back to KinePlot Home" onclick="kpBackHome()">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><polyline points="15 18 9 12 15 6"/></svg>
+            </button>
+            <button class="proj-title-btn" onclick="kpRenameProject()">
+              <div class="proj-title-txt" id="kpTitleTxt">KinePlot Board</div>
+              <div class="proj-sub-txt" id="kpMetaTxt">16:9 · 1080p · 3D V3</div>
+            </button>
+          </div>
+          <div class="tb-right">
+            <div class="mode-mini">
+              <button class="btn sm" id="mode2dBtn">2D</button>
+              <button class="btn sm active" id="mode3dBtn">3D</button>
+            </div>
+            <button class="tb-icon" id="undoBtn" title="Undo">↶</button>
+            <button class="tb-icon" id="redoBtn" title="Redo">↷</button>
+            <button class="export-cta" id="openExportBtn">Export ↑</button>
+          </div>
+        </header>
+
+        <!-- 2. CENTER LIVE ENGINE STAGE -->
+        <main class="stage-wrap" id="stageWrap">
+          <div class="stage-hud-top">
+            <div class="hud-pill">
+              <button class="btn sm cyan" id="toggleEditModeBtn">Cam View</button>
+              <button class="btn sm" id="lock2dBtn" title="2D Lock (Z-Depth + Camera Only)">2D Lock</button>
+              <button class="btn sm" id="guidesBtn">Guides</button>
+              <button class="btn sm" id="kpMultiBtn" onclick="kpToggleMulti()">Multi</button>
+            </div>
+            <div class="hud-pill">
+              <button class="btn sm active" id="toolSelectBtn" onclick="kpSetToolMode('select')">Select</button>
+              <button class="btn sm" id="toolPanBtn" onclick="kpSetToolMode('pan')">Pan</button>
+              <button class="btn sm" id="toolLinkBtn" onclick="kpSetToolMode('link')">Yarn</button>
+              <button class="btn sm" id="toolOrbitBtn" onclick="kpSetToolMode('orbit')">Orbit</button>
+              <button class="btn sm" id="toolLassoBtn" onclick="kpSetToolMode('lasso')">Lasso</button>
+            </div>
+          </div>
+
+          <div class="tool-banner" id="toolBanner"><span>YARN LINK: Tap Source → Tap Target</span><button type="button" class="tb-done" onclick="kpSetToolMode('select')">Done</button></div>
+          <canvas id="stageCanvas"></canvas>
+          <div class="stage-toast" id="stageToast"></div>
+
+          <!-- ON-STAGE 3D & TRANSFORM SCRUB DIAL -->
+          <div class="kp-dial-bar" id="kpDialBar">
+            <div class="kp-dial-top">
+              <span style="font-family:var(--font-mono);font-size:8.5px;color:var(--text-2);flex-shrink:0" id="kpDialTargetLbl">CAM</span>
+              <button class="kp-dial-tab active" data-dial="z" onclick="kpSetDialAxis('z')">Z-Depth</button>
+              <button class="kp-dial-tab" data-dial="rotX" onclick="kpSetDialAxis('rotX')">Pitch X°</button>
+              <button class="kp-dial-tab" data-dial="rotY" onclick="kpSetDialAxis('rotY')">Yaw Y°</button>
+              <button class="kp-dial-tab" data-dial="rot" onclick="kpSetDialAxis('rot')">Roll Z°</button>
+              <button class="kp-dial-tab" data-dial="scale" onclick="kpSetDialAxis('scale')">Scale %</button>
+              <button class="btn sm cyan" style="margin-left:auto" onclick="kpDialKeyframe()">◆ KF</button>
+              <button class="btn sm" onclick="kpDialResetAxis()">↺ 0</button>
+              <button class="btn sm" onclick="kpToggleDial(false)">✕</button>
+            </div>
+            <div class="kp-dial-row">
+              <button class="btn sm" onclick="kpDialStep(-1)">−</button>
+              <input type="range" id="kpDialRange" min="-1200" max="1200" step="1" value="0" />
+              <button class="btn sm" onclick="kpDialStep(1)">+</button>
+              <span class="kp-dial-val" id="kpDialVal">0</span>
+            </div>
+          </div>
+
+          <!-- CONTEXTUAL SELECTION PILL BAR -->
+          <div class="kp-context-bar" id="kpContextBar">
+            <span class="kp-ctx-tag" id="kpCtxTag">1 Selected</span>
+            <button class="btn sm cyan" onclick="kpOpenSelectionQuickEdit()">Quick</button>
+            <button class="btn sm" onclick="kpToggleDial()">Dial</button>
+            <button class="btn sm amber" id="kpCtxGroupBtn" style="display:none" onclick="kpCtxAction('group')">Group</button>
+            <button class="btn sm" id="kpCtxUngroupBtn" style="display:none" onclick="kpCtxAction('ungroup')">Ungroup</button>
+            <button class="btn sm" id="kpCtxAlignBtn" style="display:none" onclick="kpCtxAction('alignEnds')">Align</button>
+            <button class="btn sm" id="kpCtxMoveGrpBtn" style="display:none" onclick="kpToggleMoveGroup()">Move Grp</button>
+            <button class="btn sm amber" id="kpCtxSplitBtn" onclick="kpCtxAction('split')">Split</button>
+            <button class="btn sm" id="kpCtxDupBtn" onclick="kpCtxAction('dup')">Dup</button>
+            <button class="btn sm" onclick="kpOpenTray('edit')">Inspect</button>
+            <button class="btn sm" style="color:#FCA5A5" onclick="kpCtxAction('del')">Del</button>
+          </div>
+
+          <div class="stage-hud-bottom">
+            <div style="display:flex;gap:4px;">
+              <button class="btn sm cyan" id="addKfQuickBtn">◆ Cam</button>
+              <button class="btn sm" id="addElKfQuickBtn">◆ El</button>
+              <button class="btn sm" id="autoKfBtn">● Auto</button>
+              <button class="btn sm" id="kpPinchModeBtn" onclick="kpCyclePinchMode()">Pinch: Zoom</button>
+              <button class="btn sm" id="kpDialToggleBtn" onclick="kpToggleDial()">3D Dial</button>
+            </div>
+            <div style="display:flex;gap:4px;align-items:center;">
+              <button class="btn sm" id="frameSelectedBtn" title="Focus Selected">Focus</button>
+              <button class="btn sm" id="resetCamBtn" title="Wide Shot"><span id="hudCamStats">1.00×</span></button>
+            </div>
+          </div>
+        </main>
+
+        <!-- 3. REAL 3D V3 MULTI-TRACK TIMELINE -->
+        <section class="timeline-panel">
+          <div class="tl-transport">
+            <div class="tl-grp">
+              <button class="btn sm primary" id="playBtn">▶</button>
+              <button class="btn sm" id="stopBtn" title="0:00">⏮</button>
+              <button class="btn sm" id="stepBackBtn">◀</button>
+              <button class="btn sm" id="stepFwdBtn">▶</button>
+              <div class="timecode" id="timecodeDisplay">00:00.00 / 00:12.00</div>
+              <input type="number" id="durationInput" value="12" min="3" max="3600" step="1" title="Duration (seconds)" />
+            </div>
+            <div class="tl-grp">
+              <button class="btn sm active" id="loopBtn" title="Loop">Loop</button>
+              <button class="btn sm" id="liveEditBtn" title="Live Edit">Live</button>
+              <button class="btn sm" id="tlZoomOutBtn">−</button>
+              <button class="btn sm" id="tlZoomFitBtn">Fit</button>
+              <button class="btn sm" id="tlZoomInBtn">+</button>
+              <button class="btn sm" onclick="document.querySelector('.tl-body').classList.toggle('compact-tl')" title="Compact Timeline">⇕</button>
+            </div>
+          </div>
+
+          <div class="tl-ribbon">
+            <button class="btn sm" id="tlAddVoBtn" style="border-color:rgba(34,197,94,0.45);color:#86EFAC;background:rgba(34,197,94,0.12)">+ VO</button>
+            <input type="file" id="voFileInput" accept="audio/*" style="display:none" />
+            <button class="btn sm" id="tlAddMusicBtn" style="border-color:rgba(168,85,247,0.55);color:#E9D5FF;background:rgba(168,85,247,0.18)">+ Music</button>
+            <button class="btn sm" id="tlAddMusicTrackBtn" style="border-color:rgba(168,85,247,0.4);color:#C084FC;background:rgba(168,85,247,0.08)">+ Track</button>
+            <input type="file" id="musicFileInput" accept="audio/*" multiple style="display:none" />
+            <button class="btn sm" id="kpTlLassoBtn" onclick="kpToggleTlLasso()">Box</button>
+            <button class="btn sm amber" id="tlSplitBtn">Split</button>
+            <button class="btn sm" id="tlCutBtn">Cut</button>
+            <button class="btn sm" id="tlCopyBtn">Copy</button>
+            <button class="btn sm" id="tlPasteBtn">Paste</button>
+            <button class="btn sm amber" id="tlGroupBtn">Group</button>
+            <button class="btn sm" id="tlUngroupBtn">Ungroup</button>
+            <button class="btn sm cyan" id="tlAddKfBtn">◆ +Cam KF</button>
+            <button class="btn sm" id="tlDelKfBtn">✕ Del KF</button>
+            <button class="btn sm amber" id="choreographBtn">Auto Seq</button>
+          </div>
+
+          <div class="tl-body">
+            <div class="tl-labels" id="tlLabels"></div>
+            <div class="tl-tracks" id="tlTracks">
+              <div class="tl-inner" id="tlInner">
+                <div class="tl-ruler" id="tlRuler"></div>
+                <div id="tlRows"></div>
+                <div class="tl-marquee" id="tlMarquee"></div>
+                <div class="playhead" id="playhead"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 4. PRO NON-OCCLUDING SPLIT-DECK EDITING STUDIO -->
+        <div class="kp-tray" id="kpTray">
+          <div class="kp-deck-grab" id="kpDeckGrab" title="Swipe up to expand / down for Timeline"></div>
+          <div class="kp-tray-head">
+            <div class="kp-tray-title-wrap">
+              <span class="kp-tray-ico" id="kpTrayIco">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+              </span>
+              <div class="kp-tray-title" id="kpTrayTitle">Element Studio</div>
+            </div>
+            <div class="kp-tray-actions">
+              <button class="kp-deck-play" id="kpDeckPlayBtn" onclick="document.getElementById('playBtn')?.click()" title="Play / Pause Preview">
+                <span id="kpDeckPlayGlyph">▶</span>
+                <span id="kpDeckTime">00:00.0</span>
+              </button>
+              <button class="kp-deck-tl-btn" onclick="kpCloseTray()" title="Switch back to Timeline">Timeline</button>
+              <button class="kp-deck-icon-btn" id="kpDeckExpandBtn" onclick="kpToggleDeckExpand()" title="Expand / Split Height">⤢</button>
+              <button class="kp-deck-icon-btn" onclick="kpCloseTray()" title="Close Deck">×</button>
+            </div>
+          </div>
+
+          <!-- CONTEXTUAL SUB-TAB PILL RIBBON -->
+          <div class="kp-subtab-bar" id="kpSubtabBar"></div>
+
+          <div class="kp-tray-body" id="kpTrayBody">
+
+            <!-- PANE A: PRO CATEGORIZED ASSET & MEDIA BROWSER -->
+            <div class="kp-pane" id="kpPane-add">
+              <div class="palette-grid" id="kpPaletteGrid">
+                <div class="palette-item" data-add="photo" data-cat="evidence">
+                  <div class="kp-tile-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg></div>
+                  <div class="kp-tile-meta"><b>Polaroid</b><small>Framed photo</small></div>
+                </div>
+                <div class="palette-item" data-add="suspect" data-cat="evidence">
+                  <div class="kp-tile-ico crimson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
+                  <div class="kp-tile-meta"><b>Suspect</b><small>Profile card</small></div>
+                </div>
+                <div class="palette-item" data-add="dossier" data-cat="evidence">
+                  <div class="kp-tile-ico amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></div>
+                  <div class="kp-tile-meta"><b>Dossier</b><small>Case report</small></div>
+                </div>
+                <div class="palette-item" data-add="newspaper" data-cat="evidence">
+                  <div class="kp-tile-ico amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"/><path d="M10 6h8"/><path d="M10 10h8"/><path d="M10 14h4"/></svg></div>
+                  <div class="kp-tile-meta"><b>Press Clip</b><small>Headline tear</small></div>
+                </div>
+                <div class="palette-item" data-add="map" data-cat="evidence">
+                  <div class="kp-tile-ico emerald"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg></div>
+                  <div class="kp-tile-meta"><b>Map Intel</b><small>GPS sector</small></div>
+                </div>
+                <div class="palette-item" data-add="image" data-cat="media">
+                  <div class="kp-tile-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="m3 16 5-5 4 4 5-6 4 5"/></svg></div>
+                  <div class="kp-tile-meta"><b>Clean Image</b><small>Borderless PNG</small></div>
+                </div>
+                <div class="palette-item" data-add="video" data-cat="media">
+                  <div class="kp-tile-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="15" height="16" rx="2.5"/><polygon points="17 9 22 6 22 18 17 15 17 9"/></svg></div>
+                  <div class="kp-tile-meta"><b>Video Clip</b><small>Motion footage</small></div>
+                </div>
+                <div class="palette-item" data-add="wiretap" data-cat="media">
+                  <div class="kp-tile-ico emerald"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12h3l2-6 4 12 3-8 2 4h6"/></svg></div>
+                  <div class="kp-tile-meta"><b>Wiretap</b><small>Waveform card</small></div>
+                </div>
+                <div class="palette-item" data-add="text" data-cat="markup">
+                  <div class="kp-tile-ico amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg></div>
+                  <div class="kp-tile-meta"><b>Kinetic Text</b><small>25 title styles</small></div>
+                </div>
+                <div class="palette-item" data-add="sticky" data-cat="markup">
+                  <div class="kp-tile-ico amber"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15.5 3H5a2 2 0 0 0-2 2v14c0 1.1.9 2 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3Z"/><polyline points="15 3 15 9 21 9"/></svg></div>
+                  <div class="kp-tile-meta"><b>Sticky Note</b><small>Handwritten</small></div>
+                </div>
+                <div class="palette-item" data-add="stamp" data-cat="markup">
+                  <div class="kp-tile-ico crimson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="14" width="18" height="6" rx="1.5"/><path d="M9 14V8a3 3 0 0 1 6 0v6"/></svg></div>
+                  <div class="kp-tile-meta"><b>Ink Stamp</b><small>Classified seal</small></div>
+                </div>
+                <div class="palette-item" data-add="marker" data-cat="markup">
+                  <div class="kp-tile-ico crimson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></svg></div>
+                  <div class="kp-tile-meta"><b>Red Marker</b><small>Circle / arrow</small></div>
+                </div>
+                <div class="palette-item" data-add="shape3d" data-cat="3d">
+                  <div class="kp-tile-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="M2 7v10"/><path d="M22 7v10"/><path d="M12 12v10"/></svg></div>
+                  <div class="kp-tile-meta"><b>3D Shapes</b><small>20 meshes</small></div>
+                </div>
+                <div class="palette-item" data-add="connector" data-cat="3d">
+                  <div class="kp-tile-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="18" r="3"/><circle cx="18" cy="6" r="3"/><path d="M8.5 15.5 15.5 8.5"/></svg></div>
+                  <div class="kp-tile-meta"><b>Connector</b><small>Smart snap line</small></div>
+                </div>
+                <div class="palette-item" id="quickLinkBtn" data-cat="3d">
+                  <div class="kp-tile-ico crimson"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6c4 8 12-4 16 12"/><circle cx="4" cy="6" r="2.5"/><circle cx="20" cy="18" r="2.5"/></svg></div>
+                  <div class="kp-tile-meta"><b>Yarn Thread</b><small>Physics string</small></div>
+                </div>
+              </div>
+
+              <div class="kp-import-bar">
+                <div class="kp-import-card" id="photoUploadZone">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                  <span>Import Photo</span>
+                  <input type="file" id="quickImgInput" accept="image/*" style="display:none" />
+                </div>
+                <div class="kp-import-card" onclick="kpCloseTray();document.getElementById('voFileInput').click()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#4ADE80" stroke-width="2"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/></svg>
+                  <span>Voiceover</span>
+                </div>
+                <div class="kp-import-card" onclick="kpCloseTray();document.getElementById('musicFileInput').click()">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="#C084FC" stroke-width="2"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>
+                  <span>Music Track</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- PANE B: REAL ENGINE INSPECTOR (AUTOMATICALLY SUB-TABBED & ENHANCED!) -->
+            <div class="kp-pane" id="kpPane-inspector">
+              <div class="tabs">
+                <div class="tab active" data-tab="element">Element</div>
+                <div class="tab" data-tab="board">Board & FX</div>
+                <div class="tab" data-tab="camera">Camera & SFX</div>
+              </div>
+              <div id="inspectorBody"></div>
+            </div>
+
+            <!-- PANE C: REAL SCENE LAYERS -->
+            <div class="kp-pane" id="kpPane-layers">
+              <div style="display:flex;align-items:center;justify-content:space-between;font-family:var(--font-mono);font-size:9.5px;color:var(--text-2);margin-bottom:8px;">
+                <span>SCENE STACK (<span id="layerCount">0</span>)</span>
+                <button class="btn sm cyan" onclick="kpOpenTray('add')">+ Add Layer</button>
+              </div>
+              <div class="layer-list" id="layerList"></div>
+            </div>
+
+            <!-- PANE D: PRO STUDIO PROJECT, SPECS & TEMPLATES (ZERO NATIVE DROPDOWNS!) -->
+            <div class="kp-pane" id="kpPane-project">
+              <!-- Hidden real engine controls kept 100% wired underneath -->
+              <div style="display:none">
+                <select id="templateSelect">
+                  <option value="truecrime">1. True Crime Conspiracy Web</option>
+                  <option value="heist">2. Follow The Money (Heist)</option>
+                  <option value="coldwar">3. Cold War Classified Dossier</option>
+                  <option value="editorial">4. Documentary Essay (Vox Style)</option>
+                  <option value="viral916">5. 9:16 Viral Hook (Shorts/Reels)</option>
+                  <option value="fraud">6. Tech Startup Fraud & Leak</option>
+                  <option value="coldcase">7. Unsolved Cold Case File</option>
+                  <option value="cyber">8. Cyber Espionage / Darknet</option>
+                  <option value="archive">9. 1924 Historical Secret Archive</option>
+                  <option value="monopoly">10. Corporate Monopoly Power Web</option>
+                  <option value="showcase3d">11. 3D Master Showcase (10s All-FX)</option>
+                  <option value="trailer">12. Official Studio Trailer (15s Epic 3D)</option>
+                  <option value="blank">Blank Canvas</option>
+                </select>
+                <button id="loadTemplateBtn">Load</button>
+                <select id="aspectSelect">
+                  <option value="16:9">16:9 Doc</option>
+                  <option value="9:16">9:16 Reels</option>
+                  <option value="1:1">1:1 Square</option>
+                  <option value="21:9">21:9 Cinema</option>
+                  <option value="4:5">4:5 Portrait</option>
+                </select>
+                <select id="resSelect">
+                  <option value="720">720p HD</option>
+                  <option value="1080" selected>1080p HD</option>
+                  <option value="1440">1440p 2K</option>
+                  <option value="2160">4K UHD</option>
+                </select>
+                <select id="fpsSelect">
+                  <option value="24">24 fps</option>
+                  <option value="30" selected>30 fps</option>
+                  <option value="60">60 fps</option>
+                </select>
+                <select id="previewQualSelect">
+                  <option value="auto" selected>Auto</option>
+                  <option value="smooth">Smooth</option>
+                  <option value="original">Original</option>
+                </select>
+              </div>
+
+              <!-- SUB-PANE 1: CANVAS & OUTPUT SPECS -->
+              <div class="kp-proj-sub" id="kpProjSub-specs">
+                <div class="sec-title"><span>Aspect Ratio Framing</span><span id="kpProjRatioReadout" style="color:var(--cyan)">16:9</span></div>
+                <div class="kp-ratio-row" id="kpRatioCards">
+                  <button type="button" class="kp-ratio-card active" data-val="16:9" onclick="kpPickSelect('aspectSelect','16:9')">
+                    <div class="kp-rbox" style="width:28px;height:16px"></div><b>16:9</b>
+                  </button>
+                  <button type="button" class="kp-ratio-card" data-val="9:16" onclick="kpPickSelect('aspectSelect','9:16')">
+                    <div class="kp-rbox" style="width:14px;height:25px"></div><b>9:16</b>
+                  </button>
+                  <button type="button" class="kp-ratio-card" data-val="1:1" onclick="kpPickSelect('aspectSelect','1:1')">
+                    <div class="kp-rbox" style="width:20px;height:20px"></div><b>1:1</b>
+                  </button>
+                  <button type="button" class="kp-ratio-card" data-val="21:9" onclick="kpPickSelect('aspectSelect','21:9')">
+                    <div class="kp-rbox" style="width:32px;height:14px"></div><b>21:9</b>
+                  </button>
+                  <button type="button" class="kp-ratio-card" data-val="4:5" onclick="kpPickSelect('aspectSelect','4:5')">
+                    <div class="kp-rbox" style="width:18px;height:23px"></div><b>4:5</b>
+                  </button>
+                </div>
+
+                <div class="field">
+                  <label>Master Output Resolution <span class="val" id="kpProjResReadout">1080p FHD</span></label>
+                  <div class="kp-seg" data-sync-select="resSelect">
+                    <button type="button" class="kp-seg-btn" data-val="720" onclick="kpPickSelect('resSelect','720')">720p HD</button>
+                    <button type="button" class="kp-seg-btn active accent" data-val="1080" onclick="kpPickSelect('resSelect','1080')">1080p FHD</button>
+                    <button type="button" class="kp-seg-btn" data-val="1440" onclick="kpPickSelect('resSelect','1440')">1440p 2K</button>
+                    <button type="button" class="kp-seg-btn" data-val="2160" onclick="kpPickSelect('resSelect','2160')">2160p 4K</button>
+                  </div>
+                </div>
+
+                <div class="row2">
+                  <div class="field">
+                    <label>Frame Rate</label>
+                    <div class="kp-seg" data-sync-select="fpsSelect">
+                      <button type="button" class="kp-seg-btn" data-val="24" onclick="kpPickSelect('fpsSelect','24')">24</button>
+                      <button type="button" class="kp-seg-btn active accent" data-val="30" onclick="kpPickSelect('fpsSelect','30')">30 fps</button>
+                      <button type="button" class="kp-seg-btn" data-val="60" onclick="kpPickSelect('fpsSelect','60')">60</button>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <label>Viewport Quality</label>
+                    <div class="kp-seg" data-sync-select="previewQualSelect">
+                      <button type="button" class="kp-seg-btn active" data-val="auto" onclick="kpPickSelect('previewQualSelect','auto')">Auto</button>
+                      <button type="button" class="kp-seg-btn" data-val="smooth" onclick="kpPickSelect('previewQualSelect','smooth')">Fast</button>
+                      <button type="button" class="kp-seg-btn" data-val="original" onclick="kpPickSelect('previewQualSelect','original')">Full</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- SUB-PANE 2: VISUAL DOCUMENTARY TEMPLATES -->
+              <div class="kp-proj-sub kp-sec-hidden" id="kpProjSub-templates">
+                <div class="kp-tpl-grid" id="kpProjTplGrid"></div>
+              </div>
+
+              <!-- SUB-PANE 3: SAVE, BACKUP & FRAME CAPTURE -->
+              <div class="kp-proj-sub kp-sec-hidden" id="kpProjSub-backup">
+                <div class="kp-act-grid">
+                  <button type="button" class="kp-act-card" id="autoSaveBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="#4ADE80" stroke-width="2.1"><path d="M12 22c5.523 0 10-4.477 10-10S17.523 2 12 2 2 6.477 2 12s4.477 10 10 10z"/><polyline points="9 12 11 14 15 10"/></svg>
+                    <div><b>Auto-Save</b><small>Device IndexedDB</small></div>
+                  </button>
+                  <button type="button" class="kp-act-card" id="exportPngBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="12" cy="13" r="4"/><line x1="8" y1="6" x2="8.01" y2="6"/></svg>
+                    <div><b>PNG Still</b><small>Full-res frame</small></div>
+                  </button>
+                  <button type="button" class="kp-act-card" id="saveProjBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                    <div><b>Export .json</b><small>Portable backup</small></div>
+                  </button>
+                  <button type="button" class="kp-act-card" id="loadProjBtn">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+                    <div><b>Import .json</b><small>Restore board</small></div>
+                  </button>
+                </div>
+                <input type="file" id="projFileInput" accept=".json" style="display:none" />
+                <button type="button" class="btn" style="width:100%;justify-content:center;padding:9px;" onclick="kpBackHome()">← Save &amp; Return to KinePlot Hub</button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- 5. 6-TOOL BOTTOM DOCK -->
+        <nav class="studio-dock" aria-label="Studio Tools">
+          <button class="tool-btn" data-kp-tray="add" onclick="kpToggleTray('add')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>
+            <span>Add</span>
+          </button>
+          <button class="tool-btn" data-kp-tray="edit" onclick="kpToggleTray('edit')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            <span>Edit</span>
+          </button>
+          <button class="tool-btn" data-kp-tray="board" onclick="kpToggleTray('board')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 8l6.5-3.5"/><path d="M12 13l7.5-4"/></svg>
+            <span>Board FX</span>
+          </button>
+          <button class="tool-btn" data-kp-tray="camera" onclick="kpToggleTray('camera')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2.5"/></svg>
+            <span>Camera</span>
+          </button>
+          <button class="tool-btn" data-kp-tray="layers" onclick="kpToggleTray('layers')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+            <span>Layers</span>
+          </button>
+          <button class="tool-btn" data-kp-tray="project" onclick="kpToggleTray('project')">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>
+            <span>Project</span>
+          </button>
+        </nav>
+        <div class="android-gesture"></div>
+
+        <!-- 6. PRO BROADCAST EXPORT SHEET (SEGMENTED PILLS — ZERO DROPDOWNS!) -->
+        <div class="modal-backdrop" id="exportModal">
+          <div class="modal">
+            <h3><span>Export Master Video</span><button class="btn sm" id="closeExportBtn">✕</button></h3>
+            <div class="export-badge" id="exportEngineBadge">⚡ Engine Ready</div>
+
+            <!-- Hidden real selects synced 100% with segmented pills -->
+            <div style="display:none">
+              <select id="exportRenderMode"><option value="2d">2D Flat</option><option value="3d">3D Camera</option></select>
+              <select id="exportSpeedMode"><option value="fast" selected>Fast</option><option value="quality">Quality</option></select>
+              <select id="exportFormat"><option value="mp4" selected>MP4</option><option value="webm">WebM</option></select>
+              <select id="exportRes"><option value="720">720</option><option value="1080" selected>1080</option><option value="1440">1440</option><option value="2160">2160</option></select>
+              <select id="exportFps"><option value="24">24</option><option value="30" selected>30</option><option value="60">60</option></select>
+              <select id="exportBitrate">
+                <option value="80000000">80M</option><option value="50000000">50M</option><option value="30000000">30M</option>
+                <option value="18000000" selected>18M</option><option value="10000000">10M</option><option value="5000000">5M</option>
+              </select>
+              <select id="exportAudioMode"><option value="sfx">SFX + VO + Music</option><option value="silent">Silent</option></select>
+              <select id="exportRangeMode"><option value="full">Full</option><option value="section">Section</option></select>
+            </div>
+
+            <div id="exportSummary" style="background:#0A0C10;padding:8px 10px;border-radius:9px;border:1px solid var(--border);font-family:var(--font-mono);color:var(--cyan);font-size:10px;margin-bottom:9px"></div>
+
+            <div class="row2">
+              <div class="field">
+                <label>Render Space</label>
+                <div class="kp-seg" data-sync-select="exportRenderMode">
+                  <button type="button" class="kp-seg-btn" data-val="2d" onclick="kpPickSelect('exportRenderMode','2d')">2D Flat</button>
+                  <button type="button" class="kp-seg-btn active accent" data-val="3d" onclick="kpPickSelect('exportRenderMode','3d')">3D Camera</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Format</label>
+                <div class="kp-seg" data-sync-select="exportFormat">
+                  <button type="button" class="kp-seg-btn active accent" data-val="mp4" onclick="kpPickSelect('exportFormat','mp4')">MP4 H.264</button>
+                  <button type="button" class="kp-seg-btn" data-val="webm" onclick="kpPickSelect('exportFormat','webm')">WebM VP9</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Resolution</label>
+              <div class="kp-seg" data-sync-select="exportRes">
+                <button type="button" class="kp-seg-btn" data-val="720" onclick="kpPickSelect('exportRes','720')">720p</button>
+                <button type="button" class="kp-seg-btn active accent" data-val="1080" onclick="kpPickSelect('exportRes','1080')">1080p FHD</button>
+                <button type="button" class="kp-seg-btn" data-val="1440" onclick="kpPickSelect('exportRes','1440')">1440p 2K</button>
+                <button type="button" class="kp-seg-btn" data-val="2160" onclick="kpPickSelect('exportRes','2160')">4K UHD</button>
+              </div>
+            </div>
+
+            <div class="row2">
+              <div class="field">
+                <label>Frame Rate</label>
+                <div class="kp-seg" data-sync-select="exportFps">
+                  <button type="button" class="kp-seg-btn" data-val="24" onclick="kpPickSelect('exportFps','24')">24</button>
+                  <button type="button" class="kp-seg-btn active accent" data-val="30" onclick="kpPickSelect('exportFps','30')">30 fps</button>
+                  <button type="button" class="kp-seg-btn" data-val="60" onclick="kpPickSelect('exportFps','60')">60</button>
+                </div>
+              </div>
+              <div class="field">
+                <label>Audio Bus</label>
+                <div class="kp-seg" data-sync-select="exportAudioMode">
+                  <button type="button" class="kp-seg-btn active accent" data-val="sfx" onclick="kpPickSelect('exportAudioMode','sfx')">Full Mix</button>
+                  <button type="button" class="kp-seg-btn" data-val="silent" onclick="kpPickSelect('exportAudioMode','silent')">Silent</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Target Bitrate &amp; Encoder Profile</label>
+              <div class="kp-seg" data-sync-select="exportBitrate" style="margin-bottom:6px">
+                <button type="button" class="kp-seg-btn" data-val="5000000" onclick="kpPickSelect('exportBitrate','5000000')">5M</button>
+                <button type="button" class="kp-seg-btn" data-val="10000000" onclick="kpPickSelect('exportBitrate','10000000')">10M</button>
+                <button type="button" class="kp-seg-btn active accent" data-val="18000000" onclick="kpPickSelect('exportBitrate','18000000')">18M</button>
+                <button type="button" class="kp-seg-btn" data-val="30000000" onclick="kpPickSelect('exportBitrate','30000000')">30M</button>
+                <button type="button" class="kp-seg-btn" data-val="50000000" onclick="kpPickSelect('exportBitrate','50000000')">50M</button>
+                <button type="button" class="kp-seg-btn" data-val="80000000" onclick="kpPickSelect('exportBitrate','80000000')">80M</button>
+              </div>
+              <div class="kp-seg" data-sync-select="exportSpeedMode">
+                <button type="button" class="kp-seg-btn active" data-val="fast" onclick="kpPickSelect('exportSpeedMode','fast')">Fast Zero-Drop H.264</button>
+                <button type="button" class="kp-seg-btn" data-val="quality" onclick="kpPickSelect('exportSpeedMode','quality')">High Profile Master</button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label>Timeline Range</label>
+              <div class="row3" style="margin-bottom:6px">
+                <div class="kp-seg" data-sync-select="exportRangeMode">
+                  <button type="button" class="kp-seg-btn active" data-val="full" onclick="kpPickSelect('exportRangeMode','full')">Full</button>
+                  <button type="button" class="kp-seg-btn" data-val="section" onclick="kpPickSelect('exportRangeMode','section')">Range</button>
+                </div>
+                <input type="number" id="exportInSec" min="0" max="3600" step="0.1" value="0" placeholder="In (s)" style="width:100%" />
+                <input type="number" id="exportOutSec" min="0.2" max="3600" step="0.1" value="12" placeholder="Out (s)" style="width:100%" />
+              </div>
+              <div id="exportRangeQuickRow" style="display:flex;gap:5px;flex-wrap:wrap">
+                <button class="btn sm" id="expSetInPlayhead">[ In = Playhead</button>
+                <button class="btn sm" id="expSetOutPlayhead">Out = Playhead ]</button>
+                <button class="btn sm cyan" id="expMatchSelected">Match Selected</button>
+              </div>
+            </div>
+
+            <div class="checkbox-row">
+              <span>Crash-Safe Checkpoint Resume (5+ min)</span>
+              <input type="checkbox" id="exportResumeEnabled" />
+            </div>
+            <div id="exportResumePrompt" style="display:none;background:rgba(244,162,97,0.12);border:1px solid rgba(244,162,97,0.5);border-radius:8px;padding:8px;margin:8px 0;font-size:10px;color:#ffd0a6">
+              <div id="exportResumePromptText" style="margin-bottom:6px;"></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap">
+                <button class="btn sm amber" id="resumeCrashedBtn">Resume</button>
+                <button class="btn sm cyan" id="startFreshBtn">Fresh</button>
+                <button class="btn sm" id="clearCkptBtn" style="margin-left:auto;color:#fca5a5">Discard</button>
+              </div>
+            </div>
+            <div class="progress-wrap"><div class="progress-bar" id="exportProgressBar"></div></div>
+            <div id="exportStatus" style="font-size:10px;color:var(--text-1);min-height:16px;margin-bottom:8px">Ready to render full timeline sequence.</div>
+            <div class="export-share-bar" id="exportShareBar">
+              <div style="font-size:10px;color:#86EFAC;font-weight:700" id="exportShareName">Saved to Exports Vault</div>
+              <div style="display:flex;gap:6px;">
+                <button class="btn sm cyan" id="exportShareNativeBtn" onclick="kpShareLastExport()">Share</button>
+                <button class="btn sm" id="exportSaveCopyBtn" onclick="kpSaveCopyLastExport()">Save Copy</button>
+              </div>
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              <button class="btn" id="cancelExportBtn">Cancel</button>
+              <button class="btn primary" id="startRenderBtn">● Render &amp; Save to Vault</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 7. QUICK EDIT BOTTOM SHEET BACKDROP & PANEL -->
+        <div class="qe-backdrop" id="quickEditBackdrop" onclick="window.__KP_ENGINE?.closeQuickEditMenu?.()"></div>
+        <div class="qe-panel" id="quickEditMenu"></div>
+
+        <!-- 8. CUSTOM PRO OPTION PICKER BOTTOM SHEET (ZERO NATIVE <SELECT> POPUPS!) -->
+        <div class="kp-picker-bg" id="kpPickerBg">
+          <div class="kp-picker-sheet">
+            <div class="kp-picker-head">
+              <div class="kp-picker-title" id="kpPickerTitle">Choose Option</div>
+              <button class="kp-deck-icon-btn" onclick="kpCloseSelectPicker()">✕</button>
+            </div>
+            <input type="text" class="kp-picker-search" id="kpPickerSearch" placeholder="Filter options..." style="display:none" />
+            <div class="kp-picker-grid" id="kpPickerGrid"></div>
+          </div>
+        </div>
+
+        <!-- 9. ANDROID MATERIAL PROMPT DIALOG -->
+        <div class="kp-dialog-bg" id="kpDialogBg">
+          <div class="kp-dialog">
+            <h4 id="kpDialogTitle">Rename Board</h4>
+            <input type="text" id="kpDialogInput" style="width:100%" />
+            <div class="kp-dialog-acts">
+              <button class="btn" id="kpDialogCancel">Cancel</button>
+              <button class="btn primary" id="kpDialogOk">Save</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="kp-hidden-compat">
+          <div id="leftTopPane"></div>
+          <div id="splitLeft"></div><div id="splitRight"></div><div id="splitBottom"></div><div id="splitLeftInner"></div>
+          <button id="resetLayoutBtn"></button>
+          <div id="modeDot"></div><span id="modeLabel"></span>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- DESKTOP COMPANION PANEL -->
+  <aside class="kp-desktop-panel">
+    <div>
+      <div class="dp-pill">● Pro Split-Deck Studio</div>
+      <h2 class="dp-h">KinePlot Studio</h2>
+      <p class="dp-p">Non-occluding Split-Deck Editing Studio with sub-tabbed inspectors, custom option sheets, tactile pill controls, and live uncovered 3D stage.</p>
+    </div>
+    <div>
+      <div class="dp-lbl">Device View</div>
+      <div class="dp-grid">
+        <button class="dp-btn active" id="kpSzPort" onclick="kpSetSize('port')">Portrait 394px</button>
+        <button class="dp-btn" id="kpSzLand" onclick="kpSetSize('land')">Landscape Pro</button>
+      </div>
+      <button class="dp-btn solid" style="margin-top:6px;" onclick="kpSetNative(true)">⛶ Full-Screen Mobile App</button>
+    </div>
+    <div>
+      <div class="dp-lbl">Studio Decks</div>
+      <div class="dp-grid">
+        <button class="dp-btn" onclick="kpOpenTray('add')">+ Add Assets</button>
+        <button class="dp-btn" onclick="kpOpenTray('edit')">Element Studio</button>
+        <button class="dp-btn" onclick="kpOpenTray('board')">Board &amp; Optics</button>
+        <button class="dp-btn" onclick="kpOpenTray('camera')">3D Camera Rig</button>
+        <button class="dp-btn" onclick="kpOpenTray('layers')">Scene Stack</button>
+        <button class="dp-btn" onclick="kpOpenTray('project')">Project &amp; Specs</button>
+      </div>
+    </div>
+    <div>
+      <button class="dp-btn solid" onclick="kpBackHome()">← Save &amp; Back to Outer Hub</button>
+    </div>
+    <div class="dp-note">
+      <strong>Pro Studio UX:</strong> Opening any deck docks cleanly in the lower workspace so 100% of the live board stays visible above. Swipe the deck handle up to expand, or tap Timeline to switch back.
+    </div>
+  </aside>
+</div>
+
+<!-- KINEPLOT PRO STUDIO CONTROLLER + TOUCH ENGINES (RUNS BEFORE ENGINE) -->
+<script>
+window.__KP_MOBILE_SHELL = true;
+window.__KP_CANVAS_SUBTOOL = 'select';
+window.__KP_MOVE_GROUP_MODE = false;
+
+function haptic(ms = 12) {
+  try { if (navigator.vibrate) navigator.vibrate(ms); } catch (_) {}
+}
+
+(function initKinePlotParams() {
+  const sp = new URLSearchParams(location.search);
+  const pid = sp.get('projectId') || '';
+  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint' };
+  window.__KP_PARAMS = {
+    projectId: pid,
+    title: sp.get('title') || 'KinePlot Board',
+    engine: sp.get('engine') || '',
+    ratio: sp.get('ratio') || '',
+    res: sp.get('res') || '',
+    fps: sp.get('fps') || '',
+    template: sp.get('template') || '',
+    surface: surfaceMap[sp.get('theme') || ''] || '',
+    forceNew: sp.get('isNew') === '1'
+  };
+  window.__KP_SAVE_KEY = pid ? ('kp_' + pid) : 'autosave';
+  if (sp.get('app') === '1') document.body.classList.add('mobile-native');
+  const now = new Date();
+  const clk = document.getElementById('kpClock');
+  if (clk) clk.textContent = (now.getHours() % 12 || 12) + ':' + String(now.getMinutes()).padStart(2, '0');
+  const tEl = document.getElementById('kpTitleTxt');
+  if (tEl) tEl.textContent = window.__KP_PARAMS.title;
+})();
+
+/* =========================================================
+   ANDROID MATERIAL DIALOG (REPLACES PROMPT/CONFIRM)
+   ========================================================= */
+window.__KP_PROMPT = function kpPromptModal(title, initialVal = '') {
+  return new Promise((resolve) => {
+    const bg = document.getElementById('kpDialogBg');
+    const tit = document.getElementById('kpDialogTitle');
+    const inp = document.getElementById('kpDialogInput');
+    const btnOk = document.getElementById('kpDialogOk');
+    const btnCan = document.getElementById('kpDialogCancel');
+    if (!bg || !inp) { resolve(null); return; }
+    tit.textContent = title || 'Edit Value';
+    inp.value = initialVal || '';
+    bg.classList.add('show');
+    kpPushBackState('dialog');
+    setTimeout(() => { inp.focus(); inp.select(); }, 30);
+
+    const cleanup = (val) => {
+      bg.classList.remove('show');
+      btnOk.onclick = null; btnCan.onclick = null; inp.onkeydown = null; bg.onclick = null;
+      resolve(val);
+    };
+    btnOk.onclick = () => cleanup(inp.value);
+    btnCan.onclick = () => cleanup(null);
+    bg.onclick = (e) => { if (e.target === bg) cleanup(null); };
+    inp.onkeydown = (e) => {
+      if (e.key === 'Enter') cleanup(inp.value);
+      else if (e.key === 'Escape') cleanup(null);
+    };
+  });
+};
+
+async function kpRenameProject() {
+  const cur = document.getElementById('kpTitleTxt').textContent;
+  const next = await window.__KP_PROMPT('Rename KinePlot Project', cur);
+  if (next && next.trim()) {
+    document.getElementById('kpTitleTxt').textContent = next.trim();
+    window.__KP_PARAMS.title = next.trim();
+    kpSyncHubMetadata();
+  }
+}
+
+/* =========================================================
+   UNIVERSAL PRO OPTION PICKER SHEET (ZERO NATIVE <SELECT>!)
+   ========================================================= */
+let kpActiveSelectEl = null;
+
+function kpCleanLabel(txt) {
+  return String(txt || '').replace(/^[\\u{1F300}-\\u{1FAFF}\\u{2600}-\\u{27BF}\\u{FE0F}\\s•—-]+/u, '').trim() || String(txt || '').trim();
+}
+
+function kpOpenSelectPicker(sel) {
+  if (!sel || sel.disabled) return;
+  kpActiveSelectEl = sel;
+  haptic(10);
+  const bg = document.getElementById('kpPickerBg');
+  const titleEl = document.getElementById('kpPickerTitle');
+  const searchEl = document.getElementById('kpPickerSearch');
+  const grid = document.getElementById('kpPickerGrid');
+  if (!bg || !grid) return;
+
+  const fieldLbl = sel.closest('.field')?.querySelector('label')?.childNodes[0]?.textContent?.trim()
+    || sel.getAttribute('title')
+    || 'Choose Option';
+  titleEl.textContent = kpCleanLabel(fieldLbl);
+
+  const opts = Array.from(sel.options).filter(o => o.value !== '' || o.textContent.trim() !== '');
+  const longText = opts.some(o => o.textContent.trim().length > 22);
+  grid.classList.toggle('single-col', longText || opts.length <= 4);
+
+  const renderOpts = (query = '') => {
+    const q = query.trim().toLowerCase();
+    grid.innerHTML = '';
+    opts.forEach(opt => {
+      const rawTxt = opt.textContent.trim();
+      if (q && !rawTxt.toLowerCase().includes(q)) return;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      const isAct = sel.value === opt.value;
+      btn.className = 'kp-picker-opt' + (isAct ? ' active' : '');
+      const labelSpan = document.createElement('span');
+      labelSpan.style.overflow = 'hidden';
+      labelSpan.style.textOverflow = 'ellipsis';
+      labelSpan.textContent = rawTxt;
+      const chk = document.createElement('span');
+      chk.className = 'kp-picker-chk';
+      chk.textContent = '✓';
+      btn.appendChild(labelSpan);
+      btn.appendChild(chk);
+      btn.onclick = () => {
+        haptic(10);
+        sel.value = opt.value;
+        sel.dispatchEvent(new Event('input', { bubbles: true }));
+        sel.dispatchEvent(new Event('change', { bubbles: true }));
+        kpCloseSelectPicker();
+        kpSyncProjectPills();
+        kpSyncExportPills();
+      };
+      grid.appendChild(btn);
+    });
+  };
+
+  if (opts.length > 8) {
+    searchEl.style.display = 'block';
+    searchEl.value = '';
+    searchEl.oninput = () => renderOpts(searchEl.value);
+  } else {
+    searchEl.style.display = 'none';
+    searchEl.oninput = null;
+  }
+
+  renderOpts('');
+  bg.classList.add('show');
+  kpPushBackState('picker');
+}
+
+function kpCloseSelectPicker() {
+  kpActiveSelectEl = null;
+  document.getElementById('kpPickerBg')?.classList.remove('show');
+}
+
+function kpPickSelect(selectId, val) {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  haptic(10);
+  sel.value = String(val);
+  sel.dispatchEvent(new Event('input', { bubbles: true }));
+  sel.dispatchEvent(new Event('change', { bubbles: true }));
+  kpSyncProjectPills();
+  kpSyncExportPills();
+  if (window.__KP_ENGINE) {
+    const es = window.__KP_ENGINE.getState();
+    const m = document.getElementById('kpMetaTxt');
+    if (m && es) m.textContent = es.aspect + ' · ' + es.resHeight + 'p · ' + (es.studioMode || '3d').toUpperCase();
+  }
+}
+
+/* =========================================================
+   PRO STUDIO DECKS, SUB-TABS & INSPECTOR ENHANCER
+   ========================================================= */
+let kpActiveTray = null;
+let kpDeckExpanded = false;
+let kpMultiMode = false;
+let kpTlLassoMode = false;
+let kpPinchMode = 'zoom';
+let kpDialOpen = false;
+let kpDialAxis = 'z';
+let kpDialBaselinePose = null;
+
+const kpSubTabState = {
+  add: 'all',
+  layers: 'all',
+  project: 'specs',
+  element: 0,
+  music: 0,
+  group: 0,
+  connection: 0,
+  board: 0,
+  camera: 0
+};
+
+const TRAY_ICONS = {
+  add: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="3" width="18" height="18" rx="4"/><line x1="12" y1="8" x2="12" y2="16"/><line x1="8" y1="12" x2="16" y2="12"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>',
+  board: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/><path d="M12 8l6.5-3.5"/><path d="M12 13l7.5-4"/></svg>',
+  camera: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2.5"/></svg>',
+  layers: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>',
+  project: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/></svg>'
+};
+
+function kpPushBackState(tag) {
+  try { history.pushState({ kpOverlay: tag, t: Date.now() }, ''); } catch (_) {}
+}
+
+function kpToggleDeckExpand(force) {
+  kpDeckExpanded = typeof force === 'boolean' ? force : !kpDeckExpanded;
+  haptic(8);
+  const tray = document.getElementById('kpTray');
+  const btn = document.getElementById('kpDeckExpandBtn');
+  if (tray) tray.classList.toggle('expanded', kpDeckExpanded);
+  if (btn) btn.textContent = kpDeckExpanded ? '⤡' : '⤢';
+  requestAnimationFrame(() => window.__KP_ENGINE?.resize());
+}
+
+function kpOpenTray(name) {
+  kpActiveTray = name;
+  haptic(10);
+  document.body.classList.add('kp-deck-open');
+  document.querySelectorAll('.tool-btn').forEach(b => b.classList.toggle('active', b.dataset.kpTray === name));
+  document.querySelectorAll('.kp-pane').forEach(p => p.classList.remove('active'));
+  const titleMap = {
+    add: 'Add Studio Assets',
+    edit: 'Element Studio',
+    board: 'Board & Cinema FX',
+    camera: '3D Camera & Audio',
+    layers: 'Scene Stack',
+    project: 'Project & Specs'
+  };
+  document.getElementById('kpTrayTitle').textContent = titleMap[name] || 'Studio';
+  const icoEl = document.getElementById('kpTrayIco');
+  if (icoEl && TRAY_ICONS[name]) icoEl.innerHTML = TRAY_ICONS[name];
+
+  if (name === 'edit' || name === 'board' || name === 'camera') {
+    document.getElementById('kpPane-inspector').classList.add('active');
+    const tabMap = { edit: 'element', board: 'board', camera: 'camera' };
+    if (window.__KP_ENGINE) window.__KP_ENGINE.setTab(tabMap[name]);
+  } else {
+    document.getElementById('kpPane-' + name)?.classList.add('active');
+    kpRenderStaticSubtabs(name);
+  }
+  if (name === 'project') kpSyncProjectPills();
+  if (name === 'layers') kpApplyLayerFilter();
+
+  document.getElementById('kpTray').classList.add('open');
+  kpPushBackState('tray:' + name);
+  requestAnimationFrame(() => window.__KP_ENGINE?.resize());
+  setTimeout(() => window.__KP_ENGINE?.resize(), 220);
+}
+
+function kpCloseTray() {
+  kpActiveTray = null;
+  kpDeckExpanded = false;
+  document.body.classList.remove('kp-deck-open');
+  document.querySelectorAll('.tool-btn').forEach(b => b.classList.remove('active'));
+  const tray = document.getElementById('kpTray');
+  if (tray) tray.classList.remove('open', 'expanded');
+  const btn = document.getElementById('kpDeckExpandBtn');
+  if (btn) btn.textContent = '⤢';
+  requestAnimationFrame(() => window.__KP_ENGINE?.resize());
+  setTimeout(() => window.__KP_ENGINE?.resize(), 200);
+}
+function kpToggleTray(name) { if (kpActiveTray === name) kpCloseTray(); else kpOpenTray(name); }
+
+function kpRenderSubtabButtons(items, activeVal, onSelect) {
+  const bar = document.getElementById('kpSubtabBar');
+  if (!bar) return;
+  bar.innerHTML = '';
+  if (!items || items.length <= 1) return;
+  items.forEach(it => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'kp-subtab' + (it.id === activeVal ? ' active' : '');
+    b.textContent = it.label;
+    b.onclick = () => {
+      haptic(8);
+      onSelect(it.id);
+    };
+    bar.appendChild(b);
+  });
+}
+
+function kpRenderStaticSubtabs(trayName) {
+  if (trayName === 'add') {
+    const cats = [
+      { id: 'all', label: 'All (15)' },
+      { id: 'evidence', label: 'Evidence' },
+      { id: 'media', label: 'Media & Audio' },
+      { id: 'markup', label: 'Text & Markup' },
+      { id: '3d', label: '3D & Threads' }
+    ];
+    kpRenderSubtabButtons(cats, kpSubTabState.add, (cid) => {
+      kpSubTabState.add = cid;
+      document.querySelectorAll('#kpPaletteGrid .palette-item').forEach(tile => {
+        tile.classList.toggle('kp-cat-hidden', cid !== 'all' && tile.dataset.cat !== cid);
+      });
+      kpRenderStaticSubtabs('add');
+    });
+    document.querySelectorAll('#kpPaletteGrid .palette-item').forEach(tile => {
+      tile.classList.toggle('kp-cat-hidden', kpSubTabState.add !== 'all' && tile.dataset.cat !== kpSubTabState.add);
+    });
+  } else if (trayName === 'layers') {
+    const cats = [
+      { id: 'all', label: 'All Stack' },
+      { id: 'card', label: 'Cards' },
+      { id: 'yarn', label: 'Threads' },
+      { id: 'music', label: 'Music' }
+    ];
+    kpRenderSubtabButtons(cats, kpSubTabState.layers, (cid) => {
+      kpSubTabState.layers = cid;
+      kpApplyLayerFilter();
+      kpRenderStaticSubtabs('layers');
+    });
+  } else if (trayName === 'project') {
+    const tabs = [
+      { id: 'specs', label: 'Canvas Specs' },
+      { id: 'templates', label: 'Templates (12)' },
+      { id: 'backup', label: 'Save & Backup' }
+    ];
+    kpRenderSubtabButtons(tabs, kpSubTabState.project, (tid) => {
+      kpSubTabState.project = tid;
+      ['specs', 'templates', 'backup'].forEach(k => {
+        document.getElementById('kpProjSub-' + k)?.classList.toggle('kp-sec-hidden', k !== tid);
+      });
+      kpRenderStaticSubtabs('project');
+    });
+    ['specs', 'templates', 'backup'].forEach(k => {
+      document.getElementById('kpProjSub-' + k)?.classList.toggle('kp-sec-hidden', k !== kpSubTabState.project);
+    });
+  }
+}
+
+/* Sync Range Slider --pct Progress Fill */
+function kpSyncSliderPct(r) {
+  if (!r) return;
+  const min = parseFloat(r.min) || 0;
+  const max = parseFloat(r.max);
+  const hi = Number.isFinite(max) ? max : 100;
+  const val = parseFloat(r.value) || 0;
+  const pct = Math.max(0, Math.min(100, ((val - min) / Math.max(0.0001, hi - min)) * 100));
+  r.style.setProperty('--pct', pct.toFixed(1) + '%');
+}
+
+function kpUpgradeAllSliders(root) {
+  if (!root) return;
+  root.querySelectorAll('input[type="range"]').forEach(r => {
+    kpSyncSliderPct(r);
+    if (!r._kpPctWired) {
+      r._kpPctWired = true;
+      r.addEventListener('input', () => kpSyncSliderPct(r));
+    }
+  });
+}
+
+/* Enhance Real Engine Inspector Into Crisp Sub-Tabbed Studio Cards */
+function kpEnhanceInspectorDOM() {
+  const eng = window.__KP_ENGINE;
+  const body = document.getElementById('inspectorBody');
+  if (!eng || !body) return;
+  const st = eng.getState();
+
+  // Strip noisy leading emojis from .sec-title spans for a clean pro look
+  body.querySelectorAll('.sec-title > span:first-child').forEach(sp => {
+    sp.textContent = kpCleanLabel(sp.textContent);
+  });
+
+  let secs = Array.from(body.querySelectorAll(':scope > .sec'));
+
+  // 1. Replace desktop-oriented "No Element Selected" help text with Interactive Mobile Layer Picker!
+  if (secs.length === 0 && st.activeTab === 'element') {
+    const chips = [];
+    (st.elements || []).slice().reverse().slice(0, 12).forEach(el => {
+      chips.push({ kind: 'element', id: el.id, tag: el.type.slice(0, 4), name: el.title || el.type });
+    });
+    (st.connections || []).slice(0, 4).forEach(c => {
+      chips.push({ kind: 'connection', id: c.id, tag: 'YARN', name: c.label || 'Yarn Link' });
+    });
+    (st.musics || []).slice(0, 4).forEach(m => {
+      chips.push({ kind: 'music', id: m.id, tag: 'MUS', name: m.name || 'Music Clip' });
+    });
+
+    body.innerHTML = \`
+      <div class="kp-empty-insp">
+        <div style="font-family:var(--font-display);font-size:13px;font-weight:800;margin-bottom:3px">Select an Item to Inspect</div>
+        <div style="font-size:10.5px;color:var(--text-1)">Tap any card on the live stage above, or pick a scene layer below:</div>
+        <div class="kp-empty-chips" id="kpQuickInspectChips"></div>
+        <div class="row2" style="margin:0">
+          <button type="button" class="btn cyan" style="justify-content:center" onclick="kpOpenTray('add')">+ Add Element</button>
+          <button type="button" class="btn" style="justify-content:center" onclick="kpOpenTray('board')">Board &amp; FX</button>
+        </div>
+      </div>
+    \`;
+    const chipBox = document.getElementById('kpQuickInspectChips');
+    if (chipBox) {
+      if (!chips.length) {
+        chipBox.innerHTML = '<span style="font-size:10px;color:var(--text-2)">Board is empty — tap + Add Element to start.</span>';
+      } else {
+        chips.forEach(ch => {
+          const b = document.createElement('button');
+          b.type = 'button';
+          b.className = 'kp-empty-chip';
+          b.innerHTML = \`<small>\${ch.tag}</small><span></span>\`;
+          b.querySelector('span').textContent = ch.name;
+          b.onclick = () => {
+            haptic(10);
+            eng.selectSingleItem(ch.kind, ch.id);
+            eng.refreshAllUI();
+          };
+          chipBox.appendChild(b);
+        });
+      }
+    }
+    if (kpActiveTray === 'edit') kpRenderSubtabButtons([], 0, () => {});
+    return;
+  }
+
+  // 2. If Camera tab: cleanly split the 18-control Camera .sec into 3 focused sub-sections (preserving live DOM nodes & listeners!)
+  if (st.activeTab === 'camera' && secs.length === 2 && !body._kpCamSplitDone) {
+    const mainCamSec = secs[0];
+    const sfxSec = secs[1];
+    const zReadout = document.getElementById('c_zWindowReadout');
+    const nbRow = document.getElementById('c_nblur')?.closest('.row3');
+    const nbSl = document.getElementById('c_nblurSlider')?.closest('.field');
+    const frSl = document.getElementById('c_frngSlider')?.closest('.field');
+    const fdSl = document.getElementById('c_fadeSlider')?.closest('.field');
+    const dofSl = document.getElementById('c_dof')?.closest('.field');
+
+    const pRow1 = document.getElementById('c_pFlat')?.closest('.row3');
+    const pRow2 = document.getElementById('c_pSideR')?.closest('.row2');
+    const gridRow = document.getElementById('c_3dgrid')?.closest('.checkbox-row');
+    const easeFld = document.getElementById('c_ease')?.closest('.field');
+    const kfRow = document.getElementById('c_saveKf')?.closest('.row2');
+
+    const focusSec = document.createElement('div');
+    focusSec.className = 'sec';
+    focusSec.innerHTML = '<div class="sec-title"><span>Optical Depth &amp; Focus Window</span></div>';
+    [zReadout, nbRow, nbSl, frSl, fdSl, dofSl].forEach(n => { if (n) focusSec.appendChild(n); });
+
+    const presetSec = document.createElement('div');
+    presetSec.className = 'sec';
+    presetSec.innerHTML = '<div class="sec-title"><span>3D Camera Angles &amp; Keyframes</span></div>';
+    [pRow1, pRow2, gridRow, easeFld, kfRow].forEach(n => { if (n) presetSec.appendChild(n); });
+
+    body.insertBefore(focusSec, sfxSec);
+    body.insertBefore(presetSec, sfxSec);
+    secs = Array.from(body.querySelectorAll(':scope > .sec'));
+  }
+
+  // 3. If Board & FX tab: inject tactile Visual Material Swatches, Spotlight Rigs & LUT Swatches!
+  if (st.activeTab === 'board' && secs.length >= 3) {
+    const surfSel = document.getElementById('b_surf');
+    if (surfSel && !document.getElementById('kpSurfSwatches')) {
+      const swatches = [
+        { id: 'slate', label: 'Noir Slate', bg: 'linear-gradient(135deg,#181c24,#0f1218)' },
+        { id: 'cork', label: 'Corkboard', bg: 'linear-gradient(135deg,#9b6b45,#6a4428)' },
+        { id: 'felt', label: 'Tac Felt', bg: 'linear-gradient(135deg,#1f3128,#121d17)' },
+        { id: 'parchment', label: 'Parchment', bg: 'linear-gradient(135deg,#d8c5a3,#b29a72)' },
+        { id: 'blueprint', label: 'Blueprint', bg: 'linear-gradient(135deg,#13385e,#0a1f36)' },
+        { id: 'chroma', label: 'Chroma', bg: '#00b140' },
+        { id: 'transparent', label: 'Alpha PNG', bg: 'repeating-conic-gradient(#2a2f3a 0% 25%, #171a22 0% 50%) 50% / 10px 10px' }
+      ];
+      const grid = document.createElement('div');
+      grid.id = 'kpSurfSwatches';
+      grid.className = 'kp-swatch-grid';
+      swatches.forEach(sw => {
+        const c = document.createElement('button');
+        c.type = 'button';
+        c.className = 'kp-swatch-card' + (surfSel.value === sw.id ? ' active' : '');
+        c.innerHTML = \`<div class="kp-swatch-preview" style="background:\${sw.bg}"></div><span>\${sw.label}</span>\`;
+        c.onclick = () => {
+          haptic(10);
+          surfSel.value = sw.id;
+          surfSel.dispatchEvent(new Event('change', { bubbles: true }));
+          grid.querySelectorAll('.kp-swatch-card').forEach(x => x.classList.remove('active'));
+          c.classList.add('active');
+        };
+        grid.appendChild(c);
+      });
+      surfSel.closest('.field').style.display = 'none';
+      secs[0].appendChild(grid);
+    }
+
+    // Quick Spotlight Rig Presets in Sec 1
+    if (secs[1] && !document.getElementById('kpLightPresets')) {
+      const bar = document.createElement('div');
+      bar.id = 'kpLightPresets';
+      bar.className = 'kp-seg';
+      bar.style.marginBottom = '9px';
+      const rigs = [
+        { lbl: 'Center', si: 0.75, sx: 960, sy: 380, sw: 0.1 },
+        { lbl: 'Noir Corner', si: 0.95, sx: 380, sy: 220, sw: -0.25 },
+        { lbl: 'Warm Desk', si: 0.85, sx: 1280, sy: 300, sw: 0.65 },
+        { lbl: 'Flat Studio', si: 0.15, sx: 960, sy: 540, sw: 0 }
+      ];
+      rigs.forEach(rg => {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = 'kp-seg-btn';
+        b.textContent = rg.lbl;
+        b.onclick = () => {
+          haptic(10);
+          const setR = (id, v) => { const n = document.getElementById(id); if (n) { n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); } };
+          setR('b_si', rg.si); setR('b_sx', rg.sx); setR('b_sy', rg.sy); setR('b_sw', rg.sw);
+        };
+        bar.appendChild(b);
+      });
+      secs[1].insertBefore(bar, secs[1].children[1]);
+    }
+
+    // Visual LUT Color Grade Swatches in Sec 2
+    const gradeSel = document.getElementById('b_grade');
+    if (gradeSel && !document.getElementById('kpGradeSwatches')) {
+      const luts = [
+        { id: 'none', label: 'Natural', bg: 'linear-gradient(135deg,#334155,#64748b)' },
+        { id: 'noir', label: 'Noir', bg: 'linear-gradient(135deg,#090b10,#475569)' },
+        { id: 'tealOrange', label: 'Teal/Org', bg: 'linear-gradient(135deg,#0d9488,#ea580c)' },
+        { id: 'coldCrime', label: 'Cold Lab', bg: 'linear-gradient(135deg,#1e3a8a,#38bdf8)' },
+        { id: 'vintage70s', label: '70s Film', bg: 'linear-gradient(135deg,#78350f,#d97706)' },
+        { id: 'cyber', label: 'Cyber', bg: 'linear-gradient(135deg,#581c87,#06b6d4)' },
+        { id: 'highContrastBW', label: 'Hi-B&W', bg: 'linear-gradient(135deg,#000000,#f8fafc)' },
+        { id: 'bleachBypass', label: 'Bleach', bg: 'linear-gradient(135deg,#27272a,#a1a1aa)' }
+      ];
+      const grid = document.createElement('div');
+      grid.id = 'kpGradeSwatches';
+      grid.className = 'kp-swatch-grid';
+      luts.forEach(lt => {
+        const c = document.createElement('button');
+        c.type = 'button';
+        c.className = 'kp-swatch-card' + (gradeSel.value === lt.id ? ' active' : '');
+        c.innerHTML = \`<div class="kp-swatch-preview" style="background:\${lt.bg}"></div><span>\${lt.label}</span>\`;
+        c.onclick = () => {
+          haptic(10);
+          gradeSel.value = lt.id;
+          gradeSel.dispatchEvent(new Event('change', { bubbles: true }));
+          grid.querySelectorAll('.kp-swatch-card').forEach(x => x.classList.remove('active'));
+          c.classList.add('active');
+        };
+        grid.appendChild(c);
+      });
+      secs[2].insertBefore(grid, secs[2].children[1]);
+    }
+  }
+
+  // 4. Compute Sub-Tab Category Key & Labels for Active Inspector Mode
+  let modeKey = st.activeTab;
+  let tabLabels = [];
+  if (st.activeTab === 'element') {
+    if (st.selectedType === 'music') {
+      modeKey = 'music';
+      tabLabels = ['Clip & Vol', 'Keyframes', 'Ducking', 'Fades', 'EQ & Filter', 'Master'];
+    } else if (st.selectedType === 'group' || st.selectedType === 'multi') {
+      modeKey = 'group';
+      tabLabels = ['Group', 'Batch & Align', 'Members'];
+    } else if (st.selectedType === 'connection') {
+      modeKey = 'connection';
+      tabLabels = ['Yarn Style', 'Timing'];
+    } else {
+      modeKey = 'element';
+      tabLabels = ['Content', '3D & Pose', 'Motion', 'Keyframes', 'Look & FX'];
+    }
+  } else if (st.activeTab === 'board') {
+    modeKey = 'board';
+    tabLabels = ['Surface', 'Spotlight', 'Grade & FX'];
+  } else if (st.activeTab === 'camera') {
+    modeKey = 'camera';
+    tabLabels = ['Lens & XYZ', 'Focus & DOF', 'Presets & KF', 'Motion & SFX'];
+  }
+
+  if (secs.length > 1) {
+    let activeIdx = kpSubTabState[modeKey] || 0;
+    if (activeIdx >= secs.length) activeIdx = 0;
+    kpSubTabState[modeKey] = activeIdx;
+
+    secs.forEach((s, idx) => s.classList.toggle('kp-sec-hidden', idx !== activeIdx));
+
+    if (kpActiveTray === 'edit' || kpActiveTray === 'board' || kpActiveTray === 'camera') {
+      const items = secs.map((s, idx) => ({
+        id: idx,
+        label: tabLabels[idx] || kpCleanLabel(s.querySelector('.sec-title')?.textContent || ('Tab ' + (idx + 1))).slice(0, 14)
+      }));
+      kpRenderSubtabButtons(items, activeIdx, (pickedIdx) => {
+        kpSubTabState[modeKey] = pickedIdx;
+        secs.forEach((s, idx) => s.classList.toggle('kp-sec-hidden', idx !== pickedIdx));
+        kpEnhanceInspectorDOM();
+        document.getElementById('kpTrayBody')?.scrollTo({ top: 0 });
+      });
+    }
+  } else if (kpActiveTray === 'edit' || kpActiveTray === 'board' || kpActiveTray === 'camera') {
+    kpRenderSubtabButtons([], 0, () => {});
+  }
+
+  kpUpgradeAllSliders(body);
+}
+
+/* Layer Stack Filtering + Quick Inspect Button */
+function kpApplyLayerFilter() {
+  const list = document.getElementById('layerList');
+  if (!list) return;
+  const f = kpSubTabState.layers || 'all';
+  list.querySelectorAll('.layer-item').forEach(row => {
+    const isMus = row.classList.contains('music-item');
+    const tagTxt = (row.querySelector('.layer-tag')?.textContent || '').trim().toLowerCase();
+    const isYarn = tagTxt === 'yarn' || tagTxt === 'conn';
+    let show = true;
+    if (f === 'music') show = isMus;
+    else if (f === 'yarn') show = isYarn;
+    else if (f === 'card') show = !isMus && !isYarn;
+    row.classList.toggle('kp-filter-hidden', !show);
+  });
+  const mHdr = list.querySelector('.layer-music-header');
+  if (mHdr) mHdr.style.display = (f === 'card' || f === 'yarn') ? 'none' : '';
+}
+
+/* Sync Project & Export Segmented Pills With Real Hidden Selects */
+function kpSyncSegmentedControl(selectId) {
+  const sel = document.getElementById(selectId);
+  if (!sel) return;
+  document.querySelectorAll(\`[data-sync-select="\${selectId}"] .kp-seg-btn\`).forEach(btn => {
+    const match = String(btn.dataset.val) === String(sel.value);
+    btn.classList.toggle('active', match);
+  });
+}
+
+function kpSyncProjectPills() {
+  const aSel = document.getElementById('aspectSelect');
+  if (aSel) {
+    document.querySelectorAll('#kpRatioCards .kp-ratio-card').forEach(c => {
+      c.classList.toggle('active', c.dataset.val === aSel.value);
+    });
+    const rOut = document.getElementById('kpProjRatioReadout');
+    if (rOut) rOut.textContent = aSel.value;
+  }
+  const rSel = document.getElementById('resSelect');
+  if (rSel) {
+    const map = { '720': '720p HD', '1080': '1080p FHD', '1440': '1440p 2K', '2160': '2160p 4K' };
+    const rLbl = document.getElementById('kpProjResReadout');
+    if (rLbl) rLbl.textContent = map[rSel.value] || (rSel.value + 'p');
+  }
+  ['resSelect', 'fpsSelect', 'previewQualSelect'].forEach(kpSyncSegmentedControl);
+}
+
+function kpSyncExportPills() {
+  ['exportRenderMode', 'exportFormat', 'exportRes', 'exportFps', 'exportAudioMode', 'exportBitrate', 'exportSpeedMode', 'exportRangeMode'].forEach(kpSyncSegmentedControl);
+}
+
+function kpBuildProjectTemplateCards() {
+  const grid = document.getElementById('kpProjTplGrid');
+  const sel = document.getElementById('templateSelect');
+  const loadBtn = document.getElementById('loadTemplateBtn');
+  if (!grid || !sel || !loadBtn) return;
+  const meta = [
+    { id: 'truecrime', name: 'True Crime Web', sub: 'Cork · Red Thread', mode: '3D', col: '#E5383B' },
+    { id: 'heist', name: 'Follow The Money', sub: 'Financial Trail', mode: '3D', col: '#E9A84C' },
+    { id: 'coldwar', name: 'Cold War Dossier', sub: 'Classified Redact', mode: '2D', col: '#F87171' },
+    { id: 'editorial', name: 'Vox Essay Board', sub: 'Clean Editorial', mode: '2D', col: '#4CC2FF' },
+    { id: 'viral916', name: '9:16 Viral Hook', sub: 'Reels & Shorts', mode: '3D', col: '#A855F7' },
+    { id: 'fraud', name: 'Startup Fraud Leak', sub: 'Wiretap & Ledger', mode: '3D', col: '#22C55E' },
+    { id: 'coldcase', name: 'Unsolved Cold Case', sub: 'Evidence Archive', mode: '3D', col: '#F59E0B' },
+    { id: 'cyber', name: 'Cyber Darknet', sub: 'Neon Blueprint', mode: '3D', col: '#06B6D4' },
+    { id: 'archive', name: '1924 Secret Archive', sub: 'Aged Parchment', mode: '2D', col: '#D97706' },
+    { id: 'monopoly', name: 'Corporate Web', sub: 'Network Graph', mode: '3D', col: '#6366F1' },
+    { id: 'showcase3d', name: '3D Master Showcase', sub: 'All 3D Objects', mode: '3D', col: '#38BDF8' },
+    { id: 'trailer', name: 'Studio 3D Trailer', sub: '15s Cinema Flyby', mode: '3D', col: '#EC4899' },
+    { id: 'blank', name: 'Blank Studio Board', sub: 'Start From Scratch', mode: '3D', col: '#64748B' }
+  ];
+  grid.innerHTML = '';
+  meta.forEach(t => {
+    const card = document.createElement('button');
+    card.type = 'button';
+    card.className = 'kp-tpl-card';
+    card.style.setProperty('--tpl-col', t.col);
+    card.innerHTML = \`
+      <div class="kp-tpl-top">
+        <span class="kp-tpl-badge \${t.mode === '3D' ? 'b3d' : ''}">\${t.mode}</span>
+        <span style="font-size:9px;color:var(--cyan);font-weight:700">Load →</span>
+      </div>
+      <div class="kp-tpl-name">\${t.name}</div>
+      <div class="kp-tpl-sub">\${t.sub}</div>
+    \`;
+    card.onclick = () => {
+      haptic(14);
+      sel.value = t.id;
+      loadBtn.click();
+      kpSyncProjectPills();
+    };
+    grid.appendChild(card);
+  });
+}
+
+/* =========================================================
+   TOOL MODES, CONTEXT BAR & ON-STAGE 3D DIAL
+   ========================================================= */
+function kpSetToolMode(mode) {
+  window.__KP_CANVAS_SUBTOOL = mode;
+  const eng = window.__KP_ENGINE;
+  if (eng) {
+    if (mode === 'link' || mode === 'orbit' || mode === 'select') eng.setTool(mode);
+    else eng.setTool('select');
+  }
+  const map = { select: 'toolSelectBtn', pan: 'toolPanBtn', link: 'toolLinkBtn', orbit: 'toolOrbitBtn', lasso: 'toolLassoBtn' };
+  Object.entries(map).forEach(([k, id]) => {
+    const el = document.getElementById(id);
+    if (el) el.classList.toggle('active', k === mode);
+  });
+  const banner = document.getElementById('toolBanner');
+  if (mode === 'pan') {
+    banner.innerHTML = '<span>PAN CAMERA: 1-Finger Drag to Move View</span><button type="button" class="tb-done" onclick="kpSetToolMode(\\'select\\')">Done</button>';
+    banner.classList.add('show');
+  } else if (mode === 'lasso') {
+    banner.innerHTML = '<span>LASSO SELECT: Drag Box to Multi-Select</span><button type="button" class="tb-done" onclick="kpSetToolMode(\\'select\\')">Done</button>';
+    banner.classList.add('show');
+  } else if (mode === 'select') {
+    banner.classList.remove('show');
+  }
+  if (mode !== 'select') kpPushBackState('tool:' + mode);
+}
+
+window.addEventListener('kineplot-tool-changed', (e) => {
+  const t = e.detail?.tool || 'select';
+  if (window.__KP_CANVAS_SUBTOOL !== 'pan' && window.__KP_CANVAS_SUBTOOL !== 'lasso') {
+    const map = { select: 'toolSelectBtn', pan: 'toolPanBtn', link: 'toolLinkBtn', orbit: 'toolOrbitBtn', lasso: 'toolLassoBtn' };
+    Object.entries(map).forEach(([k, id]) => {
+      const el = document.getElementById(id);
+      if (el) el.classList.toggle('active', k === t);
+    });
+  }
+});
+
+function kpToggleMulti() {
+  kpMultiMode = !kpMultiMode;
+  haptic(10);
+  document.getElementById('kpMultiBtn')?.classList.toggle('multi-on', kpMultiMode);
+}
+function kpToggleTlLasso() {
+  kpTlLassoMode = !kpTlLassoMode;
+  haptic(10);
+  document.getElementById('kpTlLassoBtn')?.classList.toggle('cyan', kpTlLassoMode);
+}
+function kpToggleMoveGroup() {
+  window.__KP_MOVE_GROUP_MODE = !window.__KP_MOVE_GROUP_MODE;
+  haptic(10);
+  document.getElementById('kpCtxMoveGrpBtn')?.classList.toggle('amber', window.__KP_MOVE_GROUP_MODE);
+}
+function kpCyclePinchMode() {
+  kpPinchMode = kpPinchMode === 'zoom' ? 'dolly' : 'zoom';
+  haptic(10);
+  const b = document.getElementById('kpPinchModeBtn');
+  if (b) {
+    b.textContent = kpPinchMode === 'dolly' ? 'Pinch: Dolly Z' : 'Pinch: Zoom';
+    b.classList.toggle('cyan', kpPinchMode === 'dolly');
+  }
+}
+
+/* Microtask-scheduled Inspector & Selection Sync (Zero Flash!) */
+let kpInspMicroPending = false;
+window.__KP_ON_INSPECTOR = () => {
+  if (kpInspMicroPending) return;
+  kpInspMicroPending = true;
+  queueMicrotask(() => {
+    kpInspMicroPending = false;
+    kpEnhanceInspectorDOM();
+    kpSyncSelectionUI();
+    kpSyncProjectPills();
+  });
+};
+
+let kpLayersMicroPending = false;
+window.__KP_ON_LAYERS = () => {
+  if (kpLayersMicroPending) return;
+  kpLayersMicroPending = true;
+  queueMicrotask(() => {
+    kpLayersMicroPending = false;
+    kpApplyLayerFilter();
+  });
+};
+
+let kpAnimRaf = null;
+window.__KP_ON_ANIM_SYNC = () => {
+  if (kpAnimRaf) return;
+  kpAnimRaf = requestAnimationFrame(() => {
+    kpAnimRaf = null;
+    const body = document.getElementById('inspectorBody');
+    if (body && kpActiveTray) body.querySelectorAll('input[type="range"]').forEach(kpSyncSliderPct);
+    kpSyncDeckTransport();
+  });
+};
+
+function kpSyncDeckTransport() {
+  const eng = window.__KP_ENGINE;
+  if (!eng) return;
+  const st = eng.getState();
+  const tEl = document.getElementById('kpDeckTime');
+  const gEl = document.getElementById('kpDeckPlayGlyph');
+  const pBtn = document.getElementById('kpDeckPlayBtn');
+  if (tEl) {
+    const cur = st.currentTime || 0;
+    const mins = String(Math.floor(cur / 60)).padStart(2, '0');
+    const secs = (cur % 60).toFixed(1).padStart(4, '0');
+    tEl.textContent = \`\${mins}:\${secs}\`;
+  }
+  if (gEl) gEl.textContent = st.playing ? '⏸' : '▶';
+  if (pBtn) pBtn.classList.toggle('playing', Boolean(st.playing));
+}
+
+function kpSyncSelectionUI() {
+  const eng = window.__KP_ENGINE;
+  if (!eng) return;
+  const st = eng.getState();
+  const bar = document.getElementById('kpContextBar');
+  const tag = document.getElementById('kpCtxTag');
+  if (!bar || !tag) return;
+
+  const items = eng.getSelectedItemsList ? eng.getSelectedItemsList() : [];
+  const hasSel = items.length > 0 || Boolean(st.selectedKfId || st.selectedElKfId || st.selectedMusicKfId || st.selectedGroupId);
+  bar.classList.toggle('show', hasSel);
+
+  if (!hasSel) {
+    window.__KP_MOVE_GROUP_MODE = false;
+    document.getElementById('kpCtxMoveGrpBtn')?.classList.remove('amber');
+  } else {
+    const isGrp = st.selectedType === 'group' && st.selectedGroupId;
+    const isMulti = items.length > 1 || st.selectedType === 'multi';
+    if (isGrp) tag.textContent = \`Group (\${items.length})\`;
+    else if (isMulti) tag.textContent = \`\${items.length} Selected\`;
+    else if (st.selectedElKfId || st.selectedKfId || st.selectedMusicKfId) tag.textContent = '◆ Keyframe';
+    else if (items[0]) tag.textContent = items[0].item?.title || items[0].item?.name || items[0].kind || 'Selected';
+
+    const show = (id, cond) => { const n = document.getElementById(id); if (n) n.style.display = cond ? '' : 'none'; };
+    show('kpCtxGroupBtn', items.length >= 2 && !isGrp);
+    show('kpCtxUngroupBtn', isGrp);
+    show('kpCtxAlignBtn', isGrp);
+    show('kpCtxMoveGrpBtn', isGrp);
+    const canSplit = items.some(x => x.kind === 'element' || x.kind === 'voiceover' || x.kind === 'music');
+    show('kpCtxSplitBtn', canSplit || isGrp);
+    show('kpCtxDupBtn', !st.selectedElKfId && !st.selectedKfId && !st.selectedMusicKfId);
+  }
+  if (kpDialOpen) kpRefreshDialReadout();
+}
+
+function kpCtxAction(act) {
+  const eng = window.__KP_ENGINE;
+  if (!eng) return;
+  haptic(12);
+  if (act === 'group') eng.groupSelectedElements();
+  else if (act === 'ungroup') eng.ungroupSelected();
+  else if (act === 'alignEnds') {
+    const st = eng.getState();
+    if (st.selectedGroupId) eng.alignGroupMemberEnds(st.selectedGroupId);
+  }
+  else if (act === 'split') eng.splitSelectedAtPlayhead();
+  else if (act === 'dup') eng.duplicateSelected();
+  else if (act === 'del') eng.deleteSelectedOrKf();
+  kpSyncSelectionUI();
+}
+
+function kpOpenSelectionQuickEdit() {
+  const eng = window.__KP_ENGINE;
+  if (!eng) return;
+  const st = eng.getState();
+  let target = null;
+  if (st.selectedType === 'element' && st.selectedId) target = { kind: 'element', id: st.selectedId };
+  else if (st.selectedType === 'connection' && st.selectedId) target = { kind: 'connection', id: st.selectedId };
+  else if (st.selectedType === 'voiceover' && st.selectedId) target = { kind: 'voiceover', id: st.selectedId };
+  else if (st.selectedType === 'music' && st.selectedId) target = { kind: 'music', id: st.selectedId };
+  else if (st.selectedType === 'group' && st.selectedGroupId) target = { kind: 'group', id: st.selectedGroupId };
+  else target = { kind: 'timeline', cursorTime: st.currentTime || 0 };
+  haptic(14);
+  eng.openQuickEditMenu(window.innerWidth / 2, window.innerHeight - 120, target);
+}
+
+/* On-Stage 3D & Transform Scrub Dial */
+const KP_DIAL_SPECS = {
+  z:     { min: -1200, max: 1800, step: 5,  defEl: 0,   defCam: 500, fmt: v => Math.round(v) },
+  rotX:  { min: -85,   max: 85,   step: 1,  defEl: 0,   defCam: 0,   fmt: v => Math.round(v) + '°', camKey: 'pitch' },
+  rotY:  { min: -85,   max: 85,   step: 1,  defEl: 0,   defCam: 0,   fmt: v => Math.round(v) + '°', camKey: 'yaw' },
+  rot:   { min: -180,  max: 180,  step: 1,  defEl: 0,   defCam: 0,   fmt: v => Math.round(v) + '°', camKey: 'rot' },
+  scale: { min: 15,    max: 300,  step: 1,  defEl: 100, defCam: 100, fmt: v => Math.round(v) + '%', camKey: 'zoom' }
+};
+
+function kpToggleDial(force) {
+  kpDialOpen = typeof force === 'boolean' ? force : !kpDialOpen;
+  haptic(10);
+  document.getElementById('kpDialBar')?.classList.toggle('show', kpDialOpen);
+  document.getElementById('kpDialToggleBtn')?.classList.toggle('cyan', kpDialOpen);
+  if (kpDialOpen) {
+    kpRefreshDialReadout();
+    kpPushBackState('dial');
+  }
+}
+
+function kpSetDialAxis(ax) {
+  kpDialAxis = ax;
+  document.querySelectorAll('.kp-dial-tab').forEach(b => b.classList.toggle('active', b.dataset.dial === ax));
+  kpRefreshDialReadout();
+}
+
+function kpGetDialTarget() {
+  const eng = window.__KP_ENGINE;
+  if (!eng) return null;
+  const st = eng.getState();
+  const els = eng.getSelectedElementsList ? eng.getSelectedElementsList() : [];
+  if (els.length > 0) {
+    const el = els[0];
+    const pose = eng.getElementPoseAt(el, st.currentTime);
+    return { mode: 'el', el, pose, state: st };
+  }
+  const cam = eng.getActiveCamera();
+  return { mode: 'cam', cam, state: st };
+}
+
+function kpRefreshDialReadout() {
+  const info = kpGetDialTarget();
+  const slider = document.getElementById('kpDialRange');
+  const valEl = document.getElementById('kpDialVal');
+  const lblEl = document.getElementById('kpDialTargetLbl');
+  if (!info || !slider || !valEl) return;
+  const spec = KP_DIAL_SPECS[kpDialAxis] || KP_DIAL_SPECS.z;
+  slider.min = spec.min; slider.max = spec.max; slider.step = spec.step;
+  let curVal = 0;
+  if (info.mode === 'el') {
+    lblEl.textContent = (info.el.title || info.el.type || 'EL').slice(0, 8).toUpperCase();
+    if (kpDialAxis === 'scale') curVal = Math.round((info.pose.scale ?? 1) * 100);
+    else curVal = Number(info.pose[kpDialAxis] || 0);
+  } else {
+    lblEl.textContent = info.state.viewMode === 'edit' ? 'EDIT CAM' : '3D CAM';
+    const cKey = spec.camKey || kpDialAxis;
+    if (kpDialAxis === 'scale') curVal = Math.round((info.cam.zoom ?? 1) * 100);
+    else curVal = Number(info.cam[cKey] ?? (kpDialAxis === 'z' ? 500 : 0));
+  }
+  slider.value = curVal;
+  kpSyncSliderPct(slider);
+  valEl.textContent = spec.fmt(curVal);
+}
+
+function kpApplyDialValue(rawNum, recordHistory = false) {
+  const eng = window.__KP_ENGINE;
+  if (!eng) return;
+  const info = kpGetDialTarget();
+  if (!info) return;
+  const spec = KP_DIAL_SPECS[kpDialAxis] || KP_DIAL_SPECS.z;
+  const val = Math.max(spec.min, Math.min(spec.max, Number(rawNum)));
+  document.getElementById('kpDialVal').textContent = spec.fmt(val);
+  kpSyncSliderPct(document.getElementById('kpDialRange'));
+  if (info.mode === 'el') {
+    const patch = kpDialAxis === 'scale' ? { scale: +(val / 100).toFixed(2) } : { [kpDialAxis]: Math.round(val) };
+    const base = kpDialBaselinePose || info.pose;
+    eng.applyElementAnimatedProp(info.el, patch, { baselinePose: base, recordHistory });
+    if (recordHistory) eng.refreshAllUI();
+  } else {
+    const cKey = spec.camKey || kpDialAxis;
+    const camVal = kpDialAxis === 'scale' ? +(val / 100).toFixed(3) : Math.round(val);
+    if (info.state.viewMode === 'edit') {
+      info.state.editCam[cKey] = camVal;
+    } else {
+      eng.upsertCameraKeyframeAtCurrent({ ...info.cam, [cKey]: camVal }, recordHistory, false);
+    }
+    if (recordHistory) eng.saveNow();
+  }
+}
+
+function kpDialStep(dir) {
+  const slider = document.getElementById('kpDialRange');
+  if (!slider) return;
+  const step = kpDialAxis === 'z' ? 25 : 5;
+  const next = Number(slider.value) + dir * step;
+  slider.value = next;
+  kpDialBaselinePose = null;
+  kpApplyDialValue(next, true);
+  haptic(8);
+}
+
+function kpDialResetAxis() {
+  const info = kpGetDialTarget();
+  if (!info) return;
+  const spec = KP_DIAL_SPECS[kpDialAxis] || KP_DIAL_SPECS.z;
+  const defVal = info.mode === 'el' ? spec.defEl : spec.defCam;
+  document.getElementById('kpDialRange').value = defVal;
+  kpDialBaselinePose = null;
+  kpApplyDialValue(defVal, true);
+  haptic(12);
+}
+
+function kpDialKeyframe() {
+  const eng = window.__KP_ENGINE;
+  if (!eng) return;
+  const info = kpGetDialTarget();
+  if (!info) return;
+  haptic(14);
+  if (info.mode === 'el') eng.upsertElementKeyframe(info.el, null, true, info.pose);
+  else eng.upsertCameraKeyframeAtCurrent(info.cam, true, true);
+  eng.refreshAllUI();
+}
+
+/* =========================================================
+   HUB METADATA SYNC, EXPORT SHARE SHEET & DEVICE SIZING
+   ========================================================= */
+function kpSyncHubMetadata() {
+  try {
+    const pid = window.__KP_PARAMS.projectId;
+    if (!pid) return;
+    const raw = localStorage.getItem('kineplot_android_outer_v3');
+    if (!raw) return;
+    const st = JSON.parse(raw);
+    const proj = (st.projects || []).find(p => p.id === pid);
+    if (proj && window.__KP_ENGINE) {
+      const es = window.__KP_ENGINE.getState();
+      proj.title = window.__KP_PARAMS.title || proj.title;
+      proj.engine = (es.studioMode || '3d').toUpperCase();
+      proj.ratio = es.aspect || proj.ratio;
+      proj.res = (es.resHeight || 1080) + 'p';
+      const dur = Math.round(es.duration || 12);
+      proj.duration = '00:' + String(dur).padStart(2, '0');
+      proj.edited = 'Just now';
+      localStorage.setItem('kineplot_android_outer_v3', JSON.stringify(st));
+    }
+  } catch (_) {}
+}
+
+async function kpShareLastExport() {
+  const ex = window.__KP_LAST_EXPORT;
+  if (!ex || !ex.blob) return;
+  try {
+    const file = new File([ex.blob], ex.filename || 'kineplot-export.mp4', { type: ex.mime || 'video/mp4' });
+    if (navigator.share && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
+      await navigator.share({ title: window.__KP_PARAMS.title || 'KinePlot Export', files: [file] });
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+  }
+  kpSaveCopyLastExport();
+}
+
+function kpSaveCopyLastExport() {
+  const ex = window.__KP_LAST_EXPORT;
+  if (!ex || !ex.blob) return;
+  const url = URL.createObjectURL(ex.blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = ex.filename || 'kineplot-export.mp4';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 8000);
+}
+
+function kpBackHome() {
+  if (window.__KP_ENGINE) window.__KP_ENGINE.saveNow();
+  kpSyncHubMetadata();
+  const suffix = document.body.classList.contains('mobile-native') ? '?app=1' : '';
+  location.href = 'index.html' + suffix;
+}
+
+function kpSetSize(sz) {
+  document.getElementById('kpPhoneShell').classList.toggle('landscape', sz === 'land');
+  document.getElementById('kpSzPort')?.classList.toggle('active', sz === 'port');
+  document.getElementById('kpSzLand')?.classList.toggle('active', sz === 'land');
+  setTimeout(() => window.__KP_ENGINE && window.__KP_ENGINE.resize(), 260);
+}
+function kpSetNative(on) {
+  document.body.classList.toggle('mobile-native', on);
+  document.body.classList.toggle('desktop-override', on);
+  setTimeout(() => window.__KP_ENGINE && window.__KP_ENGINE.resize(), 180);
+}
+
+/* =========================================================
+   BOOT WIRING, SELECT INTERCEPTOR & TOUCH GESTURE ENGINES
+   ========================================================= */
+window.addEventListener('DOMContentLoaded', () => {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+  }
+
+  kpBuildProjectTemplateCards();
+  kpUpgradeAllSliders(document.body);
+
+  // Global Capture-Phase <select> Interceptor -> Opens Custom Pro Picker Sheet!
+  const interceptSelect = (e) => {
+    const sel = e.target && e.target.closest ? e.target.closest('select') : null;
+    if (!sel || sel.disabled) return;
+    if (e.type === 'keydown' && ![' ', 'Enter', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    sel.blur();
+    kpOpenSelectPicker(sel);
+  };
+  document.addEventListener('mousedown', interceptSelect, true);
+  document.addEventListener('touchstart', interceptSelect, { capture: true, passive: false });
+  document.addEventListener('keydown', interceptSelect, true);
+
+  document.getElementById('kpPickerBg')?.addEventListener('click', (e) => {
+    if (e.target.id === 'kpPickerBg') kpCloseSelectPicker();
+  });
+
+  // Swipe-to-Expand / Collapse Gesture on Editing Deck Handle (#kpDeckGrab)
+  const grab = document.getElementById('kpDeckGrab');
+  if (grab) {
+    let gy0 = null;
+    grab.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 1) gy0 = e.touches[0].clientY;
+    }, { passive: true });
+    grab.addEventListener('touchend', (e) => {
+      if (gy0 == null) return;
+      const dy = (e.changedTouches[0]?.clientY ?? gy0) - gy0;
+      gy0 = null;
+      if (dy < -24) kpToggleDeckExpand(true);
+      else if (dy > 28) {
+        if (kpDeckExpanded) kpToggleDeckExpand(false);
+        else kpCloseTray();
+      } else {
+        kpToggleDeckExpand();
+      }
+    }, { passive: true });
+    grab.addEventListener('click', () => kpToggleDeckExpand());
+  }
+
+  // Dial Slider Events
+  const dialRange = document.getElementById('kpDialRange');
+  if (dialRange) {
+    const captureBase = () => {
+      const info = kpGetDialTarget();
+      kpDialBaselinePose = info && info.mode === 'el' ? { ...info.pose } : null;
+    };
+    dialRange.addEventListener('pointerdown', captureBase);
+    dialRange.addEventListener('touchstart', captureBase, { passive: true });
+    dialRange.addEventListener('input', () => kpApplyDialValue(dialRange.value, false));
+    dialRange.addEventListener('change', () => { kpApplyDialValue(dialRange.value, true); kpDialBaselinePose = null; });
+  }
+
+  // Export Share Bar Listener
+  window.addEventListener('kineplot-export-ready', (e) => {
+    const d = e.detail;
+    const bar = document.getElementById('exportShareBar');
+    const lbl = document.getElementById('exportShareName');
+    if (bar && d) {
+      bar.classList.add('show');
+      if (lbl) lbl.textContent = \`Saved: \${d.filename} (\${((d.size || 0) / 1048576).toFixed(1)} MB)\`;
+    }
+  });
+
+  // Sync Quick-Edit Backdrop, Sliders & Back History
+  const qeMenuEl = document.getElementById('quickEditMenu');
+  const qeBgEl = document.getElementById('quickEditBackdrop');
+  if (qeMenuEl && qeBgEl) {
+    new MutationObserver(() => {
+      const open = qeMenuEl.classList.contains('show');
+      qeBgEl.classList.toggle('show', open);
+      if (open) {
+        kpUpgradeAllSliders(qeMenuEl);
+        kpPushBackState('qe');
+      }
+    }).observe(qeMenuEl, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  const expModalEl = document.getElementById('exportModal');
+  if (expModalEl) {
+    new MutationObserver(() => {
+      if (expModalEl.classList.contains('show')) {
+        kpSyncExportPills();
+        kpPushBackState('export');
+      }
+    }).observe(expModalEl, { attributes: true, attributeFilter: ['class'] });
+  }
+
+  // Live Deck Play/Timecode Ticker (~10fps lightweight sync while a deck is open)
+  setInterval(() => {
+    if (kpActiveTray) kpSyncDeckTransport();
+  }, 120);
+
+  // Android Hardware Back Button Handler
+  window.addEventListener('popstate', () => {
+    const dlg = document.getElementById('kpDialogBg');
+    if (dlg && dlg.classList.contains('show')) { document.getElementById('kpDialogCancel')?.click(); return; }
+    const pkr = document.getElementById('kpPickerBg');
+    if (pkr && pkr.classList.contains('show')) { kpCloseSelectPicker(); return; }
+    if (qeMenuEl && qeMenuEl.classList.contains('show')) { window.__KP_ENGINE?.closeQuickEditMenu(); return; }
+    if (expModalEl && expModalEl.classList.contains('show')) { document.getElementById('closeExportBtn')?.click(); return; }
+    if (kpDialOpen) { kpToggleDial(false); return; }
+    if (kpDeckExpanded) { kpToggleDeckExpand(false); return; }
+    if (kpActiveTray) { kpCloseTray(); return; }
+    if (window.__KP_CANVAS_SUBTOOL && window.__KP_CANVAS_SUBTOOL !== 'select') { kpSetToolMode('select'); return; }
+  });
+
+  // Auto-close Add tray after spawning an asset so user immediately sees it on board & timeline
+  document.querySelectorAll('#kpPane-add .palette-item').forEach(item => {
+    item.addEventListener('click', () => setTimeout(kpCloseTray, 60));
+  });
+
+  window.addEventListener('kineplot-engine-ready', () => {
+    const es = window.__KP_ENGINE?.getState();
+    if (es) {
+      const m = document.getElementById('kpMetaTxt');
+      if (m) m.textContent = es.aspect + ' · ' + es.resHeight + 'p · ' + (es.studioMode || '3d').toUpperCase();
+    }
+    kpSyncProjectPills();
+    kpSyncSelectionUI();
+    kpEnhanceInspectorDOM();
+  });
+
+  /* ---------------------------------------------------------
+     1. STAGE TOUCH ENGINE (1-FINGER DRAG / LONG-PRESS / DBL-TAP + 2-FINGER PINCH/PAN/TWIST)
+     --------------------------------------------------------- */
+  const canvas = document.getElementById('stageCanvas');
+  if (canvas) {
+    let stageMode = 'idle';
+    let lpTimer = null;
+    let startX = 0, startY = 0, movedPx = 0;
+    let lastTapTs = 0, lastTapX = 0, lastTapY = 0;
+    let two0 = null;
+
+    const clearLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
+    const dispatchStage = (type, x, y, extra = {}) => {
+      const target = type === 'mousedown' || type === 'dblclick' || type === 'contextmenu' ? canvas : window;
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: 0, ...extra }));
+    };
+
+    canvas.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        clearLp();
+        if (stageMode === 'one') dispatchStage('mouseup', startX, startY);
+        stageMode = 'two';
+        const t0 = e.touches[0], t1 = e.touches[1];
+        const eng = window.__KP_ENGINE;
+        const cam = eng ? eng.getActiveCamera() : null;
+        two0 = {
+          dist: Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY)),
+          midX: (t0.clientX + t1.clientX) / 2,
+          midY: (t0.clientY + t1.clientY) / 2,
+          ang: Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX),
+          cam: cam ? { ...cam } : null,
+          changed: false
+        };
+        e.preventDefault();
+        return;
+      }
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      stageMode = 'one';
+      startX = t.clientX; startY = t.clientY; movedPx = 0;
+
+      const now = performance.now();
+      if (now - lastTapTs < 280 && Math.hypot(t.clientX - lastTapX, t.clientY - lastTapY) < 28) {
+        lastTapTs = 0;
+        clearLp();
+        dispatchStage('dblclick', t.clientX, t.clientY);
+        stageMode = 'cancel';
+        return;
+      }
+      lastTapTs = now; lastTapX = t.clientX; lastTapY = t.clientY;
+
+      const sub = window.__KP_CANVAS_SUBTOOL || 'select';
+      if (sub !== 'pan' && sub !== 'link' && sub !== 'orbit' && sub !== 'lasso') {
+        lpTimer = setTimeout(() => {
+          lpTimer = null;
+          if (stageMode !== 'one' || movedPx > 9) return;
+          dispatchStage('mouseup', startX, startY);
+          stageMode = 'cancel';
+          haptic(14);
+          dispatchStage('contextmenu', startX, startY, { button: 2 });
+        }, 430);
+      }
+
+      const opts = sub === 'pan' ? { button: 1 }
+        : sub === 'lasso' ? { shiftKey: true }
+        : kpMultiMode ? { ctrlKey: true }
+        : {};
+      dispatchStage('mousedown', t.clientX, t.clientY, opts);
+    }, { passive: false });
+
+    canvas.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && stageMode === 'two' && two0 && two0.cam) {
+        e.preventDefault();
+        const t0 = e.touches[0], t1 = e.touches[1];
+        const dist = Math.max(10, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
+        const midX = (t0.clientX + t1.clientX) / 2;
+        const midY = (t0.clientY + t1.clientY) / 2;
+        const ang = Math.atan2(t1.clientY - t0.clientY, t1.clientX - t0.clientX);
+
+        const ratio = dist / two0.dist;
+        const dMidX = midX - two0.midX;
+        const dMidY = midY - two0.midY;
+        let dAngDeg = ((ang - two0.ang) * 180 / Math.PI);
+        while (dAngDeg > 180) dAngDeg -= 360;
+        while (dAngDeg < -180) dAngDeg += 360;
+
+        const eng = window.__KP_ENGINE;
+        const st = eng?.getState();
+        if (eng && st) {
+          const rect = canvas.getBoundingClientRect();
+          const scaleBase = Math.max(0.1, (rect.width / 1920) * (two0.cam.zoom || 1));
+          const rad = -(two0.cam.rot || 0) * Math.PI / 180;
+          const bdx = dMidX / scaleBase;
+          const bdy = dMidY / scaleBase;
+          const nx = two0.cam.x - (bdx * Math.cos(rad) - bdy * Math.sin(rad));
+          const ny = two0.cam.y - (bdx * Math.sin(rad) + bdy * Math.cos(rad));
+
+          let nz = two0.cam.z != null ? two0.cam.z : 500;
+          let nZoom = two0.cam.zoom || 1;
+          if (kpPinchMode === 'dolly' && st.studioMode === '3d') {
+            nz = Math.max(-2200, Math.min(3500, Math.round(nz + (ratio - 1) * 520)));
+          } else {
+            nZoom = Math.max(0.15, Math.min(6, +(nZoom * ratio).toFixed(3)));
+          }
+          let nRot = two0.cam.rot || 0;
+          if (Math.abs(dAngDeg) > 6) {
+            const adj = dAngDeg > 0 ? dAngDeg - 6 : dAngDeg + 6;
+            nRot = Math.round(nRot + adj);
+          }
+
+          two0.changed = true;
+          two0.latest = { ...two0.cam, x: nx, y: ny, z: nz, zoom: nZoom, rot: nRot };
+          if (st.viewMode === 'edit') {
+            Object.assign(st.editCam, { x: nx, y: ny, z: nz, zoom: nZoom, rot: nRot });
+          } else {
+            eng.upsertCameraKeyframeAtCurrent(two0.latest, false, false);
+          }
+        }
+        return;
+      }
+
+      if (e.touches.length === 1 && stageMode === 'one') {
+        e.preventDefault();
+        const t = e.touches[0];
+        movedPx = Math.max(movedPx, Math.hypot(t.clientX - startX, t.clientY - startY));
+        if (movedPx > 9) clearLp();
+        const sub = window.__KP_CANVAS_SUBTOOL || 'select';
+        const opts = sub === 'lasso' ? { shiftKey: true } : kpMultiMode ? { ctrlKey: true } : {};
+        dispatchStage('mousemove', t.clientX, t.clientY, opts);
+      }
+    }, { passive: false });
+
+    canvas.addEventListener('touchend', (e) => {
+      clearLp();
+      if (stageMode === 'two' && e.touches.length === 0) {
+        if (two0 && two0.changed && two0.latest && window.__KP_ENGINE) {
+          const eng = window.__KP_ENGINE;
+          const st = eng.getState();
+          if (st.viewMode !== 'edit') eng.upsertCameraKeyframeAtCurrent(two0.latest, true, false);
+          eng.saveNow();
+        }
+        two0 = null; stageMode = 'idle';
+        return;
+      }
+      if (stageMode === 'one' && e.touches.length === 0) {
+        const t = e.changedTouches[0];
+        const sub = window.__KP_CANVAS_SUBTOOL || 'select';
+        const opts = sub === 'lasso' ? { shiftKey: true } : kpMultiMode ? { ctrlKey: true } : {};
+        dispatchStage('mouseup', t ? t.clientX : startX, t ? t.clientY : startY, opts);
+        stageMode = 'idle';
+        kpSyncSelectionUI();
+      }
+    }, { passive: true });
+    canvas.addEventListener('touchcancel', () => { clearLp(); stageMode = 'idle'; two0 = null; });
+  }
+
+  /* ---------------------------------------------------------
+     2. NLE TIMELINE SCROLL-VS-DRAG CLASSIFIER + LABELS REORDER
+     --------------------------------------------------------- */
+  const tlTracks = document.getElementById('tlTracks');
+  const tlLabels = document.getElementById('tlLabels');
+  if (tlTracks && tlLabels) {
+    tlTracks.addEventListener('scroll', () => { tlLabels.scrollTop = tlTracks.scrollTop; });
+
+    let tlMode = 'idle';
+    let tlLp = null;
+    let tlStart = null;
+    let tlZoom0 = null;
+    const clearTlLp = () => { if (tlLp) { clearTimeout(tlLp); tlLp = null; } };
+
+    tlTracks.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        clearTlLp();
+        if (tlMode === 'drag' && tlStart) window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, clientX: tlStart.x, clientY: tlStart.y }));
+        tlMode = 'pinch';
+        const d0 = Math.max(12, Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY));
+        tlZoom0 = { dist: d0, px: window.__KP_ENGINE ? window.__KP_ENGINE.getTimelineZoom() : 48 };
+        e.preventDefault();
+        return;
+      }
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const target = e.target;
+      const isImmediate = Boolean(target.closest('#tlRuler, .tl-handle, .kf-diamond, .ekf-diamond, .mkf-diamond'));
+      const barEl = target.closest('.tl-bar');
+
+      tlStart = { x: t.clientX, y: t.clientY, target, barEl };
+      if (isImmediate || (kpTlLassoMode && !barEl)) {
+        tlMode = 'drag';
+        e.preventDefault();
+        target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY, ctrlKey: kpMultiMode }));
+        return;
+      }
+
+      tlMode = 'pending';
+      tlLp = setTimeout(() => {
+        tlLp = null;
+        if (tlMode !== 'pending') return;
+        tlMode = 'cancel';
+        haptic(14);
+        target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: tlStart.x, clientY: tlStart.y, button: 2 }));
+      }, 430);
+    }, { passive: false });
+
+    tlTracks.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && tlMode === 'pinch' && tlZoom0 && window.__KP_ENGINE) {
+        e.preventDefault();
+        const d = Math.max(12, Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY));
+        window.__KP_ENGINE.setTimelineZoom(tlZoom0.px * (d / tlZoom0.dist));
+        return;
+      }
+      if (e.touches.length !== 1 || !tlStart) return;
+      const t = e.touches[0];
+      const dx = t.clientX - tlStart.x;
+      const dy = t.clientY - tlStart.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (tlMode === 'pending' && dist > 7) {
+        clearTlLp();
+        if (tlStart.barEl) {
+          const isSelectedMusic = tlStart.barEl.classList.contains('music') && tlStart.barEl.classList.contains('selected');
+          if (Math.abs(dx) >= Math.abs(dy) * 0.9 || isSelectedMusic) {
+            tlMode = 'drag';
+            tlStart.target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: tlStart.x, clientY: tlStart.y, ctrlKey: kpMultiMode }));
+          } else {
+            tlMode = 'scroll';
+          }
+        } else {
+          tlMode = 'scroll';
+        }
+      }
+
+      if (tlMode === 'drag') {
+        e.preventDefault();
+        window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY, ctrlKey: kpMultiMode }));
+      }
+    }, { passive: false });
+
+    tlTracks.addEventListener('touchend', (e) => {
+      clearTlLp();
+      if (tlMode === 'pinch' && e.touches.length === 0) { tlMode = 'idle'; tlZoom0 = null; return; }
+      if (e.touches.length === 0 && tlStart) {
+        const t = e.changedTouches[0];
+        const cx = t ? t.clientX : tlStart.x;
+        const cy = t ? t.clientY : tlStart.y;
+        if (tlMode === 'pending') {
+          tlStart.target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: tlStart.x, clientY: tlStart.y, ctrlKey: kpMultiMode }));
+          window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, ctrlKey: kpMultiMode }));
+        } else if (tlMode === 'drag') {
+          window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: cx, clientY: cy, ctrlKey: kpMultiMode }));
+        }
+        tlMode = 'idle'; tlStart = null;
+        kpSyncSelectionUI();
+      }
+    }, { passive: true });
+    tlTracks.addEventListener('touchcancel', () => { clearTlLp(); tlMode = 'idle'; tlStart = null; tlZoom0 = null; });
+
+    let lblMode = 'idle';
+    let lblY0 = 0, lblScroll0 = 0, lblTarget = null, lblLastTap = 0;
+    tlLabels.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) return;
+      if (e.target.closest('button')) return;
+      const t = e.touches[0];
+      lblY0 = t.clientY; lblScroll0 = tlTracks.scrollTop; lblTarget = e.target;
+      const mRow = e.target.closest('.tl-track-label.music-row');
+      const now = performance.now();
+      if (mRow && now - lblLastTap < 290) {
+        lblLastTap = 0;
+        lblMode = 'cancel';
+        mRow.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY }));
+        return;
+      }
+      lblLastTap = now;
+      if (e.target.closest('.tl-grip')) {
+        lblMode = 'reorder';
+        e.preventDefault();
+        e.target.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY }));
+      } else {
+        lblMode = 'scroll';
+      }
+    }, { passive: false });
+    tlLabels.addEventListener('touchmove', (e) => {
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      if (lblMode === 'reorder') {
+        e.preventDefault();
+        window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY }));
+      } else if (lblMode === 'scroll') {
+        e.preventDefault();
+        tlTracks.scrollTop = Math.max(0, lblScroll0 - (t.clientY - lblY0));
+        tlLabels.scrollTop = tlTracks.scrollTop;
+      }
+    }, { passive: false });
+    tlLabels.addEventListener('touchend', (e) => {
+      if (lblMode === 'reorder') {
+        const t = e.changedTouches[0];
+        window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: t ? t.clientX : 0, clientY: t ? t.clientY : lblY0 }));
+      } else if (lblMode === 'scroll' && lblTarget && !lblTarget.closest('button')) {
+        const rowLbl = lblTarget.closest('.tl-track-label');
+        const t = e.changedTouches[0];
+        if (rowLbl && t && Math.abs(t.clientY - lblY0) < 6) {
+          rowLbl.click();
+          rowLbl.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY, ctrlKey: kpMultiMode }));
+          window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true, clientX: t.clientX, clientY: t.clientY, ctrlKey: kpMultiMode }));
+        }
+      }
+      lblMode = 'idle'; lblTarget = null;
+    }, { passive: true });
+  }
+});
+</script>
+
+<!-- REAL LATEST DETECTIVE BOARD STUDIO PRO 3D V3 ENGINE -->
+<script>
+${engineJs}
+</script>
+</body>
+</html>`;
+
+fs.writeFileSync(OUT_HTML, mobileHtml, 'utf8');
+console.log('Built Pro Split-Deck KinePlot Mobile Studio (3D V3 Engine):', OUT_HTML, `(${Math.round(mobileHtml.length / 1024)} KB)`);

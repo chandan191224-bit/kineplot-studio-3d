@@ -1,0 +1,15 @@
+{
+  "name": "kineplot-android",
+  "version": "1.0.0",
+  "private": true,
+  "description": "KinePlot — 2D & 3D Investigation & Documentary Board Motion Studio (Android App)",
+  "type": "module",
+  "scripts": {
+    "start": "node serve.mjs",
+    "lan": "node serve.mjs --lan",
+    "build:studio": "node build_mobile_studio.mjs",
+    "cap:init": "npx @capacitor/cli init KinePlot com.kineplot.studio --web-dir .",
+    "cap:sync": "npx @capacitor/cli sync android",
+    "cap:open:android": "npx @capacitor/cli open android"
+  }
+}

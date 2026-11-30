@@ -1,0 +1,9 @@
+node_modules/
+*.jks
+*.keystore
+apk_build/obj/
+apk_build/gen/
+apk_build/bin/unaligned.apk
+apk_build/bin/aligned.apk
+apk_build/bin/classes.dex
+apk_build/res_compiled/
