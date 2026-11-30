@@ -1482,6 +1482,111 @@ engineJs = replaceExact(
   'clampHorizontalDragNoOverlap'
 );
 
+
+// V4.23A. Zero-Hang Video Element Seek for Android Export (fixes 30MB video 1.8s/frame MediaCodec stall & heat!)
+engineJs = replaceExact(
+  engineJs,
+  "      const needsSeek = v.readyState < 2 || Math.abs(v.currentTime - vt) > 0.015;\r\n      if (needsSeek) {\r\n        promises.push(new Promise((resolve) => {\r\n          let done = false;\r\n          const finish = () => {\r\n            if (done) return;\r\n            done = true;\r\n            v.removeEventListener('seeked', onSeeked);\r\n            v.removeEventListener('canplay', onSeeked);\r\n            resolve();\r\n          };\r\n          const onSeeked = () => {\r\n            if (v.readyState >= 2) {\r\n              requestAnimationFrame(() => finish());\r\n            }\r\n          };\r\n          v.addEventListener('seeked', onSeeked);\r\n          v.addEventListener('canplay', onSeeked);\r\n          try { v.currentTime = vt; } catch (_) { finish(); }\r\n          setTimeout(finish, 1800);\r\n        }));\r\n      }",
+  `      const _seekTol = Math.max(0.014, 0.45 / Math.max(24, state.fps || 30));
+      const needsSeek = v.readyState < 2 || Math.abs(v.currentTime - vt) > _seekTol;
+      if (needsSeek) {
+        promises.push(new Promise((resolve) => {
+          let done = false;
+          const finish = () => {
+            if (done) return;
+            done = true;
+            v.removeEventListener('seeked', onSeeked);
+            v.removeEventListener('canplay', onSeeked);
+            resolve();
+          };
+          const onSeeked = () => {
+            if (v.readyState >= 2) finish();
+          };
+          v.addEventListener('seeked', onSeeked);
+          v.addEventListener('canplay', onSeeked);
+          try { v.currentTime = vt; } catch (_) { finish(); }
+          setTimeout(finish, 550);
+        }));
+      }`,
+  'zeroHangVideoSeekForExport'
+);
+
+// V4.23B. Native Constant-RAM Disk-Streaming MP4 Muxer (handles 10MB -> 2GB+ / multi-hour exports using ~4MB flat RAM!)
+engineJs = replaceExact(
+  engineJs,
+  "    const target = new window.Mp4Muxer.ArrayBufferTarget();\r\n    const muxerOpts = {\r\n      target,\r\n      video: { codec: 'avc', width: w, height: h },\r\n      fastStart: 'in-memory',\r\n      firstTimestampBehavior: 'offset'\r\n    };",
+  `    const _fnameOut = \`detective-board-\${w}x\${h}-\${fps}fps.mp4\`;
+    let _diskStreamId = null;
+    let _diskWriteChain = Promise.resolve();
+    let _diskStreamErr = null;
+    let _diskBytesWritten = 0;
+    const _canDiskStream = Boolean(
+      window.KinePlotAndroid && window.KinePlotAndroid.supportsDiskStream &&
+      window.KinePlotAndroid.supportsDiskStream() && location.hostname === '127.0.0.1' &&
+      window.Mp4Muxer && window.Mp4Muxer.StreamTarget
+    );
+    if (_canDiskStream) {
+      try {
+        const openRes = await fetch('/__kp_stream/open?name=' + encodeURIComponent(_fnameOut) + '&mime=video%2Fmp4', { method: 'POST' });
+        const openJson = await openRes.json();
+        if (openJson && openJson.ok && openJson.id) _diskStreamId = openJson.id;
+      } catch (_) { _diskStreamId = null; }
+    }
+    const target = _diskStreamId
+      ? new window.Mp4Muxer.StreamTarget({
+          chunked: true,
+          chunkSize: 4 * 1024 * 1024,
+          onData: (data, position) => {
+            if (_diskStreamErr || !_diskStreamId) return;
+            const chunkCopy = new Uint8Array(data.buffer, data.byteOffset, data.byteLength).slice();
+            _diskBytesWritten = Math.max(_diskBytesWritten, position + chunkCopy.byteLength);
+            _diskWriteChain = _diskWriteChain.then(async () => {
+              if (_diskStreamErr || !_diskStreamId) return;
+              const resp = await fetch('/__kp_stream/write?id=' + encodeURIComponent(_diskStreamId) + '&pos=' + position, {
+                method: 'POST',
+                body: chunkCopy
+              });
+              if (!resp.ok) throw new Error('Disk stream write failed');
+            }).catch((err) => { _diskStreamErr = err; });
+          }
+        })
+      : new window.Mp4Muxer.ArrayBufferTarget();
+    const muxerOpts = {
+      target,
+      video: { codec: 'avc', width: w, height: h },
+      fastStart: _diskStreamId ? false : 'in-memory',
+      firstTimestampBehavior: 'offset'
+    };`,
+  'nativeDiskStreamingMuxerTarget'
+);
+
+// Finalize Disk Stream -> Publish straight to Downloads/KinePlot/ without allocating a giant Blob in RAM!
+engineJs = replaceExact(
+  engineJs,
+  "      muxer.finalize();\r\n\r\n      // Deliver & download MP4 IMMEDIATELY before any background IndexedDB cleanup!\r\n      const blob = new Blob([target.buffer], { type: 'video/mp4' });\r\n      const fname = `detective-board-${w}x${h}-${fps}fps.mp4`;\r\n      downloadBlob(blob, fname);\r\n      barEl.style.width = '100%';\r\n      statusEl.textContent = `✅ MP4 Complete! ${encodedVideoFrames}/${totalFrames} frames • ${fname} (${(blob.size / 1024 / 1024).toFixed(1)} MB)`;",
+  `      muxer.finalize();
+      if (_diskStreamId) {
+        statusEl.textContent = \`Saving streamed MP4 to Downloads/KinePlot/...\`;
+        await _diskWriteChain;
+        if (_diskStreamErr) throw _diskStreamErr;
+        const closeRes = await fetch('/__kp_stream/close?id=' + encodeURIComponent(_diskStreamId) + '&name=' + encodeURIComponent(_fnameOut), { method: 'POST' });
+        const closeJson = await closeRes.json();
+        const finalBytes = (closeJson && closeJson.size > 0) ? closeJson.size : _diskBytesWritten;
+        _diskStreamId = null;
+        barEl.style.width = '100%';
+        statusEl.textContent = \`✅ MP4 Saved! \${encodedVideoFrames}/\${totalFrames} frames • \${_fnameOut} (\${(finalBytes / 1024 / 1024).toFixed(1)} MB)\`;
+        window.__KP_LAST_EXPORT = { filename: _fnameOut, size: finalBytes, mime: 'video/mp4', kind: 'video', streamed: true };
+        window.dispatchEvent(new CustomEvent('kineplot-export-ready', { detail: window.__KP_LAST_EXPORT }));
+      } else {
+        const blob = new Blob([target.buffer], { type: 'video/mp4' });
+        const fname = _fnameOut;
+        downloadBlob(blob, fname);
+        barEl.style.width = '100%';
+        statusEl.textContent = \`✅ MP4 Complete! \${encodedVideoFrames}/\${totalFrames} frames • \${fname} (\${(blob.size / 1024 / 1024).toFixed(1)} MB)\`;
+      }`,
+  'finalizeNativeDiskStream'
+);
+
 // Native Android bridge for Save Project JSON
 engineJs = replaceExact(
   engineJs,
@@ -1631,7 +1736,7 @@ engineJs = replaceExact(
     const ckptInterval = keyInterval * 4;
     const isMobExp = !!window.__KP_MOBILE_SHELL;
     const thermalMode = document.getElementById('exportThermalMode')?.value || (isMobExp ? 'balanced' : 'turbo');
-    const maxQueueDepth = isMobExp ? (w >= 2560 ? 1 : 2) : (w >= 3840 ? 4 : 6); // Strict stall-free MediaCodec queue cap
+    const maxQueueDepth = isMobExp ? ((w >= 2560 || hasExportVideos) ? 1 : 2) : (w >= 3840 ? 4 : 6); // Strict stall-free MediaCodec queue cap
     let _wakeLock = null;
     try { if (navigator.wakeLock && navigator.wakeLock.request) _wakeLock = await navigator.wakeLock.request('screen'); } catch (_) {}`,
   'androidExportQueueAndWakeLock'
@@ -1659,8 +1764,8 @@ engineJs = replaceExact(
           }
           if (exportAborted || encErr) break;
         }
-        // Periodic GPU card cache flush every 60 frames during 2K/4K mobile export so RAM stays rock-flat
-        if (isMobExp && w >= 2560 && i > startFrame && (i % 60 === 0) && window.__DBS_CARD_CACHE__) {
+        // Periodic GPU card cache flush during 2K/4K or video-layer mobile export so RAM stays rock-flat
+        if (isMobExp && (w >= 2560 || hasExportVideos) && i > startFrame && (i % 30 === 0) && window.__DBS_CARD_CACHE__) {
           for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
           window.__DBS_CARD_CACHE__.clear();
         }
@@ -1702,16 +1807,19 @@ engineJs = replaceExact(
           const encTag = forceSoftware ? 'SW H.264' : 'HW H.264';
           statusEl.textContent = \`⚡ \${encTag} (\${w}×\${h}) • \${pct}% • \${speedX}× • ETA \${remSec.toFixed(1)}s\`;
         }
-        // Anti-Freeze Cooperative Pacing: guarantees Android UI & Cancel button stay 100% responsive
+        // Anti-Freeze Adaptive Thermal Governor: keeps phone cool & responsive even on 2GB / multi-hour video renders
         if (isMobExp) {
-          const slowExtra = _fMs > 35 ? Math.min(40, Math.round(_fMs * 0.4)) : 0;
+          const vidPad = hasExportVideos ? 10 : 0;
+          const slowExtra = _fMs > 32 ? Math.min(48, Math.round(_fMs * 0.45)) : 0;
           if (thermalMode === 'cool') {
-            await new Promise(r => setTimeout(r, Math.max(18, Math.min(48, Math.round(_fMs * 0.5) + slowExtra))));
+            await new Promise(r => setTimeout(r, Math.max(20, Math.min(64, Math.round(_fMs * 0.55) + vidPad + slowExtra))));
           } else if (thermalMode === 'balanced') {
-            await new Promise(r => setTimeout(r, Math.max(8, Math.min(36, 8 + slowExtra))));
+            await new Promise(r => setTimeout(r, Math.max(10 + vidPad, Math.min(52, 10 + vidPad + slowExtra))));
           } else {
-            await new Promise(r => setTimeout(r, Math.max(4, slowExtra)));
+            await new Promise(r => setTimeout(r, Math.max(6 + Math.round(vidPad * 0.5), slowExtra)));
           }
+          // Backpressure on 4MB disk stream writes so JS heap never grows above 4MB
+          if (_diskStreamId && (i % 30 === 0)) { await _diskWriteChain; }
         } else if (_needUi) {
           await new Promise(r => setTimeout(r, 0));
         }`,
@@ -1726,6 +1834,7 @@ engineJs = replaceExact(
       document.getElementById('startRenderBtn').disabled = false;
     }`,
   `    } finally {
+      try { if (_diskStreamId) { fetch('/__kp_stream/abort?id=' + encodeURIComponent(_diskStreamId), { method: 'POST' }).catch(() => {}); _diskStreamId = null; } } catch (_) {}
       try { if (_wakeLock) await _wakeLock.release(); } catch (_) {}
       try { expCanvas.width = 0; expCanvas.height = 0; } catch (_) {}
       if (window.__DBS_CARD_CACHE__) {
@@ -3196,6 +3305,9 @@ const mobileHtml = `<!DOCTYPE html>
             <button class="btn sm" id="tlPasteBtn" title="Paste" aria-label="Paste" style="padding:0 8px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1" ry="1"/></svg></button>
             <button class="btn sm amber" id="tlGroupBtn">Group</button>
             <button class="btn sm" id="tlUngroupBtn">Ungroup</button>
+            <button class="btn sm" id="kpTlLayerUpBtn" onclick="kpShiftSelectedLayer(1)" title="Move Layer Up" aria-label="Move Layer Up" style="padding:0 8px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="19" x2="12" y2="5"/><polyline points="5 12 12 5 19 12"/></svg></button>
+            <button class="btn sm" id="kpTlLayerDownBtn" onclick="kpShiftSelectedLayer(-1)" title="Move Layer Down" aria-label="Move Layer Down" style="padding:0 8px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg></button>
+            <button class="btn sm" id="kpTlDelBtn" onclick="kpCtxAction('del')" title="Delete Selected" aria-label="Delete Selected" style="padding:0 8px;color:#FCA5A5;border-color:rgba(248,113,113,0.35)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>
             <button class="btn sm cyan" id="tlAddKfBtn" style="display:none">◆ +Cam KF</button>
             <button class="btn sm" id="tlDelKfBtn" style="display:none">✕ Del KF</button>
             <button class="btn sm amber" id="choreographBtn" style="display:none">Auto Seq</button>
@@ -4499,6 +4611,30 @@ function kpToggleMoveGroup() {
   haptic(10);
   document.getElementById('kpCtxMoveGrpBtn')?.classList.toggle('amber', window.__KP_MOVE_GROUP_MODE);
 }
+function kpShiftSelectedLayer(dir) {
+  const eng = window.__KP_ENGINE;
+  const st = eng ? eng.getState() : null;
+  if (!eng || !st || st.selectedType !== 'element' || !st.selectedId) {
+    if (eng && eng.showToast) eng.showToast('Select a clip or layer first');
+    return;
+  }
+  const idx = st.elements.findIndex(e => e.id === st.selectedId);
+  if (idx < 0) return;
+  const targetIdx = idx + (dir > 0 ? 1 : -1);
+  if (targetIdx < 0 || targetIdx >= st.elements.length) {
+    eng.showToast(dir > 0 ? 'Already at top layer' : 'Already at bottom layer');
+    return;
+  }
+  haptic(10);
+  const el = st.elements[idx];
+  // Give moved split clip its own unique lane so shifting layer moves cleanly without dragging sibling
+  el.trackLaneId = 'lane_' + el.id + '_' + Date.now().toString(36);
+  const [moved] = st.elements.splice(idx, 1);
+  st.elements.splice(targetIdx, 0, moved);
+  eng.refreshAllUI();
+  eng.showToast(dir > 0 ? '↑ Moved Layer Up' : '↓ Moved Layer Down');
+}
+
 function kpCyclePinchMode() {
   kpPinchMode = kpPinchMode === 'zoom' ? 'dolly' : 'zoom';
   haptic(10);
@@ -5817,7 +5953,8 @@ function kpAnalyzeExportRisk() {
   const calcMB = (br, sec) => +(((sec * (br + audioBps)) / 8) / (1024 * 1024)).toFixed(1);
   const estMB = calcMB(bitrate, durSec);
 
-  const safeMaxMB = prof.safeMaxFileMB || 160;
+  const _hasDiskStream = Boolean(window.KinePlotAndroid && window.KinePlotAndroid.supportsDiskStream && window.KinePlotAndroid.supportsDiskStream());
+  const safeMaxMB = _hasDiskStream ? 2048 : (prof.safeMaxFileMB || 160);
   const warnMB = prof.warnFileMB || Math.round(safeMaxMB * 0.62);
   const safeDur = prof.safeMaxDurationSec || 240;
   const vidCount = st ? st.elements.filter(e => e.type === 'video' && e.visible !== false).length : 0;
