@@ -3,6 +3,11 @@ package com.kineplot.studio.ui;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.text.Editable;
+import android.text.TextWatcher;
+import com.kineplot.studio.storage.AppSettings;
+import java.io.File;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -349,49 +354,108 @@ public class HubActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
         TextView h = new TextView(this);
         h.setText("Studio Templates"); h.setTextColor(TXT_0); h.setTextSize(18); h.setTypeface(Typeface.DEFAULT_BOLD);
-        h.setPadding(0, d(4), 0, d(12));
+        h.setPadding(0, d(4), 0, d(10));
         col.addView(h);
 
+        EditText searchEt = new EditText(this);
+        searchEt.setHint("Search templates (True Crime, Blueprint, 9:16...)");
+        searchEt.setTextColor(TXT_0); searchEt.setHintTextColor(TXT_2); searchEt.setTextSize(13f);
+        searchEt.setSingleLine(true);
+        searchEt.setPadding(d(14), d(10), d(14), d(10));
+        searchEt.setBackground(makeBg(SURF_1, BORDER_HI, 12));
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.bottomMargin = d(10);
+        col.addView(searchEt, slp);
+
+        android.widget.HorizontalScrollView catScroll = new android.widget.HorizontalScrollView(this);
+        catScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout catRow = new LinearLayout(this);
+        catRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] cats = {"All", "True Crime", "Finance", "Shorts 9:16", "Minimal"};
+        final String[] activeCat = {"All"};
+        TextView[] catChips = new TextView[cats.length];
+
+        LinearLayout listWrap = new LinearLayout(this);
+        listWrap.setOrientation(LinearLayout.VERTICAL);
+
         String[][] tpls = {
-                {"Harbour Syndicate", "True Crime Corkboard • 7 Layers • 4 Camera KFs", "cork", "16:9"},
-                {"Offshore Blueprint", "Financial Investigation • Dark Blueprint Grid", "blueprint", "16:9"},
-                {"Cold Case Chalkboard", "Documentary Timeline • Chalkboard Surface", "chalkboard", "16:9"},
-                {"9:16 Viral Case Short", "Vertical Reels / YouTube Shorts 3D Board", "cork", "9:16"},
-                {"Blank 3D Studio", "Clean Dark Detective Grid • Start Fresh", "dark_grid", "16:9"}
+                {"Harbour Syndicate", "True Crime Corkboard • 7 Layers • 4 Camera KFs", "cork", "16:9", "True Crime"},
+                {"Offshore Blueprint", "Financial Investigation • Dark Blueprint Grid", "blueprint", "16:9", "Finance"},
+                {"Cold Case Chalkboard", "Documentary Timeline • Chalkboard Surface", "chalkboard", "16:9", "True Crime"},
+                {"Corporate Conspiracy", "Shell Company Network • Dark Detective Grid", "dark_grid", "16:9", "Finance"},
+                {"9:16 Viral Case Short", "Vertical Reels / YouTube Shorts 3D Board", "cork", "9:16", "Shorts 9:16"},
+                {"9:16 Finance Breakdown", "Vertical Blueprint Explainer • 1080×1920", "blueprint", "9:16", "Shorts 9:16"},
+                {"Studio Black Documentary", "High-Contrast Minimalist 3D Board", "studio_black", "16:9", "Minimal"},
+                {"Blank 3D Studio", "Clean Dark Detective Grid • Start Fresh", "dark_grid", "16:9", "Minimal"}
         };
-        for (String[] t : tpls) {
-            ProjectModel.Project previewProj = "Blank 3D Studio".equals(t[0])
-                    ? ProjectModel.Project.createBlankTemplate(t[0])
-                    : ProjectModel.Project.createHarbourSyndicateTemplate();
-            previewProj.boardStyle = t[2]; previewProj.aspect = t[3];
 
-            LinearLayout c = new LinearLayout(this);
-            c.setOrientation(LinearLayout.VERTICAL);
-            c.setBackground(makeBg(SURF_1, BORDER_HI, 16));
-            c.setClipToOutline(true);
-            c.addView(new BoardThumbView(this, previewProj), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(116)));
+        Runnable renderList = () -> {
+            listWrap.removeAllViews();
+            String q = searchEt.getText().toString().trim().toLowerCase(Locale.US);
+            for (String[] t : tpls) {
+                if (!"All".equals(activeCat[0]) && !activeCat[0].equals(t[4])) continue;
+                if (!q.isEmpty() && !t[0].toLowerCase(Locale.US).contains(q) && !t[1].toLowerCase(Locale.US).contains(q)) continue;
 
-            LinearLayout foot = new LinearLayout(this);
-            foot.setOrientation(LinearLayout.VERTICAL);
-            foot.setPadding(d(13), d(10), d(13), d(12));
-            TextView tt = new TextView(this);
-            tt.setText(t[0]); tt.setTextColor(TXT_0); tt.setTextSize(14.5f); tt.setTypeface(Typeface.DEFAULT_BOLD);
-            TextView ts = new TextView(this);
-            ts.setText(t[1]); ts.setTextColor(TXT_1); ts.setTextSize(11f); ts.setPadding(0, d(2), 0, 0);
-            foot.addView(tt); foot.addView(ts);
-            c.addView(foot);
-            c.setOnClickListener(v -> {
-                ProjectModel.Project p = "Blank 3D Studio".equals(t[0])
-                        ? ProjectModel.Project.createBlankTemplate("New 3D Board")
+                ProjectModel.Project previewProj = "Blank 3D Studio".equals(t[0])
+                        ? ProjectModel.Project.createBlankTemplate(t[0])
                         : ProjectModel.Project.createHarbourSyndicateTemplate();
-                p.title = t[0]; p.boardStyle = t[2]; p.aspect = t[3];
-                repo.saveProject(p);
-                openStudio(p.id);
+                previewProj.boardStyle = t[2]; previewProj.aspect = t[3];
+
+                LinearLayout c = new LinearLayout(this);
+                c.setOrientation(LinearLayout.VERTICAL);
+                c.setBackground(makeBg(SURF_1, BORDER_HI, 16));
+                c.setClipToOutline(true);
+                c.addView(new BoardThumbView(this, previewProj), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(112)));
+
+                LinearLayout foot = new LinearLayout(this);
+                foot.setOrientation(LinearLayout.VERTICAL);
+                foot.setPadding(d(13), d(10), d(13), d(12));
+                TextView tt = new TextView(this);
+                tt.setText(t[0]); tt.setTextColor(TXT_0); tt.setTextSize(14.5f); tt.setTypeface(Typeface.DEFAULT_BOLD);
+                TextView ts = new TextView(this);
+                ts.setText(t[1]); ts.setTextColor(TXT_1); ts.setTextSize(11f); ts.setPadding(0, d(2), 0, 0);
+                foot.addView(tt); foot.addView(ts);
+                c.addView(foot);
+                c.setOnClickListener(v -> {
+                    ProjectModel.Project p = "Blank 3D Studio".equals(t[0])
+                            ? ProjectModel.Project.createBlankTemplate("New 3D Board")
+                            : ProjectModel.Project.createHarbourSyndicateTemplate();
+                    p.title = t[0]; p.boardStyle = t[2]; p.aspect = t[3];
+                    p.resolution = AppSettings.getDefaultRes(this);
+                    p.fps = AppSettings.getDefaultFps(this);
+                    repo.saveProject(p);
+                    openStudio(p.id);
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                lp.bottomMargin = d(10);
+                listWrap.addView(c, lp);
+            }
+        };
+
+        for (int i = 0; i < cats.length; i++) {
+            final int idx = i;
+            catChips[i] = makeSmallPill(cats[i], i == 0 ? SURF_3 : SURF_1, i == 0 ? TXT_0 : TXT_1);
+            catChips[i].setPadding(d(12), d(6), d(12), d(6));
+            catChips[i].setOnClickListener(v -> {
+                activeCat[0] = cats[idx];
+                for (int j = 0; j < cats.length; j++) {
+                    catChips[j].setBackground(makeBg(j == idx ? SURF_3 : SURF_1, j == idx ? BORDER_HI : BORDER, 9));
+                    catChips[j].setTextColor(j == idx ? TXT_0 : TXT_1);
+                }
+                renderList.run();
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = d(10);
-            col.addView(c, lp);
+            catRow.addView(catChips[i], lpWrap(0, 0, 6, 12));
         }
+        catScroll.addView(catRow);
+        col.addView(catScroll);
+        col.addView(listWrap);
+
+        searchEt.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int c) {}
+            @Override public void onTextChanged(CharSequence s, int a, int b, int c) { renderList.run(); }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+        renderList.run();
         return col;
     }
 
@@ -422,9 +486,48 @@ public class HubActivity extends Activity {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         TextView h = new TextView(this);
-        h.setText("Engine & Device"); h.setTextColor(TXT_0); h.setTextSize(18); h.setTypeface(Typeface.DEFAULT_BOLD);
+        h.setText("Studio Settings & Engine"); h.setTextColor(TXT_0); h.setTextSize(18); h.setTypeface(Typeface.DEFAULT_BOLD);
         h.setPadding(0, d(4), 0, d(12));
         col.addView(h);
+
+        // Interactive Default Export Settings
+        addSettingChoiceCard(col, "Default Export Resolution", new String[]{"720p", "1080p", "1440p"},
+                AppSettings.getDefaultRes(this) == 720 ? 0 : (AppSettings.getDefaultRes(this) == 1440 ? 2 : 1),
+                idx -> AppSettings.setDefaultRes(this, idx == 0 ? 720 : (idx == 2 ? 1440 : 1080)));
+
+        addSettingChoiceCard(col, "Default Frame Rate", new String[]{"24 fps", "30 fps", "60 fps"},
+                AppSettings.getDefaultFps(this) == 24 ? 0 : (AppSettings.getDefaultFps(this) == 60 ? 2 : 1),
+                idx -> AppSettings.setDefaultFps(this, idx == 0 ? 24 : (idx == 2 ? 60 : 30)));
+
+        String th = AppSettings.getDefaultThermal(this);
+        addSettingChoiceCard(col, "Thermal Export Pacing", new String[]{"Cool", "Balanced", "Fast"},
+                "cool".equals(th) ? 0 : ("fast".equals(th) ? 2 : 1),
+                idx -> AppSettings.setDefaultThermal(this, idx == 0 ? "cool" : (idx == 2 ? "fast" : "balanced")));
+
+        addSettingChoiceCard(col, "Auto-Keyframe Camera", new String[]{"ON", "OFF"},
+                AppSettings.getAutoKf(this) ? 0 : 1, idx -> AppSettings.setAutoKf(this, idx == 0));
+
+        addSettingChoiceCard(col, "Procedural Documentary SFX", new String[]{"ON", "OFF"},
+                AppSettings.getSfxEnabled(this) ? 0 : 1, idx -> AppSettings.setSfxEnabled(this, idx == 0));
+
+        addSettingChoiceCard(col, "Timeline Snap-to-Grid", new String[]{"ON", "OFF"},
+                AppSettings.getSnapEnabled(this) ? 0 : 1, idx -> AppSettings.setSnapEnabled(this, idx == 0));
+
+        // Clear Cache Button
+        TextView clrCache = new TextView(this);
+        clrCache.setText("Clear Temporary Export Cache");
+        clrCache.setTextColor(0xFFFF8A80); clrCache.setTextSize(13f); clrCache.setTypeface(Typeface.DEFAULT_BOLD);
+        clrCache.setGravity(Gravity.CENTER); clrCache.setPadding(d(14), d(12), d(14), d(12));
+        clrCache.setBackground(makeBg(0x1EE5383B, 0x44E5383B, 14));
+        clrCache.setOnClickListener(v -> {
+            int del = 0;
+            File[] fs = getCacheDir().listFiles();
+            if (fs != null) for (File f : fs) if (f.isFile() && f.delete()) del++;
+            Toast.makeText(this, "Cleared " + del + " temporary cache files", Toast.LENGTH_SHORT).show();
+        });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.bottomMargin = d(12);
+        col.addView(clrCache, clp);
 
         long totalRamMB = 4096;
         try {
@@ -433,26 +536,45 @@ public class HubActivity extends Activity {
             if (am != null) { am.getMemoryInfo(mi); totalRamMB = mi.totalMem / (1024L * 1024L); }
         } catch (Exception ignored) {}
 
-        String[][] rows = {
-                {"Runtime Engine", "100% Native Android (Zero WebView)"},
-                {"Video Pipeline", "MediaCodec HW Surface + Direct MediaMuxer"},
-                {"Device Memory", totalRamMB + " MB RAM • " + Runtime.getRuntime().availableProcessors() + " CPU Cores"},
-                {"Export Budget", "Constant ~20 MB RAM (10 MB → 2 GB+ Ready)"},
-                {"Version", "KinePlot Studio 3D v5.9.0"}
-        };
-        for (String[] r : rows) {
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(d(14), d(12), d(14), d(12));
-            card.setBackground(makeBg(SURF_1, BORDER, 14));
-            TextView k = new TextView(this); k.setText(r[0]); k.setTextColor(TXT_1); k.setTextSize(11);
-            TextView v = new TextView(this); v.setText(r[1]); v.setTextColor(TXT_0); v.setTextSize(13.5f); v.setTypeface(Typeface.DEFAULT_BOLD);
-            card.addView(k); card.addView(v);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = d(8);
-            col.addView(card, lp);
-        }
+        LinearLayout hwCard = new LinearLayout(this);
+        hwCard.setOrientation(LinearLayout.VERTICAL); hwCard.setPadding(d(14), d(12), d(14), d(12));
+        hwCard.setBackground(makeBg(SURF_1, BORDER, 14));
+        TextView hwK = new TextView(this); hwK.setText("NATIVE HARDWARE ENGINE • v6.0.0"); hwK.setTextColor(0xFF4CC2FF); hwK.setTextSize(10.5f); hwK.setTypeface(Typeface.MONOSPACE);
+        TextView hwV = new TextView(this);
+        hwV.setText(totalRamMB + " MB RAM • " + Runtime.getRuntime().availableProcessors() + " Cores • Zero-Copy MediaCodec Surface + MediaMuxer (2GB+ Ready)");
+        hwV.setTextColor(TXT_1); hwV.setTextSize(12f); hwV.setPadding(0, d(4), 0, 0);
+        hwCard.addView(hwK); hwCard.addView(hwV);
+        col.addView(hwCard);
         return col;
+    }
+
+    private interface IntPick { void pick(int i); }
+    private void addSettingChoiceCard(LinearLayout parent, String title, String[] opts, int defIdx, IntPick cb) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL); card.setPadding(d(14), d(11), d(14), d(11));
+        card.setBackground(makeBg(SURF_1, BORDER, 14));
+        TextView t = new TextView(this); t.setText(title); t.setTextColor(TXT_0); t.setTextSize(13f); t.setTypeface(Typeface.DEFAULT_BOLD);
+        card.addView(t, lpWrap(0, 0, 0, 8));
+        LinearLayout row = new LinearLayout(this); row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView[] pills = new TextView[opts.length];
+        for (int i = 0; i < opts.length; i++) {
+            final int idx = i;
+            pills[i] = makeSmallPill(opts[i], i == defIdx ? SURF_3 : BG_0, i == defIdx ? TXT_0 : TXT_1);
+            pills[i].setPadding(d(12), d(6), d(12), d(6));
+            if (i == defIdx) pills[i].setBackground(makeBg(SURF_3, BORDER_HI, 9));
+            pills[i].setOnClickListener(v -> {
+                for (int j = 0; j < pills.length; j++) {
+                    pills[j].setBackground(makeBg(j == idx ? SURF_3 : BG_0, j == idx ? BORDER_HI : BORDER, 9));
+                    pills[j].setTextColor(j == idx ? TXT_0 : TXT_1);
+                }
+                cb.pick(idx);
+            });
+            row.addView(pills[i], lpWrap(0, 0, 6, 0));
+        }
+        card.addView(row);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = d(8);
+        parent.addView(card, lp);
     }
 
     private void switchTab(String key) {
@@ -597,21 +719,73 @@ public class HubActivity extends Activity {
     }
 
     private void promptNewProject() {
-        EditText input = new EditText(this);
-        input.setHint("Board title (e.g. Case File #12)");
-        input.setTextColor(Color.WHITE); input.setHintTextColor(TXT_2);
-        input.setPadding(d(16), d(12), d(16), d(12));
-        new AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-                .setTitle("New " + (heroIs3D ? "3D" : "2D") + " Board (" + heroRatio + ")")
-                .setView(input)
-                .setPositiveButton("Create", (dlg, which) -> {
-                    ProjectModel.Project p = ProjectModel.Project.createBlankTemplate(input.getText().toString());
-                    p.aspect = heroRatio; p.is3D = heroIs3D;
-                    repo.saveProject(p);
-                    openStudio(p.id);
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+        Dialog dlg = new Dialog(this, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setGravity(Gravity.BOTTOM);
+            w.setBackgroundDrawable(makeBg(SURF_1, BORDER_HI, 22));
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        LinearLayout sheet = new LinearLayout(this);
+        sheet.setOrientation(LinearLayout.VERTICAL);
+        sheet.setBackgroundColor(SURF_1);
+        sheet.setPadding(d(18), d(14), d(18), d(22));
+
+        // Grab pill
+        LinearLayout gWrap = new LinearLayout(this); gWrap.setGravity(Gravity.CENTER); gWrap.setPadding(0, 0, 0, d(12));
+        View gp = new View(this); gp.setBackground(makeBg(0x33FFFFFF, 0, 99));
+        gWrap.addView(gp, lpFixed(36, 4, 0, 0, 0, 0));
+        sheet.addView(gWrap);
+
+        TextView hdr = new TextView(this);
+        hdr.setText("Create New Board"); hdr.setTextColor(TXT_0); hdr.setTextSize(17); hdr.setTypeface(Typeface.DEFAULT_BOLD);
+        sheet.addView(hdr, lpWrap(0, 0, 0, 12));
+
+        EditText titleEt = new EditText(this);
+        titleEt.setHint("Board title (e.g. Case File #12)");
+        titleEt.setTextColor(TXT_0); titleEt.setHintTextColor(TXT_2); titleEt.setTextSize(14f);
+        titleEt.setSingleLine(true); titleEt.setPadding(d(14), d(11), d(14), d(11));
+        titleEt.setBackground(makeBg(BG_0, BORDER_HI, 12));
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.bottomMargin = d(12);
+        sheet.addView(titleEt, tlp);
+
+        final boolean[] pick3D = {heroIs3D};
+        final String[] pickRatio = {heroRatio};
+        final int[] pickTpl = {0}; // 0=Blank, 1=Harbour, 2=Blueprint
+
+        addSettingChoiceCard(sheet, "Engine Mode", new String[]{"3D Cinema", "2D Canvas"}, pick3D[0] ? 0 : 1, i -> pick3D[0] = (i == 0));
+        String[] rOpts = {"16:9", "9:16", "1:1", "21:9"};
+        int rIdx = 0; for (int i = 0; i < rOpts.length; i++) if (rOpts[i].equals(heroRatio)) rIdx = i;
+        addSettingChoiceCard(sheet, "Aspect Ratio", rOpts, rIdx, i -> pickRatio[0] = rOpts[i]);
+        addSettingChoiceCard(sheet, "Starting Board", new String[]{"Blank Grid", "True Crime 3D", "Blueprint"}, 0, i -> pickTpl[0] = i);
+
+        TextView createBtn = new TextView(this);
+        createBtn.setText("Create & Open Studio →");
+        createBtn.setTextColor(BG_0); createBtn.setTextSize(14.5f); createBtn.setTypeface(Typeface.DEFAULT_BOLD);
+        createBtn.setGravity(Gravity.CENTER); createBtn.setPadding(d(14), d(13), d(14), d(13));
+        createBtn.setBackground(makeBg(TXT_0, 0, 13));
+        createBtn.setOnClickListener(v -> {
+            String nm = titleEt.getText().toString().trim();
+            ProjectModel.Project p = (pickTpl[0] == 0)
+                    ? ProjectModel.Project.createBlankTemplate(nm.isEmpty() ? "New 3D Board" : nm)
+                    : ProjectModel.Project.createHarbourSyndicateTemplate();
+            if (!nm.isEmpty()) p.title = nm;
+            if (pickTpl[0] == 2) p.boardStyle = "blueprint";
+            p.aspect = pickRatio[0];
+            p.is3D = pick3D[0];
+            p.resolution = AppSettings.getDefaultRes(this);
+            p.fps = AppSettings.getDefaultFps(this);
+            repo.saveProject(p);
+            dlg.dismiss();
+            openStudio(p.id);
+        });
+        LinearLayout.LayoutParams btnLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        btnLp.topMargin = d(6);
+        sheet.addView(createBtn, btnLp);
+
+        dlg.setContentView(sheet);
+        dlg.show();
     }
 
     private void confirmDelete(ProjectModel.Project p) {
