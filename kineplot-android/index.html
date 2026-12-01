@@ -1255,6 +1255,10 @@
             <button class="sw-opt" data-m="editorial" onclick="pick('theme','editorial')"><span class="sw-c" style="background:#EAE5DA;"></span>Editorial</button>
             <button class="sw-opt" data-m="cyber" onclick="pick('theme','cyber')"><span class="sw-c" style="background:#0B1E2E;"></span>Cyber</button>
             <button class="sw-opt" data-m="birthday" onclick="pick('theme','birthday')"><span class="sw-c" style="background:linear-gradient(135deg,#7b1fa2,#ff5e9c,#ffd54f);"></span>Birthday</button>
+            <button class="sw-opt" data-m="bday_gold" onclick="pick('theme','bday_gold')"><span class="sw-c" style="background:linear-gradient(135deg,#12100c,#b8860b,#fde68a);"></span>Gold Gala</button>
+            <button class="sw-opt" data-m="bday_pastel" onclick="pick('theme','bday_pastel')"><span class="sw-c" style="background:linear-gradient(135deg,#f9d5e5,#d8b4fe,#bae6fd);"></span>Pastel</button>
+            <button class="sw-opt" data-m="bday_neon" onclick="pick('theme','bday_neon')"><span class="sw-c" style="background:linear-gradient(135deg,#0d0d2b,#ec4899,#22d3ee);"></span>Neon Party</button>
+            <button class="sw-opt" data-m="bday_floral" onclick="pick('theme','bday_floral')"><span class="sw-c" style="background:linear-gradient(135deg,#3b1524,#e11d48,#fbcfe8);"></span>Rose Gold</button>
           </div>
 
           <div class="f-lbl">Resolution &amp; Frame Rate</div>
@@ -1434,6 +1438,18 @@ const TEMPLATES = [
   { id: 'birthday', scene: 'truecrime', title: 'Birthday Celebration 3D', engine: '3D', ratio: '16:9', duration: '00:14', cat: 'doc', theme: 'birthday',
     desc: 'Festive velvet-plum birthday board with golden bokeh orbs, colorful confetti ribbons, memory Polaroids, and glowing gold & rose threads.',
     kit: 'Birthday Board · Memory Polaroids · Wish Notes · Gold & Pink Yarn' },
+  { id: 'bday_gold', scene: 'heist', title: 'Royal Black & Gold Birthday', engine: '3D', ratio: '16:9', duration: '00:14', cat: 'doc', theme: 'bday_gold',
+    desc: 'Luxury obsidian & champagne-gold gala board with metallic gold foil flakes, diamond glints, and milestone memory Polaroids.',
+    kit: 'Black & Gold Foil · Milestone Cards · Champagne Yarn · 3D Sweep' },
+  { id: 'bday_pastel', scene: 'editorial', title: 'Pastel Dream Birthday', engine: '3D', ratio: '16:9', duration: '00:14', cat: 'doc', theme: 'bday_pastel',
+    desc: 'Bright dreamy lavender-peach scrapbook board with soft watercolor balloon bokeh, pastel confetti, and joyful birthday notes.',
+    kit: 'Pastel Scrapbook · Memory Polaroids · Wish Notes · Soft Bokeh' },
+  { id: 'bday_neon', scene: 'truecrime', title: 'Neon Night Birthday Party', engine: '3D', ratio: '9:16', duration: '00:14', cat: 'doc', theme: 'bday_neon',
+    desc: 'High-energy electric midnight party board with glowing magenta & cyan neon confetti streaks for birthday Reels & Shorts.',
+    kit: 'Neon Confetti · Party Anthem Card · Glowing Cyan/Pink Yarn' },
+  { id: 'bday_floral', scene: 'truecrime', title: 'Rose Gold Birthday Tribute', engine: '3D', ratio: '16:9', duration: '00:14', cat: 'doc', theme: 'bday_floral',
+    desc: 'Warm champagne rose-gold celebration board with soft blush bokeh blooms, golden dust, and heartfelt Polaroid memories.',
+    kit: 'Rose Gold Velvet · Blush Bokeh · Tribute Cards · Golden Threads' },
   { id: 'truecrime', scene: 'truecrime', title: 'True Crime Conspiracy', engine: '3D', ratio: '16:9', duration: '00:16', cat: 'crime', theme: 'cork',
     desc: 'Textured corkboard investigation with taped evidence photos, cast-shadow crimson yarn, and slow desk-lamp camera push.',
     kit: 'Evidence Photos · Catenary Red Yarn · Pinlight · 4 Camera Cuts' },
