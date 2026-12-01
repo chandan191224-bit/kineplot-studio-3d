@@ -1511,6 +1511,94 @@ engineJs = replaceExact(
   'zeroHangVideoSeekForExport'
 );
 
+// V6.2. SPECIAL BIRTHDAY CELEBRATION BOARD SURFACE + PROCEDURAL CONFETTI/BOKEH TEXTURE + BIRTHDAY 3D TEMPLATE!
+engineJs = replaceExact(
+  engineJs,
+  "      felt:      { base: '#1e2722', dark: '#141b17', light: '#2a362f' }\r\n    };",
+  "      felt:      { base: '#1e2722', dark: '#141b17', light: '#2a362f' },\r\n      birthday:  { base: '#210d30', dark: '#140620', light: '#3b1654' }\r\n    };",
+  'birthdayBoardPalette'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "    if (key === 'felt') {",
+  `    if (key === 'birthday') {
+      // Seamless festive bokeh glow orbs
+      const bokehCols = ['rgba(255,213,79,0.16)', 'rgba(255,107,157,0.15)', 'rgba(76,194,255,0.12)', 'rgba(255,171,145,0.13)'];
+      for (let i = 0; i < 16; i++) {
+        const bx = Math.random() * size, by = Math.random() * size, br = 28 + Math.random() * 64;
+        const bc = bokehCols[i % bokehCols.length];
+        for (const ox of [-size, 0, size]) {
+          for (const oy of [-size, 0, size]) {
+            const cx = bx + ox, cy = by + oy;
+            if (cx + br < 0 || cx - br > size || cy + br < 0 || cy - br > size) continue;
+            const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, br);
+            g.addColorStop(0, bc);
+            g.addColorStop(1, 'rgba(33,13,48,0)');
+            ctx.fillStyle = g;
+            ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      }
+      // Seamless celebratory confetti ribbons & gold sparkles
+      const confCols = ['#ffd54f', '#ff6b9d', '#4cc2ff', '#ff8a65', '#a5f3fc', '#fde68a', '#f472b6'];
+      for (let i = 0; i < 110; i++) {
+        const cx = Math.random() * size, cy = Math.random() * size;
+        const cw = 4 + Math.random() * 9, ch = 2.2 + Math.random() * 3.5;
+        const ang = Math.random() * Math.PI * 2;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(ang);
+        ctx.fillStyle = confCols[i % confCols.length];
+        ctx.globalAlpha = 0.42 + Math.random() * 0.38;
+        ctx.fillRect(-cw * 0.5, -ch * 0.5, cw, ch);
+        ctx.restore();
+      }
+      // Delicate golden starlight dots
+      ctx.fillStyle = '#fff3c4';
+      for (let i = 0; i < 55; i++) {
+        ctx.globalAlpha = 0.25 + Math.random() * 0.55;
+        ctx.beginPath();
+        ctx.arc(Math.random() * size, Math.random() * size, 0.9 + Math.random() * 1.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    if (key === 'felt') {`,
+  'birthdayBoardProceduralTexture'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  `<option value="blueprint" \${b.surface==='blueprint'?'selected':''}>Technical Blueprint Grid</option>`,
+  `<option value="blueprint" \${b.surface==='blueprint'?'selected':''}>Technical Blueprint Grid</option>\r\n              <option value="birthday" \${b.surface==='birthday'?'selected':''}>🎂 Birthday Celebration</option>`,
+  'birthdayBoardInspectorOption'
+);
+
+engineJs = replaceExact(
+  engineJs,
+  "    } else if (name === 'editorial') {",
+  `    } else if (name === 'birthday') {
+      state.aspect = '16:9'; state.duration = 14;
+      Object.assign(state.board, { surface: 'birthday', spotX: 960, spotY: 420, spotIntensity: 0.72, spotWarmth: 0.78, vignette: 0.48, grain: 0.12, dust: 0.35 });
+      const b1 = createElement('polaroid', { x: 460, y: 420, rot: -5, title: 'BEST MEMORIES ✨', subtitle: 'UNFORGETTABLE DAY', startTime: 0.2 });
+      const b2 = createElement('sticky',   { x: 760, y: 270, rot: 4,  title: 'HAPPY BIRTHDAY! 🎂', body: 'Wishing you endless joy,\\nlaughter, and an amazing\\nyear ahead!', color: '#fde047', startTime: 0.6 });
+      const b3 = createElement('dossier',  { x: 1090, y: 380, rot: -2, title: 'CELEBRATION HIGHLIGHTS', subtitle: 'VIP EDITION • PARTY TIME', body: '• Cake Cutting & Wishes\\n• Favorite Throwback Photos\\n• Cheers to Another Year!', startTime: 1.2 });
+      const b4 = createElement('polaroid', { x: 1420, y: 450, rot: 5,  title: 'CHEERS TO YOU! 🥂', subtitle: 'MAKE A WISH', startTime: 1.8 });
+      const b5 = createElement('audio',    { x: 860, y: 610, rot: -1, title: 'BIRTHDAY ANTHEM 🎵', body: '"Happy Birthday to you! Wishing you the brightest year ever!"', startTime: 2.2 });
+      state.elements.push(b1, b2, b3, b4, b5);
+      state.connections.push(
+        createConnection(b1.id, b2.id, { color: '#ffd54f', label: 'MEMORIES' }),
+        createConnection(b2.id, b3.id, { color: '#ff6b9d', label: 'MAKE A WISH' }),
+        createConnection(b3.id, b4.id, { color: '#ffd54f', label: 'CELEBRATE' }),
+        createConnection(b2.id, b5.id, { color: '#4cc2ff', label: 'PARTY VIBES', dashed: true })
+      );
+      autoChoreograph(false);
+    } else if (name === 'editorial') {`,
+  'birthdayStarterTemplate'
+);
+
 // V6.1. HYBRID UI + 100% NATIVE ANDROID MEDIACODEC/MEDIAMUXER EXPORT ENGINE!
 engineJs = replaceExact(
   engineJs,
@@ -4024,7 +4112,7 @@ function haptic(ms = 12) {
 (function initKinePlotParams() {
   const sp = new URLSearchParams(location.search);
   const pid = sp.get('projectId') || '';
-  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint' };
+  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint', birthday: 'birthday' };
   window.__KP_PARAMS = {
     projectId: pid,
     title: sp.get('title') || 'KinePlot Board',
@@ -4498,6 +4586,7 @@ function kpEnhanceInspectorDOM() {
         { id: 'felt', label: 'Tac Felt', bg: 'linear-gradient(135deg,#1f3128,#121d17)' },
         { id: 'parchment', label: 'Parchment', bg: 'linear-gradient(135deg,#d8c5a3,#b29a72)' },
         { id: 'blueprint', label: 'Blueprint', bg: 'linear-gradient(135deg,#13385e,#0a1f36)' },
+        { id: 'birthday', label: '🎂 Birthday', bg: 'linear-gradient(135deg,#3b1254,#c2185b 52%,#f59e0b)' },
         { id: 'chroma', label: 'Chroma', bg: '#00b140' },
         { id: 'transparent', label: 'Alpha PNG', bg: 'repeating-conic-gradient(#2a2f3a 0% 25%, #171a22 0% 50%) 50% / 10px 10px' }
       ];
