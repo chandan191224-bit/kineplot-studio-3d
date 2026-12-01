@@ -1515,7 +1515,7 @@ engineJs = replaceExact(
 engineJs = replaceExact(
   engineJs,
   "      felt:      { base: '#1e2722', dark: '#141b17', light: '#2a362f' }\r\n    };",
-  "      felt:      { base: '#1e2722', dark: '#141b17', light: '#2a362f' },\r\n      birthday:  { base: '#210d30', dark: '#140620', light: '#3b1654' }\r\n    };",
+  "      felt:      { base: '#1e2722', dark: '#141b17', light: '#2a362f' },\r\n      birthday:    { base: '#210d30', dark: '#140620', light: '#3b1654' },\r\n      bday_gold:   { base: '#110f0b', dark: '#080705', light: '#262014' },\r\n      bday_pastel: { base: '#f5ecf7', dark: '#e6d5ee', light: '#ffffff' },\r\n      bday_neon:   { base: '#0a0a22', dark: '#050514', light: '#1a1545' },\r\n      bday_floral: { base: '#2a121d', dark: '#1a0a12', light: '#451d2f' }\r\n    };",
   'birthdayBoardPalette'
 );
 
@@ -1565,6 +1565,100 @@ engineJs = replaceExact(
       ctx.globalAlpha = 1;
     }
 
+    if (key === 'bday_gold') {
+      // Royal Black & Gold Gala: champagne bokeh + metallic gold foil flakes + diamond glints
+      const gBokeh = ['rgba(253,230,138,0.16)', 'rgba(245,158,11,0.14)', 'rgba(255,248,220,0.10)'];
+      for (let i = 0; i < 18; i++) {
+        const bx = Math.random() * size, by = Math.random() * size, br = 24 + Math.random() * 68;
+        const bc = gBokeh[i % gBokeh.length];
+        for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
+          const cx = bx + ox, cy = by + oy;
+          if (cx + br < 0 || cx - br > size || cy + br < 0 || cy - br > size) continue;
+          const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, br);
+          g.addColorStop(0, bc); g.addColorStop(1, 'rgba(17,15,11,0)');
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      const foilCols = ['#fde68a', '#f59e0b', '#fbbf24', '#fffbeb', '#d97706'];
+      for (let i = 0; i < 120; i++) {
+        ctx.save(); ctx.translate(Math.random() * size, Math.random() * size); ctx.rotate(Math.random() * Math.PI * 2);
+        ctx.fillStyle = foilCols[i % foilCols.length]; ctx.globalAlpha = 0.35 + Math.random() * 0.45;
+        ctx.fillRect(-3.5, -1.8, 4 + Math.random() * 6, 2 + Math.random() * 3);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    if (key === 'bday_pastel') {
+      // Pastel Dream & Balloons: soft dreamy pastel watercolor orbs + joyful confetti dots
+      const pBokeh = ['rgba(244,114,182,0.18)', 'rgba(167,139,250,0.18)', 'rgba(56,189,248,0.16)', 'rgba(251,191,36,0.16)', 'rgba(52,211,153,0.15)'];
+      for (let i = 0; i < 20; i++) {
+        const bx = Math.random() * size, by = Math.random() * size, br = 34 + Math.random() * 76;
+        const bc = pBokeh[i % pBokeh.length];
+        for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
+          const cx = bx + ox, cy = by + oy;
+          if (cx + br < 0 || cx - br > size || cy + br < 0 || cy - br > size) continue;
+          const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, br);
+          g.addColorStop(0, bc); g.addColorStop(1, 'rgba(245,236,247,0)');
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      const dotCols = ['#f472b6', '#a78bfa', '#38bdf8', '#fbbf24', '#34d399', '#fb7185'];
+      for (let i = 0; i < 95; i++) {
+        ctx.fillStyle = dotCols[i % dotCols.length]; ctx.globalAlpha = 0.38 + Math.random() * 0.35;
+        ctx.beginPath(); ctx.arc(Math.random() * size, Math.random() * size, 2 + Math.random() * 3.8, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    if (key === 'bday_neon') {
+      // Neon Night Party: electric magenta/cyan/violet glow + glowing laser confetti streaks
+      const nBokeh = ['rgba(236,72,153,0.22)', 'rgba(34,211,238,0.20)', 'rgba(168,85,247,0.20)', 'rgba(250,204,21,0.14)'];
+      for (let i = 0; i < 18; i++) {
+        const bx = Math.random() * size, by = Math.random() * size, br = 28 + Math.random() * 70;
+        const bc = nBokeh[i % nBokeh.length];
+        for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
+          const cx = bx + ox, cy = by + oy;
+          if (cx + br < 0 || cx - br > size || cy + br < 0 || cy - br > size) continue;
+          const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, br);
+          g.addColorStop(0, bc); g.addColorStop(1, 'rgba(10,10,34,0)');
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      const neonCols = ['#ec4899', '#22d3ee', '#a855f7', '#facc15', '#4ade80'];
+      for (let i = 0; i < 115; i++) {
+        ctx.save(); ctx.translate(Math.random() * size, Math.random() * size); ctx.rotate(Math.random() * Math.PI * 2);
+        ctx.fillStyle = neonCols[i % neonCols.length]; ctx.globalAlpha = 0.55 + Math.random() * 0.38;
+        ctx.fillRect(-6, -1.3, 12, 2.6);
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    if (key === 'bday_floral') {
+      // Rose Gold Botanical: champagne rose bokeh blooms + blush petals + warm gold dust
+      const rBokeh = ['rgba(251,113,133,0.18)', 'rgba(253,224,71,0.13)', 'rgba(251,207,232,0.15)', 'rgba(244,63,94,0.14)'];
+      for (let i = 0; i < 18; i++) {
+        const bx = Math.random() * size, by = Math.random() * size, br = 30 + Math.random() * 72;
+        const bc = rBokeh[i % rBokeh.length];
+        for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
+          const cx = bx + ox, cy = by + oy;
+          if (cx + br < 0 || cx - br > size || cy + br < 0 || cy - br > size) continue;
+          const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, br);
+          g.addColorStop(0, bc); g.addColorStop(1, 'rgba(42,18,29,0)');
+          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      const petCols = ['#fda4af', '#fbcfe8', '#fde68a', '#fb7185', '#fef3c7'];
+      for (let i = 0; i < 95; i++) {
+        ctx.save(); ctx.translate(Math.random() * size, Math.random() * size); ctx.rotate(Math.random() * Math.PI * 2);
+        ctx.fillStyle = petCols[i % petCols.length]; ctx.globalAlpha = 0.35 + Math.random() * 0.42;
+        ctx.beginPath(); ctx.ellipse(0, 0, 5.5, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      ctx.globalAlpha = 1;
+    }
+
     if (key === 'felt') {`,
   'birthdayBoardProceduralTexture'
 );
@@ -1572,16 +1666,19 @@ engineJs = replaceExact(
 engineJs = replaceExact(
   engineJs,
   `<option value="blueprint" \${b.surface==='blueprint'?'selected':''}>Technical Blueprint Grid</option>`,
-  `<option value="blueprint" \${b.surface==='blueprint'?'selected':''}>Technical Blueprint Grid</option>\r\n              <option value="birthday" \${b.surface==='birthday'?'selected':''}>🎂 Birthday Celebration</option>`,
+  `<option value="blueprint" \${b.surface==='blueprint'?'selected':''}>Technical Blueprint Grid</option>\r\n              <option value="birthday" \${b.surface==='birthday'?'selected':''}>🎂 Birthday Velvet Party</option>\r\n              <option value="bday_gold" \${b.surface==='bday_gold'?'selected':''}>✨ Birthday Royal Black &amp; Gold</option>\r\n              <option value="bday_pastel" \${b.surface==='bday_pastel'?'selected':''}>🎈 Birthday Pastel Dream</option>\r\n              <option value="bday_neon" \${b.surface==='bday_neon'?'selected':''}>🪩 Birthday Neon Night Party</option>\r\n              <option value="bday_floral" \${b.surface==='bday_floral'?'selected':''}>🌸 Birthday Rose Gold Botanical</option>`,
   'birthdayBoardInspectorOption'
 );
 
 engineJs = replaceExact(
   engineJs,
   "    } else if (name === 'editorial') {",
-  `    } else if (name === 'birthday') {
+  `    } else if (name === 'birthday' || name === 'bday_gold' || name === 'bday_pastel' || name === 'bday_neon' || name === 'bday_floral') {
+      const _bSurf = name;
+      const _bAccent1 = name === 'bday_neon' ? '#22d3ee' : (name === 'bday_floral' ? '#fda4af' : '#ffd54f');
+      const _bAccent2 = name === 'bday_gold' ? '#f59e0b' : (name === 'bday_pastel' ? '#a78bfa' : '#ff6b9d');
       state.aspect = '16:9'; state.duration = 14;
-      Object.assign(state.board, { surface: 'birthday', spotX: 960, spotY: 420, spotIntensity: 0.72, spotWarmth: 0.78, vignette: 0.48, grain: 0.12, dust: 0.35 });
+      Object.assign(state.board, { surface: _bSurf, spotX: 960, spotY: 420, spotIntensity: _bSurf === 'bday_pastel' ? 0.35 : 0.72, spotWarmth: _bSurf === 'bday_neon' ? 0.25 : 0.78, vignette: _bSurf === 'bday_pastel' ? 0.22 : 0.48, grain: 0.10, dust: 0.35 });
       const b1 = createElement('polaroid', { x: 460, y: 420, rot: -5, title: 'BEST MEMORIES ✨', subtitle: 'UNFORGETTABLE DAY', startTime: 0.2 });
       const b2 = createElement('sticky',   { x: 760, y: 270, rot: 4,  title: 'HAPPY BIRTHDAY! 🎂', body: 'Wishing you endless joy,\\nlaughter, and an amazing\\nyear ahead!', color: '#fde047', startTime: 0.6 });
       const b3 = createElement('dossier',  { x: 1090, y: 380, rot: -2, title: 'CELEBRATION HIGHLIGHTS', subtitle: 'VIP EDITION • PARTY TIME', body: '• Cake Cutting & Wishes\\n• Favorite Throwback Photos\\n• Cheers to Another Year!', startTime: 1.2 });
@@ -1589,9 +1686,9 @@ engineJs = replaceExact(
       const b5 = createElement('audio',    { x: 860, y: 610, rot: -1, title: 'BIRTHDAY ANTHEM 🎵', body: '"Happy Birthday to you! Wishing you the brightest year ever!"', startTime: 2.2 });
       state.elements.push(b1, b2, b3, b4, b5);
       state.connections.push(
-        createConnection(b1.id, b2.id, { color: '#ffd54f', label: 'MEMORIES' }),
-        createConnection(b2.id, b3.id, { color: '#ff6b9d', label: 'MAKE A WISH' }),
-        createConnection(b3.id, b4.id, { color: '#ffd54f', label: 'CELEBRATE' }),
+        createConnection(b1.id, b2.id, { color: _bAccent1, label: 'MEMORIES' }),
+        createConnection(b2.id, b3.id, { color: _bAccent2, label: 'MAKE A WISH' }),
+        createConnection(b3.id, b4.id, { color: _bAccent1, label: 'CELEBRATE' }),
         createConnection(b2.id, b5.id, { color: '#4cc2ff', label: 'PARTY VIBES', dashed: true })
       );
       autoChoreograph(false);
@@ -4112,7 +4209,7 @@ function haptic(ms = 12) {
 (function initKinePlotParams() {
   const sp = new URLSearchParams(location.search);
   const pid = sp.get('projectId') || '';
-  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint', birthday: 'birthday' };
+  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint', birthday: 'birthday', bday_gold: 'bday_gold', bday_pastel: 'bday_pastel', bday_neon: 'bday_neon', bday_floral: 'bday_floral' };
   window.__KP_PARAMS = {
     projectId: pid,
     title: sp.get('title') || 'KinePlot Board',
@@ -4587,6 +4684,10 @@ function kpEnhanceInspectorDOM() {
         { id: 'parchment', label: 'Parchment', bg: 'linear-gradient(135deg,#d8c5a3,#b29a72)' },
         { id: 'blueprint', label: 'Blueprint', bg: 'linear-gradient(135deg,#13385e,#0a1f36)' },
         { id: 'birthday', label: '🎂 Birthday', bg: 'linear-gradient(135deg,#3b1254,#c2185b 52%,#f59e0b)' },
+        { id: 'bday_gold', label: '✨ Gold Gala', bg: 'linear-gradient(135deg,#12100c,#b8860b 55%,#fde68a)' },
+        { id: 'bday_pastel', label: '🎈 Pastel', bg: 'linear-gradient(135deg,#f9d5e5,#d8b4fe 50%,#bae6fd)' },
+        { id: 'bday_neon', label: '🪩 Neon Party', bg: 'linear-gradient(135deg,#0d0d2b,#ec4899 52%,#22d3ee)' },
+        { id: 'bday_floral', label: '🌸 Rose Gold', bg: 'linear-gradient(135deg,#3b1524,#e11d48 55%,#fbcfe8)' },
         { id: 'chroma', label: 'Chroma', bg: '#00b140' },
         { id: 'transparent', label: 'Alpha PNG', bg: 'repeating-conic-gradient(#2a2f3a 0% 25%, #171a22 0% 50%) 50% / 10px 10px' }
       ];
