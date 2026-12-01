@@ -1871,7 +1871,7 @@ function haptic(ms = 12) {
 (function initKinePlotParams() {
   const sp = new URLSearchParams(location.search);
   const pid = sp.get('projectId') || '';
-  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint', birthday: 'birthday', bday_gold: 'bday_gold', bday_pastel: 'bday_pastel', bday_neon: 'bday_neon', bday_floral: 'bday_floral' };
+  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint', birthday: 'birthday', bday_gold: 'bday_gold', bday_pastel: 'bday_pastel', bday_neon: 'bday_neon', bday_floral: 'bday_floral', live_aurora: 'live_aurora', live_embers: 'live_embers', live_matrix: 'live_matrix', live_cosmos: 'live_cosmos', live_ocean: 'live_ocean' };
   window.__KP_PARAMS = {
     projectId: pid,
     title: sp.get('title') || 'KinePlot Board',
@@ -2350,6 +2350,11 @@ function kpEnhanceInspectorDOM() {
         { id: 'bday_pastel', label: '🎈 Pastel', bg: 'linear-gradient(135deg,#f9d5e5,#d8b4fe 50%,#bae6fd)' },
         { id: 'bday_neon', label: '🪩 Neon Party', bg: 'linear-gradient(135deg,#0d0d2b,#ec4899 52%,#22d3ee)' },
         { id: 'bday_floral', label: '🌸 Rose Gold', bg: 'linear-gradient(135deg,#3b1524,#e11d48 55%,#fbcfe8)' },
+        { id: 'live_aurora', label: '🌌 Aurora Live', bg: 'linear-gradient(135deg,#071320,#10b981 52%,#7c3aed)' },
+        { id: 'live_embers', label: '🔥 Embers Live', bg: 'linear-gradient(135deg,#180907,#ea580c 55%,#fbbf24)' },
+        { id: 'live_matrix', label: '💻 Cyber Live', bg: 'linear-gradient(135deg,#041410,#06b6d4 52%,#22c55e)' },
+        { id: 'live_cosmos', label: '🌠 Cosmos Live', bg: 'linear-gradient(135deg,#050614,#3b82f6 52%,#a855f7)' },
+        { id: 'live_ocean', label: '🌊 Ocean Live', bg: 'linear-gradient(135deg,#041824,#0891b2 55%,#67e8f9)' },
         { id: 'chroma', label: 'Chroma', bg: '#00b140' },
         { id: 'transparent', label: 'Alpha PNG', bg: 'repeating-conic-gradient(#2a2f3a 0% 25%, #171a22 0% 50%) 50% / 10px 10px' }
       ];
@@ -7862,6 +7867,215 @@ window.addEventListener('kineplot-engine-ready', () => {
     return null;
   }
 
+  function kpRand01(seed) {
+    let x = Math.imul(seed ^ 0x9e3779b9, 0x85ebca6b);
+    x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  }
+
+  function renderDynamicLiveBoard(ctx, surf, vx, vy, vw, vh, t) {
+    ctx.save();
+    // Deterministic non-repeating random coordinates across full world viewport (zero tile grid!)
+    const wrap = (val, min, span) => min + ((((val - min) % span) + span) % span);
+
+    if (surf === 'birthday' || surf === 'bday_gold' || surf === 'bday_pastel' || surf === 'bday_neon' || surf === 'bday_floral') {
+      const isPastel = surf === 'bday_pastel';
+      const isGold = surf === 'bday_gold';
+      const isNeon = surf === 'bday_neon';
+      const isFloral = surf === 'bday_floral';
+
+      // 1. Soft non-repeating organic ambient bokeh clouds (drifting smoothly with t)
+      const bokehPal = isGold
+        ? ['rgba(253,230,138,0.16)', 'rgba(245,158,11,0.13)', 'rgba(255,251,235,0.09)']
+        : isPastel
+          ? ['rgba(244,114,182,0.22)', 'rgba(167,139,250,0.22)', 'rgba(56,189,248,0.18)', 'rgba(251,191,36,0.18)']
+          : isNeon
+            ? ['rgba(236,72,153,0.26)', 'rgba(34,211,238,0.24)', 'rgba(168,85,247,0.24)']
+            : isFloral
+              ? ['rgba(251,113,133,0.20)', 'rgba(253,224,71,0.14)', 'rgba(251,207,232,0.18)']
+              : ['rgba(255,213,79,0.18)', 'rgba(255,107,157,0.18)', 'rgba(76,194,255,0.14)', 'rgba(192,132,252,0.16)'];
+
+      for (let i = 0; i < 22; i++) {
+        const bx0 = vx + kpRand01(i * 17 + 3) * vw;
+        const by0 = vy + kpRand01(i * 29 + 7) * vh;
+        const spdX = (kpRand01(i * 41 + 11) - 0.5) * 32;
+        const spdY = (kpRand01(i * 53 + 13) - 0.5) * 28;
+        const bx = wrap(bx0 + t * spdX + Math.sin(t * 0.6 + i) * 24, vx - 180, vw + 360);
+        const by = wrap(by0 + t * spdY + Math.cos(t * 0.5 + i * 1.3) * 24, vy - 180, vh + 360);
+        const br = (70 + kpRand01(i * 71 + 19) * 190) * (0.9 + 0.14 * Math.sin(t * 1.1 + i));
+        const g = ctx.createRadialGradient(bx, by, 4, bx, by, br);
+        g.addColorStop(0, bokehPal[i % bokehPal.length]);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // 2. Pastel Rising Balloons (for bday_pastel)
+      if (isPastel) {
+        const bCols = ['rgba(244,114,182,0.42)', 'rgba(167,139,250,0.42)', 'rgba(56,189,248,0.40)', 'rgba(251,191,36,0.42)', 'rgba(52,211,153,0.40)'];
+        for (let i = 0; i < 16; i++) {
+          const x0 = vx + kpRand01(i * 97 + 5) * vw;
+          const y0 = vy + kpRand01(i * 83 + 9) * vh;
+          const bx = x0 + Math.sin(t * 0.9 + i * 2.1) * 26;
+          const by = wrap(y0 - t * (28 + kpRand01(i * 19) * 24), vy - 120, vh + 240);
+          const rx = 24 + kpRand01(i * 37) * 24, ry = rx * 1.24;
+          ctx.fillStyle = bCols[i % bCols.length];
+          ctx.beginPath(); ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = 'rgba(120,100,140,0.32)'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(bx, by + ry); ctx.quadraticCurveTo(bx + Math.sin(t * 2 + i) * 10, by + ry + 32, bx, by + ry + 64); ctx.stroke();
+        }
+      }
+
+      // 3. Random Organic Drifting Confetti / Gold Foil / Rose Petals
+      const pCols = isGold
+        ? ['#fde68a', '#f59e0b', '#fbbf24', '#fffbeb', '#d97706']
+        : isPastel
+          ? ['#f472b6', '#a78bfa', '#38bdf8', '#fbbf24', '#34d399', '#fb7185']
+          : isNeon
+            ? ['#ec4899', '#22d3ee', '#a855f7', '#facc15', '#4ade80']
+            : isFloral
+              ? ['#fda4af', '#fbcfe8', '#fde68a', '#fb7185', '#fff1f2']
+              : ['#ffd54f', '#ff6b9d', '#4cc2ff', '#ff8a65', '#c084fc', '#fde68a'];
+
+      const count = 95;
+      for (let i = 0; i < count; i++) {
+        const x0 = vx + kpRand01(i * 131 + 1) * vw;
+        const y0 = vy + kpRand01(i * 157 + 2) * vh;
+        const fallSpd = 24 + kpRand01(i * 173 + 4) * 58;
+        const sway = Math.sin(t * (1.2 + kpRand01(i * 191) * 1.6) + i * 3.1) * (18 + kpRand01(i * 211) * 28);
+        const px = wrap(x0 + sway + (isFloral ? t * 18 : 0), vx - 40, vw + 80);
+        const py = wrap(y0 + t * fallSpd, vy - 40, vh + 80);
+        const rot = t * (1.1 + kpRand01(i * 223) * 2.4) * (i % 2 ? 1 : -1) + kpRand01(i * 239) * 6.28;
+        const flip = Math.cos(t * 3.1 + i * 1.7);
+        const cw = (isNeon ? 14 : 9) + kpRand01(i * 251) * 9;
+        const ch = (isNeon ? 3.2 : 4.5) + kpRand01(i * 263) * 4;
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(rot);
+        ctx.scale(1, Math.max(0.22, Math.abs(flip)));
+        ctx.fillStyle = pCols[i % pCols.length];
+        ctx.globalAlpha = isPastel ? 0.62 : 0.72;
+        if (isFloral) {
+          ctx.beginPath(); ctx.ellipse(0, 0, cw * 0.65, ch * 0.6, 0, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.fillRect(-cw * 0.5, -ch * 0.5, cw, ch);
+        }
+        ctx.restore();
+      }
+
+      // 4. Twinkling Starlight Glints
+      ctx.fillStyle = isPastel ? '#ffffff' : '#fff8d6';
+      for (let i = 0; i < 42; i++) {
+        const sx = vx + kpRand01(i * 307 + 9) * vw;
+        const sy = vy + kpRand01(i * 331 + 17) * vh;
+        const tw = 0.2 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * (2.2 + kpRand01(i * 353) * 3) + i * 4.7), 2);
+        const sr = 1.6 + kpRand01(i * 373) * 3.2;
+        ctx.globalAlpha = tw * 0.78;
+        ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (surf === 'live_aurora') {
+      // Flowing Northern Aurora light curtains + random deep stars
+      ctx.fillStyle = '#e2f1ff';
+      for (let i = 0; i < 85; i++) {
+        const sx = vx + kpRand01(i * 101 + 3) * vw, sy = vy + kpRand01(i * 149 + 7) * vh;
+        ctx.globalAlpha = 0.25 + 0.65 * Math.abs(Math.sin(t * 1.8 + i * 2.3));
+        ctx.beginPath(); ctx.arc(sx, sy, 1.2 + kpRand01(i * 193) * 2.2, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+      const bands = [
+        { col: 'rgba(16,185,129,0.28)', yOff: 0.28, freq: 0.0018, spd: 0.7 },
+        { col: 'rgba(56,189,248,0.24)', yOff: 0.44, freq: 0.0014, spd: -0.55 },
+        { col: 'rgba(139,92,246,0.22)', yOff: 0.58, freq: 0.0021, spd: 0.45 }
+      ];
+      for (const b of bands) {
+        const baseY = vy + vh * b.yOff;
+        const grad = ctx.createLinearGradient(0, baseY - 220, 0, baseY + 220);
+        grad.addColorStop(0, 'rgba(0,0,0,0)'); grad.addColorStop(0.5, b.col); grad.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = grad;
+        ctx.beginPath(); ctx.moveTo(vx, baseY + 240);
+        for (let x = vx; x <= vx + vw + 80; x += 80) {
+          const y = baseY + Math.sin(x * b.freq + t * b.spd) * 110 + Math.cos(x * b.freq * 1.7 - t * b.spd * 0.8) * 55;
+          ctx.lineTo(x, y);
+        }
+        ctx.lineTo(vx + vw + 80, baseY + 260); ctx.closePath(); ctx.fill();
+      }
+    } else if (surf === 'live_embers') {
+      // Dramatic Rising Fire Embers & Warm Thriller Glow
+      const glow = ctx.createLinearGradient(0, vy + vh, 0, vy + vh * 0.35);
+      glow.addColorStop(0, 'rgba(234,88,12,0.28)'); glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow; ctx.fillRect(vx, vy, vw, vh);
+      for (let i = 0; i < 85; i++) {
+        const x0 = vx + kpRand01(i * 113 + 5) * vw, y0 = vy + kpRand01(i * 137 + 11) * vh;
+        const spd = 45 + kpRand01(i * 167) * 95;
+        const ex = wrap(x0 + Math.sin(t * 2.1 + i * 2.7) * 38, vx - 30, vw + 60);
+        const ey = wrap(y0 - t * spd, vy - 30, vh + 60);
+        const r = 1.6 + kpRand01(i * 227) * 4.4;
+        ctx.fillStyle = (i % 3 === 0) ? '#fde047' : ((i % 2 === 0) ? '#fb923c' : '#ef4444');
+        ctx.globalAlpha = 0.45 + 0.55 * Math.abs(Math.sin(t * 3.4 + i));
+        ctx.beginPath(); ctx.arc(ex, ey, r, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (surf === 'live_matrix') {
+      // Cyber Data Rain Streaks (non-repeating random columns)
+      for (let i = 0; i < 64; i++) {
+        const cx = vx + kpRand01(i * 199 + 7) * vw;
+        const y0 = vy + kpRand01(i * 241 + 13) * vh;
+        const spd = 85 + kpRand01(i * 277) * 140;
+        const len = 70 + kpRand01(i * 313) * 170;
+        const cy = wrap(y0 + t * spd, vy - len, vh + len * 2);
+        const g = ctx.createLinearGradient(cx, cy - len, cx, cy);
+        g.addColorStop(0, 'rgba(6,182,212,0)');
+        g.addColorStop(0.85, i % 3 === 0 ? 'rgba(34,197,94,0.34)' : 'rgba(6,182,212,0.34)');
+        g.addColorStop(1, 'rgba(207,250,254,0.72)');
+        ctx.strokeStyle = g; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.moveTo(cx, cy - len); ctx.lineTo(cx, cy); ctx.stroke();
+      }
+    } else if (surf === 'live_cosmos') {
+      // Deep Space Nebula + Twinkling Starfield + Shooting Comets
+      const neb = ['rgba(59,130,246,0.16)', 'rgba(168,85,247,0.16)', 'rgba(236,72,153,0.10)'];
+      for (let i = 0; i < 10; i++) {
+        const nx = vx + kpRand01(i * 79 + 2) * vw, ny = vy + kpRand01(i * 89 + 5) * vh;
+        const nr = 180 + kpRand01(i * 107) * 280;
+        const g = ctx.createRadialGradient(nx, ny, 10, nx, ny, nr);
+        g.addColorStop(0, neb[i % neb.length]); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(nx, ny, nr, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#ffffff';
+      for (let i = 0; i < 110; i++) {
+        const sx = vx + kpRand01(i * 151 + 1) * vw, sy = vy + kpRand01(i * 181 + 3) * vh;
+        ctx.globalAlpha = 0.25 + 0.75 * Math.abs(Math.sin(t * (1.4 + kpRand01(i * 211) * 2.5) + i));
+        ctx.beginPath(); ctx.arc(sx, sy, 1.0 + kpRand01(i * 233) * 2.4, 0, Math.PI * 2); ctx.fill();
+      }
+      // Shooting comet every ~3.5s
+      const cPhase = (t * 0.28) % 1;
+      if (cPhase < 0.35) {
+        const u = cPhase / 0.35;
+        const sx = vx + vw * (0.15 + u * 0.75), sy = vy + vh * (0.12 + u * 0.38);
+        const cg = ctx.createLinearGradient(sx - 140, sy - 70, sx, sy);
+        cg.addColorStop(0, 'rgba(255,255,255,0)'); cg.addColorStop(1, 'rgba(224,242,254,0.88)');
+        ctx.globalAlpha = 1 - Math.abs(u - 0.5) * 1.8;
+        ctx.strokeStyle = cg; ctx.lineWidth = 2.6;
+        ctx.beginPath(); ctx.moveTo(sx - 140, sy - 70); ctx.lineTo(sx, sy); ctx.stroke();
+      }
+    } else if (surf === 'live_ocean') {
+      // Midnight Ocean Caustics + Rising Micro-Bubbles
+      for (let i = 0; i < 14; i++) {
+        const ox = vx + kpRand01(i * 67 + 4) * vw + Math.sin(t * 0.8 + i) * 65;
+        const oy = vy + kpRand01(i * 97 + 8) * vh + Math.cos(t * 0.65 + i) * 45;
+        const or = 120 + kpRand01(i * 127) * 220;
+        const g = ctx.createRadialGradient(ox, oy, 8, ox, oy, or);
+        g.addColorStop(0, 'rgba(34,211,238,0.16)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.beginPath(); ctx.arc(ox, oy, or, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(165,243,252,0.36)'; ctx.lineWidth = 1.4;
+      for (let i = 0; i < 48; i++) {
+        const bx = wrap(vx + kpRand01(i * 149) * vw + Math.sin(t * 1.5 + i) * 18, vx - 20, vw + 40);
+        const by = wrap(vy + kpRand01(i * 179) * vh - t * (26 + kpRand01(i * 229) * 34), vy - 20, vh + 40);
+        ctx.beginPath(); ctx.arc(bx, by, 2.5 + kpRand01(i * 257) * 6.5, 0, Math.PI * 2); ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function draw3DReferenceGrid(ctx, cam) {
     ctx.save();
     const step = 160;
@@ -7935,7 +8149,12 @@ window.addEventListener('kineplot-engine-ready', () => {
       bday_gold:   { base: '#110f0b', dark: '#080705', light: '#262014' },
       bday_pastel: { base: '#f5ecf7', dark: '#e6d5ee', light: '#ffffff' },
       bday_neon:   { base: '#0a0a22', dark: '#050514', light: '#1a1545' },
-      bday_floral: { base: '#2a121d', dark: '#1a0a12', light: '#451d2f' }
+      bday_floral: { base: '#2a121d', dark: '#1a0a12', light: '#451d2f' },
+      live_aurora: { base: '#060e18', dark: '#030810', light: '#0c1c2e' },
+      live_embers: { base: '#120806', dark: '#090302', light: '#24100a' },
+      live_matrix: { base: '#040d0c', dark: '#020706', light: '#081b18' },
+      live_cosmos: { base: '#050612', dark: '#020309', light: '#0d102b' },
+      live_ocean:  { base: '#041420', dark: '#020b14', light: '#082538' }
     };
     const p = palettes[key] || palettes.slate;
     ctx.fillStyle = p.base;
@@ -7971,143 +8190,7 @@ window.addEventListener('kineplot-engine-ready', () => {
       }
     }
 
-    if (key === 'birthday') {
-      // Seamless festive bokeh glow orbs
-      const bokehCols = ['rgba(255,213,79,0.16)', 'rgba(255,107,157,0.15)', 'rgba(76,194,255,0.12)', 'rgba(255,171,145,0.13)'];
-      for (let i = 0; i < 16; i++) {
-        const bx = Math.random() * size, by = Math.random() * size, br = 28 + Math.random() * 64;
-        const bc = bokehCols[i % bokehCols.length];
-        for (const ox of [-size, 0, size]) {
-          for (const oy of [-size, 0, size]) {
-            const cx = bx + ox, cy = by + oy;
-            if (cx + br < 0 || cx - br > size || cy + br < 0 || cy - br > size) continue;
-            const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, br);
-            g.addColorStop(0, bc);
-            g.addColorStop(1, 'rgba(33,13,48,0)');
-            ctx.fillStyle = g;
-            ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
-          }
-        }
-      }
-      // Seamless celebratory confetti ribbons & gold sparkles
-      const confCols = ['#ffd54f', '#ff6b9d', '#4cc2ff', '#ff8a65', '#a5f3fc', '#fde68a', '#f472b6'];
-      for (let i = 0; i < 110; i++) {
-        const cx = Math.random() * size, cy = Math.random() * size;
-        const cw = 4 + Math.random() * 9, ch = 2.2 + Math.random() * 3.5;
-        const ang = Math.random() * Math.PI * 2;
-        ctx.save();
-        ctx.translate(cx, cy);
-        ctx.rotate(ang);
-        ctx.fillStyle = confCols[i % confCols.length];
-        ctx.globalAlpha = 0.42 + Math.random() * 0.38;
-        ctx.fillRect(-cw * 0.5, -ch * 0.5, cw, ch);
-        ctx.restore();
-      }
-      // Delicate golden starlight dots
-      ctx.fillStyle = '#fff3c4';
-      for (let i = 0; i < 55; i++) {
-        ctx.globalAlpha = 0.25 + Math.random() * 0.55;
-        ctx.beginPath();
-        ctx.arc(Math.random() * size, Math.random() * size, 0.9 + Math.random() * 1.7, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    if (key === 'bday_gold') {
-      // Royal Black & Gold Gala: champagne bokeh + metallic gold foil flakes + diamond glints
-      const gBokeh = ['rgba(253,230,138,0.16)', 'rgba(245,158,11,0.14)', 'rgba(255,248,220,0.10)'];
-      for (let i = 0; i < 18; i++) {
-        const bx = Math.random() * size, by = Math.random() * size, br = 24 + Math.random() * 68;
-        const bc = gBokeh[i % gBokeh.length];
-        for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
-          const cx = bx + ox, cy = by + oy;
-          if (cx + br < 0 || cx - br > size || cy + br < 0 || cy - br > size) continue;
-          const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, br);
-          g.addColorStop(0, bc); g.addColorStop(1, 'rgba(17,15,11,0)');
-          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-      const foilCols = ['#fde68a', '#f59e0b', '#fbbf24', '#fffbeb', '#d97706'];
-      for (let i = 0; i < 120; i++) {
-        ctx.save(); ctx.translate(Math.random() * size, Math.random() * size); ctx.rotate(Math.random() * Math.PI * 2);
-        ctx.fillStyle = foilCols[i % foilCols.length]; ctx.globalAlpha = 0.35 + Math.random() * 0.45;
-        ctx.fillRect(-3.5, -1.8, 4 + Math.random() * 6, 2 + Math.random() * 3);
-        ctx.restore();
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    if (key === 'bday_pastel') {
-      // Pastel Dream & Balloons: soft dreamy pastel watercolor orbs + joyful confetti dots
-      const pBokeh = ['rgba(244,114,182,0.18)', 'rgba(167,139,250,0.18)', 'rgba(56,189,248,0.16)', 'rgba(251,191,36,0.16)', 'rgba(52,211,153,0.15)'];
-      for (let i = 0; i < 20; i++) {
-        const bx = Math.random() * size, by = Math.random() * size, br = 34 + Math.random() * 76;
-        const bc = pBokeh[i % pBokeh.length];
-        for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
-          const cx = bx + ox, cy = by + oy;
-          if (cx + br < 0 || cx - br > size || cy + br < 0 || cy - br > size) continue;
-          const g = ctx.createRadialGradient(cx, cy, 4, cx, cy, br);
-          g.addColorStop(0, bc); g.addColorStop(1, 'rgba(245,236,247,0)');
-          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-      const dotCols = ['#f472b6', '#a78bfa', '#38bdf8', '#fbbf24', '#34d399', '#fb7185'];
-      for (let i = 0; i < 95; i++) {
-        ctx.fillStyle = dotCols[i % dotCols.length]; ctx.globalAlpha = 0.38 + Math.random() * 0.35;
-        ctx.beginPath(); ctx.arc(Math.random() * size, Math.random() * size, 2 + Math.random() * 3.8, 0, Math.PI * 2); ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    if (key === 'bday_neon') {
-      // Neon Night Party: electric magenta/cyan/violet glow + glowing laser confetti streaks
-      const nBokeh = ['rgba(236,72,153,0.22)', 'rgba(34,211,238,0.20)', 'rgba(168,85,247,0.20)', 'rgba(250,204,21,0.14)'];
-      for (let i = 0; i < 18; i++) {
-        const bx = Math.random() * size, by = Math.random() * size, br = 28 + Math.random() * 70;
-        const bc = nBokeh[i % nBokeh.length];
-        for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
-          const cx = bx + ox, cy = by + oy;
-          if (cx + br < 0 || cx - br > size || cy + br < 0 || cy - br > size) continue;
-          const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, br);
-          g.addColorStop(0, bc); g.addColorStop(1, 'rgba(10,10,34,0)');
-          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-      const neonCols = ['#ec4899', '#22d3ee', '#a855f7', '#facc15', '#4ade80'];
-      for (let i = 0; i < 115; i++) {
-        ctx.save(); ctx.translate(Math.random() * size, Math.random() * size); ctx.rotate(Math.random() * Math.PI * 2);
-        ctx.fillStyle = neonCols[i % neonCols.length]; ctx.globalAlpha = 0.55 + Math.random() * 0.38;
-        ctx.fillRect(-6, -1.3, 12, 2.6);
-        ctx.restore();
-      }
-      ctx.globalAlpha = 1;
-    }
-
-    if (key === 'bday_floral') {
-      // Rose Gold Botanical: champagne rose bokeh blooms + blush petals + warm gold dust
-      const rBokeh = ['rgba(251,113,133,0.18)', 'rgba(253,224,71,0.13)', 'rgba(251,207,232,0.15)', 'rgba(244,63,94,0.14)'];
-      for (let i = 0; i < 18; i++) {
-        const bx = Math.random() * size, by = Math.random() * size, br = 30 + Math.random() * 72;
-        const bc = rBokeh[i % rBokeh.length];
-        for (const ox of [-size, 0, size]) for (const oy of [-size, 0, size]) {
-          const cx = bx + ox, cy = by + oy;
-          if (cx + br < 0 || cx - br > size || cy + br < 0 || cy - br > size) continue;
-          const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, br);
-          g.addColorStop(0, bc); g.addColorStop(1, 'rgba(42,18,29,0)');
-          ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, br, 0, Math.PI * 2); ctx.fill();
-        }
-      }
-      const petCols = ['#fda4af', '#fbcfe8', '#fde68a', '#fb7185', '#fef3c7'];
-      for (let i = 0; i < 95; i++) {
-        ctx.save(); ctx.translate(Math.random() * size, Math.random() * size); ctx.rotate(Math.random() * Math.PI * 2);
-        ctx.fillStyle = petCols[i % petCols.length]; ctx.globalAlpha = 0.35 + Math.random() * 0.42;
-        ctx.beginPath(); ctx.ellipse(0, 0, 5.5, 2.6, 0, 0, Math.PI * 2); ctx.fill();
-        ctx.restore();
-      }
-      ctx.globalAlpha = 1;
-    }
-
+    // Birthday & Live Dynamic boards use non-repeating world-space renderDynamicLiveBoard() so zero tile grid ever appears!
     if (key === 'felt') {
       ctx.strokeStyle = 'rgba(255,255,255,0.03)';
       for (let i = 0; i < size; i += 6) {
@@ -11618,6 +11701,10 @@ window.addEventListener('kineplot-engine-ready', () => {
       const surf = buildSurfaceCache();
       ctx.fillStyle = getCachedPattern(ctx, 'surf_' + state.board.surface, surf);
       ctx.fillRect(visX, visY, visW, visH);
+      const _sf = state.board.surface;
+      if (_sf === 'birthday' || _sf.startsWith('bday_') || _sf.startsWith('live_')) {
+        renderDynamicLiveBoard(ctx, _sf, visX, visY, visW, visH, time);
+      }
     }
 
     const scene3D = isScene3DActive(cam);
@@ -15351,7 +15438,12 @@ window.addEventListener('kineplot-engine-ready', () => {
               <option value="bday_gold" ${b.surface==='bday_gold'?'selected':''}>✨ Birthday Royal Black &amp; Gold</option>
               <option value="bday_pastel" ${b.surface==='bday_pastel'?'selected':''}>🎈 Birthday Pastel Dream</option>
               <option value="bday_neon" ${b.surface==='bday_neon'?'selected':''}>🪩 Birthday Neon Night Party</option>
-              <option value="bday_floral" ${b.surface==='bday_floral'?'selected':''}>🌸 Birthday Rose Gold Botanical</option>
+              <option value="bday_floral" ${b.surface==='bday_floral'?'selected':''}>🌸 Birthday Rose Gold Botanical (Live)</option>
+              <option value="live_aurora" ${b.surface==='live_aurora'?'selected':''}>🌌 Northern Aurora (Live)</option>
+              <option value="live_embers" ${b.surface==='live_embers'?'selected':''}>🔥 Cinema Embers (Live)</option>
+              <option value="live_matrix" ${b.surface==='live_matrix'?'selected':''}>💻 Cyber Data Rain (Live)</option>
+              <option value="live_cosmos" ${b.surface==='live_cosmos'?'selected':''}>🌠 Deep Cosmos &amp; Comets (Live)</option>
+              <option value="live_ocean" ${b.surface==='live_ocean'?'selected':''}>🌊 Midnight Ocean Caustics (Live)</option>
               <option value="chroma" ${b.surface==='chroma'?'selected':''}>Chroma Key Green (Premiere/AE)</option>
               <option value="transparent" ${b.surface==='transparent'?'selected':''}>Transparent Alpha (PNG Overlay)</option>
             </select>

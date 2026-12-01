@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kineplot-shell-v37';
+const CACHE_NAME = 'kineplot-shell-v38';
 const APP_ASSETS = [
   './',
   './index.html',
