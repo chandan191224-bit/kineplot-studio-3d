@@ -18086,6 +18086,129 @@ window.addEventListener('kineplot-engine-ready', () => {
     const statusEl = document.getElementById('exportStatus');
     const barEl = document.getElementById('exportProgressBar');
     const prevMode = state.viewMode;
+    if (window.KinePlotAndroid && window.KinePlotAndroid.supportsNativeExport && window.KinePlotAndroid.supportsNativeExport() && location.hostname === '127.0.0.1') {
+      const rngN = rangeOverride || getActiveExportRange();
+      const rStart = rngN.start, rDur = rngN.dur;
+      const totalF = Math.max(1, Math.round(rDur * fps));
+      const fnameN = `detective-board-${w}x${h}-${fps}fps.mp4`;
+      const thermalN = document.getElementById('exportThermalMode')?.value || 'balanced';
+      let natSid = null;
+      const expCanvasN = document.createElement('canvas');
+      expCanvasN.width = w; expCanvasN.height = h;
+      const expCtxN = expCanvasN.getContext('2d', { alpha: false });
+      expCtxN.imageSmoothingEnabled = true; expCtxN.imageSmoothingQuality = 'high';
+      let _wl = null;
+      try { if (navigator.wakeLock) _wl = await navigator.wakeLock.request('screen'); } catch (_) {}
+      try {
+        statusEl.textContent = `Starting Native HW H.264 (${w}×${h} @ ${fps}fps)...`;
+        const openR = await fetch('/__kp_native_export/open?w=' + w + '&h=' + h + '&fps=' + fps + '&bitrate=' + bitrate + '&name=' + encodeURIComponent(fnameN), { method: 'POST' });
+        const openJ = await openR.json();
+        if (!openR.ok || !openJ.ok || !openJ.id) {
+          const e = new Error('Native HW encoder could not open session'); e._kpNoRetry = true; throw e;
+        }
+        natSid = openJ.id;
+
+        const hasVOs = !state.cameraFX.voTrackMuted && state.voiceovers.some(v => !v.muted && voiceoverAudioCache.has(v.audioKey));
+        const hasMus = hasAudibleMusics();
+        const hasVidA = hasAudibleVideoClips();
+        if (includeAudio && (state.cameraFX.sfxEnabled || hasVOs || hasMus || hasVidA)) {
+          statusEl.textContent = 'Mixing SFX, Voiceover & Music into Native AAC...';
+          try {
+            const aBuf = await SFX.renderOfflineMix(rDur, 48000, rStart);
+            if (aBuf && aBuf.length > 0) {
+              const c0 = aBuf.getChannelData(0);
+              const c1 = aBuf.numberOfChannels > 1 ? aBuf.getChannelData(1) : c0;
+              const nS = aBuf.length;
+              const pcm16 = new Int16Array(nS * 2);
+              for (let si = 0; si < nS; si++) {
+                let s0 = c0[si]; if (s0 > 1) s0 = 1; else if (s0 < -1) s0 = -1;
+                let s1 = c1[si]; if (s1 > 1) s1 = 1; else if (s1 < -1) s1 = -1;
+                pcm16[si * 2] = (s0 * 32767) | 0;
+                pcm16[si * 2 + 1] = (s1 * 32767) | 0;
+              }
+              await fetch('/__kp_native_export/audio?id=' + encodeURIComponent(natSid) + '&sr=48000&ch=2', {
+                method: 'POST', body: new Uint8Array(pcm16.buffer)
+              });
+            }
+          } catch (aErr) { console.warn('Native AAC audio skipped:', aErr); }
+        }
+
+        statusEl.textContent = 'Preparing images & video clips...';
+        await prepareMediaForExport();
+        state.exporting = true;
+        state.viewMode = 'cam';
+        const hasExpVids = state.elements.some(e => e.type === 'video' && e.visible !== false && e.videoKey && videoCache.has(e.videoKey));
+        const tWall0 = performance.now();
+        let lastUi = 0;
+
+        for (let i = 0; i < totalF; i++) {
+          if (exportAborted) {
+            statusEl.textContent = '⚠️ Export cancelled.';
+            return;
+          }
+          const t = Math.min(rStart + rDur, rStart + i / fps);
+          if (hasExpVids) await seekVideosForExport(t);
+          if (window.__DBS_CARD_CACHE__ && i > 0 && (i % 45 === 0) && window.__DBS_CARD_CACHE__.size > 10) {
+            for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+            window.__DBS_CARD_CACHE__.clear();
+          }
+          const cam = getCameraAt(t, true);
+          renderFrame(expCtxN, w, h, t, cam, true);
+
+          const jpgBlob = await new Promise(res => expCanvasN.toBlob(res, 'image/jpeg', 0.92));
+          if (!jpgBlob) { const e = new Error('Frame capture failed'); e._kpNoRetry = true; throw e; }
+          const frRes = await fetch('/__kp_native_export/frame?id=' + encodeURIComponent(natSid) + '&idx=' + i, {
+            method: 'POST', body: jpgBlob
+          });
+          if (!frRes.ok) { const e = new Error('Native HW frame encode failed'); e._kpNoRetry = true; throw e; }
+
+          const nowW = performance.now();
+          if (nowW - lastUi >= 140 || i === totalF - 1) {
+            lastUi = nowW;
+            const pct = Math.min(98, Math.round(((i + 1) / totalF) * 100));
+            const elap = Math.max(0.1, (nowW - tWall0) / 1000);
+            const spd = (((i + 1) / elap) / fps).toFixed(1);
+            const eta = Math.max(0, (totalF - (i + 1)) / Math.max(0.5, (i + 1) / elap)).toFixed(1);
+            barEl.style.width = pct + '%';
+            statusEl.textContent = `⚡ Native HW H.264 (${w}×${h}) • ${pct}% • ${spd}× • ETA ${eta}s`;
+          }
+          if (thermalN === 'cool') await new Promise(r => setTimeout(r, 8));
+          else if (thermalN === 'balanced') await new Promise(r => setTimeout(r, 2));
+        }
+
+        statusEl.textContent = 'Finalizing Native MP4 to Downloads/KinePlot/...';
+        for (const [, _ve] of videoCache.entries()) { try { if (_ve && _ve.el && !_ve.el.paused) _ve.el.pause(); } catch (_) {} }
+        try { expCanvasN.width = 0; expCanvasN.height = 0; } catch (_) {}
+        if (window.__DBS_CARD_CACHE__) {
+          for (const _v of window.__DBS_CARD_CACHE__.values()) { try { _v.canvas.width = 0; _v.canvas.height = 0; } catch (_) {} }
+          window.__DBS_CARD_CACHE__.clear();
+        }
+        const clRes = await fetch('/__kp_native_export/close?id=' + encodeURIComponent(natSid), { method: 'POST' });
+        const clJson = await clRes.json().catch(() => ({}));
+        natSid = null;
+        if (!clRes.ok || !clJson.ok) {
+          const e = new Error('Native MP4 finalize failed'); e._kpNoRetry = true; throw e;
+        }
+        const finalBytes = clJson.size || 0;
+        barEl.style.width = '100%';
+        statusEl.textContent = `✅ MP4 Saved (Native HW)! ${totalF}/${totalF} frames • ${fnameN} (${(finalBytes / 1048576).toFixed(1)} MB)`;
+        window.__KP_LAST_EXPORT = { filename: fnameN, size: finalBytes, mime: 'video/mp4', kind: 'video', streamed: true };
+        window.dispatchEvent(new CustomEvent('kineplot-export-ready', { detail: window.__KP_LAST_EXPORT }));
+        document.getElementById('exportResumePrompt').style.display = 'none';
+        return;
+      } finally {
+        try { if (natSid) { fetch('/__kp_native_export/abort?id=' + encodeURIComponent(natSid), { method: 'POST' }).catch(() => {}); natSid = null; } } catch (_) {}
+        try { if (_wl) await _wl.release(); } catch (_) {}
+        try { expCanvasN.width = 0; expCanvasN.height = 0; } catch (_) {}
+        state.viewMode = prevMode;
+        state.exporting = false;
+        document.getElementById('startRenderBtn').disabled = false;
+        setTimeout(() => {
+          try { restoreMediaAfterExport(); } catch (_) {}
+          if (window.__KP_WAKE_RENDER) window.__KP_WAKE_RENDER(450);
+        }, 400);
+      }
+    }
     const saveCheckpoints = window.__KP_MOBILE_SHELL ? false : getExportResumeEnabled();
     const rng = rangeOverride || getActiveExportRange();
     const rangeStart = rng.start;

@@ -75,6 +75,7 @@ public class MainActivity extends Activity {
         }
     }
     private final ConcurrentHashMap<String, DiskStream> activeStreams = new ConcurrentHashMap<>();
+    private NativeHybridExporter nativeExporter;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -84,6 +85,7 @@ public class MainActivity extends Activity {
         win.setStatusBarColor(Color.parseColor("#08090C"));
         win.setNavigationBarColor(Color.parseColor("#08090C"));
 
+        nativeExporter = new NativeHybridExporter(this);
         assetServer = new LocalAssetServer(this, getAssets(), PREFERRED_PORT);
         int port = assetServer.start();
 
@@ -211,6 +213,7 @@ public class MainActivity extends Activity {
             try { ds.tempFile.delete(); } catch (Exception ignored) {}
         }
         activeStreams.clear();
+        if (nativeExporter != null) nativeExporter.shutdownAll();
         if (assetServer != null) assetServer.stop();
         ioPool.shutdownNow();
         if (webView != null) webView.destroy();
@@ -376,6 +379,11 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean supportsDiskStream() {
+            return true;
+        }
+
+        @JavascriptInterface
+        public boolean supportsNativeExport() {
             return true;
         }
 
@@ -626,6 +634,52 @@ public class MainActivity extends Activity {
                     rawPath = rawPath.substring(0, q);
                 }
                 rawPath = URLDecoder.decode(rawPath, "UTF-8");
+
+                // 100% Native Android MediaCodec + MediaMuxer Export API (v6.1 Hybrid Engine)
+                if ("POST".equalsIgnoreCase(method) && rawPath.startsWith("/__kp_native_export/")) {
+                    Map<String, String> qp = parseQuery(queryStr);
+                    if ("/__kp_native_export/open".equals(rawPath)) {
+                        int w = 1920, h = 1080, fps = 30, br = 12000000;
+                        try { w = Integer.parseInt(qp.getOrDefault("w", "1920")); } catch (Exception ignored) {}
+                        try { h = Integer.parseInt(qp.getOrDefault("h", "1080")); } catch (Exception ignored) {}
+                        try { fps = Integer.parseInt(qp.getOrDefault("fps", "30")); } catch (Exception ignored) {}
+                        try { br = Integer.parseInt(qp.getOrDefault("bitrate", "12000000")); } catch (Exception ignored) {}
+                        String nm = qp.getOrDefault("name", "kineplot-export.mp4");
+                        String sid = host.nativeExporter.openSession(w, h, fps, br, nm);
+                        if (sid != null) sendJson(s.getOutputStream(), 200, "{\"ok\":true,\"id\":\"" + sid + "\"}");
+                        else sendJson(s.getOutputStream(), 500, "{\"ok\":false}");
+                        return;
+                    }
+                    if ("/__kp_native_export/audio".equals(rawPath)) {
+                        s.setSoTimeout(0);
+                        String sid = qp.getOrDefault("id", "");
+                        int sr = 48000, ch = 2;
+                        try { sr = Integer.parseInt(qp.getOrDefault("sr", "48000")); } catch (Exception ignored) {}
+                        try { ch = Integer.parseInt(qp.getOrDefault("ch", "2")); } catch (Exception ignored) {}
+                        boolean ok = host.nativeExporter.attachPcmAudio(sid, bis, contentLength, sr, ch);
+                        sendJson(s.getOutputStream(), ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+                        return;
+                    }
+                    if ("/__kp_native_export/frame".equals(rawPath)) {
+                        String sid = qp.getOrDefault("id", "");
+                        boolean ok = host.nativeExporter.pushFrame(sid, bis, contentLength);
+                        sendJson(s.getOutputStream(), ok ? 200 : 500, ok ? "{\"ok\":true}" : "{\"ok\":false}");
+                        return;
+                    }
+                    if ("/__kp_native_export/close".equals(rawPath)) {
+                        s.setSoTimeout(0);
+                        String sid = qp.getOrDefault("id", "");
+                        long sz = host.nativeExporter.closeAndPublish(sid);
+                        if (sz >= 0) sendJson(s.getOutputStream(), 200, "{\"ok\":true,\"size\":" + sz + "}");
+                        else sendJson(s.getOutputStream(), 500, "{\"ok\":false}");
+                        return;
+                    }
+                    if ("/__kp_native_export/abort".equals(rawPath)) {
+                        host.nativeExporter.abortSession(qp.getOrDefault("id", ""));
+                        sendJson(s.getOutputStream(), 200, "{\"ok\":true}");
+                        return;
+                    }
+                }
 
                 // Multi-GB Constant-RAM Disk Stream API: open / write / close / abort
                 if ("POST".equalsIgnoreCase(method) && rawPath.startsWith("/__kp_stream/")) {
