@@ -1871,7 +1871,7 @@ function haptic(ms = 12) {
 (function initKinePlotParams() {
   const sp = new URLSearchParams(location.search);
   const pid = sp.get('projectId') || '';
-  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint', birthday: 'birthday', bday_gold: 'bday_gold', bday_pastel: 'bday_pastel', bday_neon: 'bday_neon', bday_floral: 'bday_floral', live_aurora: 'live_aurora', live_embers: 'live_embers', live_matrix: 'live_matrix', live_cosmos: 'live_cosmos', live_ocean: 'live_ocean' };
+  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint', birthday: 'birthday', bday_gold: 'bday_gold', bday_pastel: 'bday_pastel', bday_neon: 'bday_neon', bday_floral: 'bday_floral', live_aurora: 'live_aurora', live_embers: 'live_embers', live_matrix: 'live_matrix', live_cosmos: 'live_cosmos', live_ocean: 'live_ocean', bday_fiesta: 'bday_fiesta', bday_sprinkles: 'bday_sprinkles', bday_carnival: 'bday_carnival', bday_fireworks: 'bday_fireworks', bday_rainbow: 'bday_rainbow', bday_disco: 'bday_disco' };
   window.__KP_PARAMS = {
     projectId: pid,
     title: sp.get('title') || 'KinePlot Board',
@@ -2355,6 +2355,12 @@ function kpEnhanceInspectorDOM() {
         { id: 'live_matrix', label: '💻 Cyber Live', bg: 'linear-gradient(135deg,#041410,#06b6d4 52%,#22c55e)' },
         { id: 'live_cosmos', label: '🌠 Cosmos Live', bg: 'linear-gradient(135deg,#050614,#3b82f6 52%,#a855f7)' },
         { id: 'live_ocean', label: '🌊 Ocean Live', bg: 'linear-gradient(135deg,#041824,#0891b2 55%,#67e8f9)' },
+        { id: 'bday_fiesta', label: '🎉 Fiesta Mix', bg: 'linear-gradient(135deg,#250d42,#ff4d8d 50%,#ffd54f)' },
+        { id: 'bday_sprinkles', label: '🧁 Sprinkles', bg: 'linear-gradient(135deg,#fff5eb,#f472b6 55%,#60a5fa)' },
+        { id: 'bday_carnival', label: '🎪 Carnival', bg: 'linear-gradient(135deg,#0c1c45,#ef4444 50%,#facc15)' },
+        { id: 'bday_fireworks', label: '🎆 Fireworks', bg: 'linear-gradient(135deg,#090b1a,#f59e0b 52%,#ef4444)' },
+        { id: 'bday_rainbow', label: '🌈 Rainbow Pop', bg: 'linear-gradient(135deg,#ff5e7e,#feca57 48%,#48dbfb)' },
+        { id: 'bday_disco', label: '✨ Disco Stars', bg: 'linear-gradient(135deg,#12081f,#ec4899 52%,#22d3ee)' },
         { id: 'chroma', label: 'Chroma', bg: '#00b140' },
         { id: 'transparent', label: 'Alpha PNG', bg: 'repeating-conic-gradient(#2a2f3a 0% 25%, #171a22 0% 50%) 50% / 10px 10px' }
       ];
@@ -8072,6 +8078,235 @@ window.addEventListener('kineplot-engine-ready', () => {
         const by = wrap(vy + kpRand01(i * 179) * vh - t * (26 + kpRand01(i * 229) * 34), vy - 20, vh + 40);
         ctx.beginPath(); ctx.arc(bx, by, 2.5 + kpRand01(i * 257) * 6.5, 0, Math.PI * 2); ctx.stroke();
       }
+    } else if (surf === 'bday_fiesta' || surf === 'bday_sprinkles' || surf === 'bday_carnival' || surf === 'bday_fireworks' || surf === 'bday_rainbow' || surf === 'bday_disco') {
+      // V6.5 Combined Party Live Boards: Glossy Balloons + Rounded Sprinkles + Streamers + Fireworks + 4-pt Sparkles!
+      const isLight = surf === 'bday_sprinkles';
+      const drawGlossyBalloon = (bx, by, rx, ry, col, strCol, phase, alpha) => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        // Swaying string
+        ctx.strokeStyle = strCol;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(bx, by + ry + 3);
+        ctx.bezierCurveTo(
+          bx + Math.sin(t * 2.1 + phase) * 14, by + ry + 26,
+          bx - Math.sin(t * 1.8 + phase) * 14, by + ry + 52,
+          bx + Math.sin(t * 1.5 + phase) * 10, by + ry + 78
+        );
+        ctx.stroke();
+        // Balloon body with subtle radial shading
+        const g = ctx.createRadialGradient(bx - rx * 0.32, by - ry * 0.32, rx * 0.1, bx, by, ry * 1.15);
+        g.addColorStop(0, 'rgba(255,255,255,0.65)');
+        g.addColorStop(0.28, col);
+        g.addColorStop(1, col);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.ellipse(bx, by, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Balloon knot
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(bx - 4, by + ry + 3);
+        ctx.lineTo(bx + 4, by + ry + 3);
+        ctx.lineTo(bx, by + ry - 2);
+        ctx.closePath();
+        ctx.fill();
+        // Glossy specular crescent
+        ctx.fillStyle = 'rgba(255,255,255,0.45)';
+        ctx.beginPath();
+        ctx.ellipse(bx - rx * 0.35, by - ry * 0.3, rx * 0.18, ry * 0.32, -0.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      };
+      const drawSprinkle = (px, py, len, thick, rot, col, alpha) => {
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(rot);
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = thick;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(-len * 0.5, 0);
+        ctx.lineTo(len * 0.5, 0);
+        ctx.stroke();
+        ctx.restore();
+      };
+      const drawSparkle4 = (sx, sy, r, col, alpha) => {
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(0, -r); ctx.quadraticCurveTo(r * 0.18, -r * 0.18, r, 0);
+        ctx.quadraticCurveTo(r * 0.18, r * 0.18, 0, r);
+        ctx.quadraticCurveTo(-r * 0.18, r * 0.18, -r, 0);
+        ctx.quadraticCurveTo(-r * 0.18, -r * 0.18, 0, -r);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      };
+      const drawStreamer = (sx, sy, len, phase, col, alpha) => {
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let k = 0; k <= 6; k++) {
+          const u = k / 6;
+          const x = sx + Math.sin(u * 5.2 + phase + t * 2.4) * 11;
+          const y = sy + u * len;
+          if (k === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      // Theme palettes
+      const bPal = surf === 'bday_fireworks'
+        ? ['#f59e0b', '#ef4444', '#fde047', '#fb7185', '#c084fc']
+        : surf === 'bday_disco'
+          ? ['#ec4899', '#22d3ee', '#a855f7', '#facc15', '#f43f5e']
+          : surf === 'bday_sprinkles'
+            ? ['#f472b6', '#60a5fa', '#fbbf24', '#34d399', '#c084fc', '#fb7185']
+            : surf === 'bday_carnival'
+              ? ['#ef4444', '#facc15', '#3b82f6', '#22c55e', '#f97316', '#ec4899']
+              : surf === 'bday_rainbow'
+                ? ['#ff5e7e', '#ff9f43', '#feca57', '#1dd1a1', '#48dbfb', '#a29bfe']
+                : ['#ff4d8d', '#ffd54f', '#38bdf8', '#a855f7', '#34d399', '#fb923c'];
+
+      // 1. Soft non-repeating ambient bokeh glow
+      for (let i = 0; i < 16; i++) {
+        const bx = wrap(vx + kpRand01(i * 19 + 5) * vw + Math.sin(t * 0.55 + i) * 32, vx - 180, vw + 360);
+        const by = wrap(vy + kpRand01(i * 31 + 9) * vh + Math.cos(t * 0.45 + i) * 28, vy - 180, vh + 360);
+        const br = 80 + kpRand01(i * 59) * 170;
+        const g = ctx.createRadialGradient(bx, by, 4, bx, by, br);
+        g.addColorStop(0, bPal[i % bPal.length]);
+        g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.save();
+        ctx.globalAlpha = isLight ? 0.16 : 0.14;
+        ctx.fillStyle = g;
+        ctx.beginPath(); ctx.arc(bx, by, br, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+
+      // 2. Fireworks bursts (for bday_fireworks) or Disco light rays (for bday_disco)
+      if (surf === 'bday_fireworks') {
+        for (let fw = 0; fw < 4; fw++) {
+          const cycle = (t * 0.42 + fw * 0.27) % 1;
+          const seedBase = Math.floor(t * 0.42 + fw * 0.27) * 37 + fw * 97;
+          const fx = vx + (0.14 + kpRand01(seedBase + 1) * 0.72) * vw;
+          const fy = vy + (0.14 + kpRand01(seedBase + 2) * 0.55) * vh;
+          const fwCol = bPal[(fw + Math.floor(seedBase)) % bPal.length];
+          const maxR = 75 + kpRand01(seedBase + 3) * 85;
+          const curR = maxR * Math.pow(cycle, 0.55);
+          const fade = Math.max(0, 1 - cycle * 1.12);
+          if (fade > 0.02) {
+            for (let sp = 0; sp < 18; sp++) {
+              const ang = (sp / 18) * Math.PI * 2 + kpRand01(seedBase + sp * 7) * 0.22;
+              const r0 = Math.max(0, curR - 26);
+              const r1 = curR;
+              ctx.save();
+              ctx.globalAlpha = fade * 0.85;
+              ctx.strokeStyle = sp % 3 === 0 ? '#ffffff' : fwCol;
+              ctx.lineWidth = 2.2;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(fx + Math.cos(ang) * r0, fy + Math.sin(ang) * r0 + cycle * cycle * 24);
+              ctx.lineTo(fx + Math.cos(ang) * r1, fy + Math.sin(ang) * r1 + cycle * cycle * 32);
+              ctx.stroke();
+              ctx.restore();
+            }
+          }
+        }
+      } else if (surf === 'bday_disco') {
+        for (let ray = 0; ray < 5; ray++) {
+          const rx = vx + vw * (0.12 + ray * 0.19);
+          const ang = Math.sin(t * 0.7 + ray * 1.4) * 0.35;
+          ctx.save();
+          ctx.translate(rx, vy - 40);
+          ctx.rotate(ang);
+          const rg = ctx.createLinearGradient(0, 0, 0, vh * 1.1);
+          rg.addColorStop(0, bPal[ray % bPal.length]);
+          rg.addColorStop(1, 'rgba(0,0,0,0)');
+          ctx.globalAlpha = 0.11;
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.moveTo(-18, 0); ctx.lineTo(18, 0); ctx.lineTo(120, vh * 1.15); ctx.lineTo(-120, vh * 1.15);
+          ctx.closePath(); ctx.fill();
+          ctx.restore();
+        }
+      }
+
+      // 3. Curling Streamers / Ribbons (for carnival, fiesta, rainbow)
+      if (surf === 'bday_carnival' || surf === 'bday_fiesta' || surf === 'bday_rainbow') {
+        const stCount = surf === 'bday_carnival' ? 32 : 18;
+        for (let i = 0; i < stCount; i++) {
+          const x0 = vx + kpRand01(i * 137 + 11) * vw;
+          const y0 = vy + kpRand01(i * 163 + 17) * vh;
+          const spd = 28 + kpRand01(i * 197) * 44;
+          const sx = wrap(x0 + Math.sin(t * 1.1 + i * 2.2) * 24, vx - 40, vw + 80);
+          const sy = wrap(y0 + t * spd, vy - 90, vh + 180);
+          const len = 34 + kpRand01(i * 223) * 42;
+          drawStreamer(sx, sy, len, i * 1.7, bPal[i % bPal.length], isLight ? 0.65 : 0.72);
+        }
+      }
+
+      // 4. Rounded Cake Sprinkles + Confetti Mix (all 6 boards!)
+      const sprCount = surf === 'bday_sprinkles' ? 145 : 95;
+      for (let i = 0; i < sprCount; i++) {
+        const x0 = vx + kpRand01(i * 127 + 3) * vw;
+        const y0 = vy + kpRand01(i * 151 + 7) * vh;
+        const spd = 18 + kpRand01(i * 181) * 46;
+        const sway = Math.sin(t * (1.1 + kpRand01(i * 211) * 1.4) + i * 2.7) * 20;
+        const px = wrap(x0 + sway, vx - 30, vw + 60);
+        const py = wrap(y0 + t * spd, vy - 30, vh + 60);
+        const rot = t * (0.9 + kpRand01(i * 239) * 1.8) * (i % 2 ? 1 : -1) + kpRand01(i * 269) * 6.28;
+        const col = bPal[i % bPal.length];
+        if (i % 3 !== 0 || surf === 'bday_sprinkles') {
+          // Rounded pill cake sprinkle
+          const len = 8 + kpRand01(i * 283) * 9;
+          const thick = 3.2 + kpRand01(i * 311) * 2.4;
+          drawSprinkle(px, py, len, thick, rot, col, isLight ? 0.78 : 0.76);
+        } else {
+          // 3D-flipping square confetti
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(rot);
+          ctx.scale(1, Math.max(0.22, Math.abs(Math.cos(t * 3.0 + i))));
+          ctx.globalAlpha = 0.74;
+          ctx.fillStyle = col;
+          ctx.fillRect(-5, -3.5, 10, 7);
+          ctx.restore();
+        }
+      }
+
+      // 5. Rising Glossy 3D Balloons with Swaying Strings (all 6 boards!)
+      const bCount = surf === 'bday_sprinkles' ? 14 : (surf === 'bday_fireworks' ? 12 : 18);
+      for (let i = 0; i < bCount; i++) {
+        const x0 = vx + kpRand01(i * 89 + 4) * vw;
+        const y0 = vy + kpRand01(i * 107 + 8) * vh;
+        const bx = wrap(x0 + Math.sin(t * (0.7 + kpRand01(i * 43) * 0.5) + i * 2.3) * 28, vx - 90, vw + 180);
+        const by = wrap(y0 - t * (22 + kpRand01(i * 53) * 30), vy - 150, vh + 300);
+        const rx = 20 + kpRand01(i * 67) * 24;
+        const ry = rx * 1.24;
+        const col = bPal[i % bPal.length];
+        const strCol = isLight ? 'rgba(120,100,130,0.42)' : 'rgba(255,255,255,0.34)';
+        drawGlossyBalloon(bx, by, rx, ry, col, strCol, i * 1.9, isLight ? 0.62 : 0.56);
+      }
+
+      // 6. Twinkling 4-Point Sparkle Stars
+      const spkCount = surf === 'bday_disco' ? 56 : 36;
+      const spkCol = isLight ? '#f59e0b' : '#fff8d6';
+      for (let i = 0; i < spkCount; i++) {
+        const sx = vx + kpRand01(i * 337 + 5) * vw;
+        const sy = vy + kpRand01(i * 367 + 13) * vh;
+        const tw = Math.pow(0.5 + 0.5 * Math.sin(t * (2.4 + kpRand01(i * 389) * 2.8) + i * 4.1), 2);
+        const r = (4 + kpRand01(i * 409) * 8) * (0.45 + 0.65 * tw);
+        drawSparkle4(sx, sy, r, (surf === 'bday_disco' && i % 2) ? bPal[i % bPal.length] : spkCol, tw * 0.85);
+      }
     }
     ctx.restore();
   }
@@ -8154,7 +8389,13 @@ window.addEventListener('kineplot-engine-ready', () => {
       live_embers: { base: '#120806', dark: '#090302', light: '#24100a' },
       live_matrix: { base: '#040d0c', dark: '#020706', light: '#081b18' },
       live_cosmos: { base: '#050612', dark: '#020309', light: '#0d102b' },
-      live_ocean:  { base: '#041420', dark: '#020b14', light: '#082538' }
+      live_ocean:  { base: '#041420', dark: '#020b14', light: '#082538' },
+      bday_fiesta:    { base: '#1a0c2e', dark: '#10061e', light: '#2d164d' },
+      bday_sprinkles: { base: '#fff7f0', dark: '#f7e6d8', light: '#ffffff' },
+      bday_carnival:  { base: '#0b1838', dark: '#060e24', light: '#162b5c' },
+      bday_fireworks: { base: '#090b1a', dark: '#04050e', light: '#151936' },
+      bday_rainbow:   { base: '#191438', dark: '#100c26', light: '#2b225c' },
+      bday_disco:     { base: '#12081f', dark: '#080310', light: '#24113d' }
     };
     const p = palettes[key] || palettes.slate;
     ctx.fillStyle = p.base;
@@ -8561,12 +8802,12 @@ window.addEventListener('kineplot-engine-ready', () => {
         createConnection(m1.id, p1.id, { label: 'VISUAL ID', startTime: 5.5, color: '#f59e0b' })
       ];
       autoChoreograph(false);
-    } else if (name === 'birthday' || name === 'bday_gold' || name === 'bday_pastel' || name === 'bday_neon' || name === 'bday_floral') {
+    } else if (name === 'birthday' || name.startsWith('bday_')) {
       const _bSurf = name;
       const _bAccent1 = name === 'bday_neon' ? '#22d3ee' : (name === 'bday_floral' ? '#fda4af' : '#ffd54f');
       const _bAccent2 = name === 'bday_gold' ? '#f59e0b' : (name === 'bday_pastel' ? '#a78bfa' : '#ff6b9d');
       state.aspect = '16:9'; state.duration = 14;
-      Object.assign(state.board, { surface: _bSurf, spotX: 960, spotY: 420, spotIntensity: _bSurf === 'bday_pastel' ? 0.35 : 0.72, spotWarmth: _bSurf === 'bday_neon' ? 0.25 : 0.78, vignette: _bSurf === 'bday_pastel' ? 0.22 : 0.48, grain: 0.10, dust: 0.35 });
+      Object.assign(state.board, { surface: _bSurf, spotX: 960, spotY: 420, spotIntensity: (_bSurf === 'bday_pastel' || _bSurf === 'bday_sprinkles') ? 0.35 : 0.72, spotWarmth: (_bSurf === 'bday_neon' || _bSurf === 'bday_disco') ? 0.25 : 0.78, vignette: (_bSurf === 'bday_pastel' || _bSurf === 'bday_sprinkles') ? 0.20 : 0.48, grain: 0.10, dust: 0.35 });
       const b1 = createElement('polaroid', { x: 460, y: 420, rot: -5, title: 'BEST MEMORIES ✨', subtitle: 'UNFORGETTABLE DAY', startTime: 0.2 });
       const b2 = createElement('sticky',   { x: 760, y: 270, rot: 4,  title: 'HAPPY BIRTHDAY! 🎂', body: 'Wishing you endless joy,\nlaughter, and an amazing\nyear ahead!', color: '#fde047', startTime: 0.6 });
       const b3 = createElement('dossier',  { x: 1090, y: 380, rot: -2, title: 'CELEBRATION HIGHLIGHTS', subtitle: 'VIP EDITION • PARTY TIME', body: '• Cake Cutting & Wishes\n• Favorite Throwback Photos\n• Cheers to Another Year!', startTime: 1.2 });
@@ -15444,6 +15685,12 @@ window.addEventListener('kineplot-engine-ready', () => {
               <option value="live_matrix" ${b.surface==='live_matrix'?'selected':''}>💻 Cyber Data Rain (Live)</option>
               <option value="live_cosmos" ${b.surface==='live_cosmos'?'selected':''}>🌠 Deep Cosmos &amp; Comets (Live)</option>
               <option value="live_ocean" ${b.surface==='live_ocean'?'selected':''}>🌊 Midnight Ocean Caustics (Live)</option>
+              <option value="bday_fiesta" ${b.surface==='bday_fiesta'?'selected':''}>🎉 Fiesta Balloons &amp; Sprinkles (Live)</option>
+              <option value="bday_sprinkles" ${b.surface==='bday_sprinkles'?'selected':''}>🧁 Cupcake Sprinkles &amp; Balloons (Live)</option>
+              <option value="bday_carnival" ${b.surface==='bday_carnival'?'selected':''}>🎪 Carnival Streamers &amp; Balloons (Live)</option>
+              <option value="bday_fireworks" ${b.surface==='bday_fireworks'?'selected':''}>🎆 Fireworks &amp; Balloons Gala (Live)</option>
+              <option value="bday_rainbow" ${b.surface==='bday_rainbow'?'selected':''}>🌈 Rainbow Pop Party (Live)</option>
+              <option value="bday_disco" ${b.surface==='bday_disco'?'selected':''}>✨ Glitter Balloons &amp; Stars (Live)</option>
               <option value="chroma" ${b.surface==='chroma'?'selected':''}>Chroma Key Green (Premiere/AE)</option>
               <option value="transparent" ${b.surface==='transparent'?'selected':''}>Transparent Alpha (PNG Overlay)</option>
             </select>
