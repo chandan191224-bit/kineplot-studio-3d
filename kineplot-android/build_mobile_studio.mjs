@@ -1515,7 +1515,7 @@ engineJs = replaceExact(
 engineJs = replaceExact(
   engineJs,
   "      felt:      { base: '#1e2722', dark: '#141b17', light: '#2a362f' }\r\n    };",
-  "      felt:      { base: '#1e2722', dark: '#141b17', light: '#2a362f' },\r\n      birthday:    { base: '#210d30', dark: '#140620', light: '#3b1654' },\r\n      bday_gold:   { base: '#110f0b', dark: '#080705', light: '#262014' },\r\n      bday_pastel: { base: '#f5ecf7', dark: '#e6d5ee', light: '#ffffff' },\r\n      bday_neon:   { base: '#0a0a22', dark: '#050514', light: '#1a1545' },\r\n      bday_floral: { base: '#2a121d', dark: '#1a0a12', light: '#451d2f' },\r\n      live_aurora: { base: '#060e18', dark: '#030810', light: '#0c1c2e' },\r\n      live_embers: { base: '#120806', dark: '#090302', light: '#24100a' },\r\n      live_matrix: { base: '#040d0c', dark: '#020706', light: '#081b18' },\r\n      live_cosmos: { base: '#050612', dark: '#020309', light: '#0d102b' },\r\n      live_ocean:  { base: '#041420', dark: '#020b14', light: '#082538' },\r\n      bday_fiesta:    { base: '#1a0c2e', dark: '#10061e', light: '#2d164d' },\r\n      bday_sprinkles: { base: '#fff7f0', dark: '#f7e6d8', light: '#ffffff' },\r\n      bday_carnival:  { base: '#0b1838', dark: '#060e24', light: '#162b5c' },\r\n      bday_fireworks: { base: '#090b1a', dark: '#04050e', light: '#151936' },\r\n      bday_rainbow:   { base: '#191438', dark: '#100c26', light: '#2b225c' },\r\n      bday_disco:     { base: '#12081f', dark: '#080310', light: '#24113d' }\r\n    };",
+  "      felt:      { base: '#1e2722', dark: '#141b17', light: '#2a362f' },\r\n      birthday:    { base: '#210d30', dark: '#140620', light: '#3b1654' },\r\n      bday_gold:   { base: '#110f0b', dark: '#080705', light: '#262014' },\r\n      bday_pastel: { base: '#f5ecf7', dark: '#e6d5ee', light: '#ffffff' },\r\n      bday_neon:   { base: '#0a0a22', dark: '#050514', light: '#1a1545' },\r\n      bday_floral: { base: '#2a121d', dark: '#1a0a12', light: '#451d2f' },\r\n      live_aurora: { base: '#060e18', dark: '#030810', light: '#0c1c2e' },\r\n      live_embers: { base: '#120806', dark: '#090302', light: '#24100a' },\r\n      live_matrix: { base: '#040d0c', dark: '#020706', light: '#081b18' },\r\n      live_cosmos: { base: '#050612', dark: '#020309', light: '#0d102b' },\r\n      live_ocean:  { base: '#041420', dark: '#020b14', light: '#082538' },\r\n      bday_fiesta:    { base: '#1a0c2e', dark: '#10061e', light: '#2d164d' },\r\n      bday_sprinkles: { base: '#fff7f0', dark: '#f7e6d8', light: '#ffffff' },\r\n      bday_carnival:  { base: '#0b1838', dark: '#060e24', light: '#162b5c' },\r\n      bday_fireworks: { base: '#090b1a', dark: '#04050e', light: '#151936' },\r\n      bday_rainbow:   { base: '#191438', dark: '#100c26', light: '#2b225c' },\r\n      bday_disco:     { base: '#12081f', dark: '#080310', light: '#24113d' },\r\n      exp_whiteboard: { base: '#f7f9fc', dark: '#edf1f7', light: '#ffffff' },\r\n      exp_chalkboard: { base: '#1a2e25', dark: '#112019', light: '#243d32' },\r\n      exp_paper:      { base: '#f5efe2', dark: '#e9dfc9', light: '#fbf8f1' },\r\n      exp_notebook:   { base: '#faf9f5', dark: '#efede4', light: '#ffffff' },\r\n      exp_graph:      { base: '#f3f7fa', dark: '#e6eef4', light: '#fbfdff' },\r\n      exp_dotgrid:    { base: '#f6f3ec', dark: '#eae4d7', light: '#fcfaf6' },\r\n      exp_kraft:      { base: '#b89468', dark: '#9e7a4f', light: '#cca97d' },\r\n      exp_newsprint:  { base: '#ebe4d5', dark: '#dcd3c0', light: '#f4efe3' }\r\n    };",
   'birthdayBoardPalette'
 );
 
@@ -1530,7 +1530,7 @@ engineJs = replaceExact(
 engineJs = replaceExact(
   engineJs,
   `<option value="blueprint" \${b.surface==='blueprint'?'selected':''}>Technical Blueprint Grid</option>`,
-  `<option value="blueprint" \${b.surface==='blueprint'?'selected':''}>Technical Blueprint Grid</option>\r\n              <option value="birthday" \${b.surface==='birthday'?'selected':''}>🎂 Birthday Velvet Party</option>\r\n              <option value="bday_gold" \${b.surface==='bday_gold'?'selected':''}>✨ Birthday Royal Black &amp; Gold</option>\r\n              <option value="bday_pastel" \${b.surface==='bday_pastel'?'selected':''}>🎈 Birthday Pastel Dream</option>\r\n              <option value="bday_neon" \${b.surface==='bday_neon'?'selected':''}>🪩 Birthday Neon Night Party</option>\r\n              <option value="bday_floral" \${b.surface==='bday_floral'?'selected':''}>🌸 Birthday Rose Gold Botanical (Live)</option>\r\n              <option value="live_aurora" \${b.surface==='live_aurora'?'selected':''}>🌌 Northern Aurora (Live)</option>\r\n              <option value="live_embers" \${b.surface==='live_embers'?'selected':''}>🔥 Cinema Embers (Live)</option>\r\n              <option value="live_matrix" \${b.surface==='live_matrix'?'selected':''}>💻 Cyber Data Rain (Live)</option>\r\n              <option value="live_cosmos" \${b.surface==='live_cosmos'?'selected':''}>🌠 Deep Cosmos &amp; Comets (Live)</option>\r\n              <option value="live_ocean" \${b.surface==='live_ocean'?'selected':''}>🌊 Midnight Ocean Caustics (Live)</option>\r\n              <option value="bday_fiesta" \${b.surface==='bday_fiesta'?'selected':''}>🎉 Fiesta Balloons &amp; Sprinkles (Live)</option>\r\n              <option value="bday_sprinkles" \${b.surface==='bday_sprinkles'?'selected':''}>🧁 Cupcake Sprinkles &amp; Balloons (Live)</option>\r\n              <option value="bday_carnival" \${b.surface==='bday_carnival'?'selected':''}>🎪 Carnival Streamers &amp; Balloons (Live)</option>\r\n              <option value="bday_fireworks" \${b.surface==='bday_fireworks'?'selected':''}>🎆 Fireworks &amp; Balloons Gala (Live)</option>\r\n              <option value="bday_rainbow" \${b.surface==='bday_rainbow'?'selected':''}>🌈 Rainbow Pop Party (Live)</option>\r\n              <option value="bday_disco" \${b.surface==='bday_disco'?'selected':''}>✨ Glitter Balloons &amp; Stars (Live)</option>`,
+  `<option value="blueprint" \${b.surface==='blueprint'?'selected':''}>Technical Blueprint Grid</option>\r\n              <option value="birthday" \${b.surface==='birthday'?'selected':''}>🎂 Birthday Velvet Party</option>\r\n              <option value="bday_gold" \${b.surface==='bday_gold'?'selected':''}>✨ Birthday Royal Black &amp; Gold</option>\r\n              <option value="bday_pastel" \${b.surface==='bday_pastel'?'selected':''}>🎈 Birthday Pastel Dream</option>\r\n              <option value="bday_neon" \${b.surface==='bday_neon'?'selected':''}>🪩 Birthday Neon Night Party</option>\r\n              <option value="bday_floral" \${b.surface==='bday_floral'?'selected':''}>🌸 Birthday Rose Gold Botanical (Live)</option>\r\n              <option value="live_aurora" \${b.surface==='live_aurora'?'selected':''}>🌌 Northern Aurora (Live)</option>\r\n              <option value="live_embers" \${b.surface==='live_embers'?'selected':''}>🔥 Cinema Embers (Live)</option>\r\n              <option value="live_matrix" \${b.surface==='live_matrix'?'selected':''}>💻 Cyber Data Rain (Live)</option>\r\n              <option value="live_cosmos" \${b.surface==='live_cosmos'?'selected':''}>🌠 Deep Cosmos &amp; Comets (Live)</option>\r\n              <option value="live_ocean" \${b.surface==='live_ocean'?'selected':''}>🌊 Midnight Ocean Caustics (Live)</option>\r\n              <option value="bday_fiesta" \${b.surface==='bday_fiesta'?'selected':''}>🎉 Fiesta Balloons &amp; Sprinkles (Live)</option>\r\n              <option value="bday_sprinkles" \${b.surface==='bday_sprinkles'?'selected':''}>🧁 Cupcake Sprinkles &amp; Balloons (Live)</option>\r\n              <option value="bday_carnival" \${b.surface==='bday_carnival'?'selected':''}>🎪 Carnival Streamers &amp; Balloons (Live)</option>\r\n              <option value="bday_fireworks" \${b.surface==='bday_fireworks'?'selected':''}>🎆 Fireworks &amp; Balloons Gala (Live)</option>\r\n              <option value="bday_rainbow" \${b.surface==='bday_rainbow'?'selected':''}>🌈 Rainbow Pop Party (Live)</option>\r\n              <option value="bday_disco" \${b.surface==='bday_disco'?'selected':''}>✨ Glitter Balloons &amp; Stars (Live)</option>\r\n              <option value="exp_whiteboard" \${b.surface==='exp_whiteboard'?'selected':''}>⬜ Clean Studio Whiteboard</option>\r\n              <option value="exp_chalkboard" \${b.surface==='exp_chalkboard'?'selected':''}>🖍️ Classroom Chalkboard</option>\r\n              <option value="exp_paper" \${b.surface==='exp_paper'?'selected':''}>📄 Textured Cream Paper</option>\r\n              <option value="exp_notebook" \${b.surface==='exp_notebook'?'selected':''}>📓 Ruled Explainer Notebook</option>\r\n              <option value="exp_graph" \${b.surface==='exp_graph'?'selected':''}>📐 Explainer Graph Paper</option>\r\n              <option value="exp_dotgrid" \${b.surface==='exp_dotgrid'?'selected':''}>⚪ Minimal Dot Grid Paper</option>\r\n              <option value="exp_kraft" \${b.surface==='exp_kraft'?'selected':''}>📦 Vintage Kraft Paper</option>\r\n              <option value="exp_newsprint" \${b.surface==='exp_newsprint'?'selected':''}>📰 Editorial Newsprint</option>`,
   'birthdayBoardInspectorOption'
 );
 
@@ -1569,7 +1569,7 @@ engineJs = replaceExact(
       ctx.fillStyle = getCachedPattern(ctx, 'surf_' + state.board.surface, surf);
       ctx.fillRect(visX, visY, visW, visH);
       const _sf = state.board.surface;
-      if (_sf === 'birthday' || _sf.startsWith('bday_') || _sf.startsWith('live_')) {
+      if (_sf === 'birthday' || _sf.startsWith('bday_') || _sf.startsWith('live_') || _sf.startsWith('exp_')) {
         renderDynamicLiveBoard(ctx, _sf, visX, visY, visW, visH, time);
       }
     }`,
@@ -2012,6 +2012,171 @@ engineJs = replaceExact(
         const tw = Math.pow(0.5 + 0.5 * Math.sin(t * (2.4 + kpRand01(i * 389) * 2.8) + i * 4.1), 2);
         const r = (4 + kpRand01(i * 409) * 8) * (0.45 + 0.65 * tw);
         drawSparkle4(sx, sy, r, (surf === 'bday_disco' && i % 2) ? bPal[i % bPal.length] : spkCol, tw * 0.85);
+      }
+    } else if (surf.startsWith('exp_')) {
+      // V6.6 World-Locked Explainer, Paper, Whiteboard, Chalkboard, Notebook & Editorial Boards
+      const cellHash = (cx, cy, k) => kpRand01((cx * 73856093) ^ (cy * 19349663) ^ (k * 83492791));
+
+      // Helper: world-locked non-repeating paper fibers & pulp flecks
+      const drawPaperFibers = (fiberCol, fleckCol, fiberCount, fleckCount, alpha) => {
+        const cell = 380;
+        const c0x = Math.floor(vx / cell) - 1, c1x = Math.ceil((vx + vw) / cell) + 1;
+        const c0y = Math.floor(vy / cell) - 1, c1y = Math.ceil((vy + vh) / cell) + 1;
+        ctx.save();
+        ctx.lineCap = 'round';
+        for (let cy = c0y; cy <= c1y; cy++) {
+          for (let cx = c0x; cx <= c1x; cx++) {
+            // Subtle organic tonal paper cloud per cell
+            const tx = (cx + cellHash(cx, cy, 1)) * cell;
+            const ty = (cy + cellHash(cx, cy, 2)) * cell;
+            const tr = 130 + cellHash(cx, cy, 3) * 180;
+            const tg = ctx.createRadialGradient(tx, ty, 6, tx, ty, tr);
+            tg.addColorStop(0, fiberCol);
+            tg.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.globalAlpha = alpha * 0.22;
+            ctx.fillStyle = tg;
+            ctx.beginPath(); ctx.arc(tx, ty, tr, 0, Math.PI * 2); ctx.fill();
+
+            // Fine organic fibers
+            ctx.strokeStyle = fiberCol;
+            ctx.lineWidth = 0.9;
+            ctx.globalAlpha = alpha;
+            for (let i = 0; i < fiberCount; i++) {
+              const fx = (cx + cellHash(cx, cy, 10 + i * 4)) * cell;
+              const fy = (cy + cellHash(cx, cy, 11 + i * 4)) * cell;
+              const len = 7 + cellHash(cx, cy, 12 + i * 4) * 18;
+              const ang = cellHash(cx, cy, 13 + i * 4) * Math.PI * 2;
+              ctx.beginPath();
+              ctx.moveTo(fx, fy);
+              ctx.quadraticCurveTo(fx + Math.cos(ang + 0.4) * len * 0.5, fy + Math.sin(ang + 0.4) * len * 0.5, fx + Math.cos(ang) * len, fy + Math.sin(ang) * len);
+              ctx.stroke();
+            }
+
+            // Tiny pulp specks
+            ctx.fillStyle = fleckCol;
+            ctx.globalAlpha = alpha * 1.15;
+            for (let i = 0; i < fleckCount; i++) {
+              const px = (cx + cellHash(cx, cy, 80 + i * 3)) * cell;
+              const py = (cy + cellHash(cx, cy, 81 + i * 3)) * cell;
+              const pr = 0.7 + cellHash(cx, cy, 82 + i * 3) * 1.4;
+              ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+        }
+        ctx.restore();
+      };
+
+      if (surf === 'exp_whiteboard') {
+        // Soft glossy dry-erase studio sheen
+        const sheen = ctx.createLinearGradient(vx, vy, vx + vw, vy + vh);
+        sheen.addColorStop(0, 'rgba(255,255,255,0.55)');
+        sheen.addColorStop(0.45, 'rgba(226,232,240,0.12)');
+        sheen.addColorStop(0.65, 'rgba(255,255,255,0.42)');
+        sheen.addColorStop(1, 'rgba(203,213,225,0.22)');
+        ctx.fillStyle = sheen;
+        ctx.fillRect(vx, vy, vw, vh);
+        // Ultra-faint alignment micro-dots (world-locked 64px)
+        const step = 64;
+        const sx0 = Math.floor(vx / step) * step, sy0 = Math.floor(vy / step) * step;
+        ctx.fillStyle = 'rgba(148,163,184,0.28)';
+        for (let y = sy0; y <= vy + vh + step; y += step) {
+          for (let x = sx0; x <= vx + vw + step; x += step) {
+            ctx.fillRect(x - 1, y - 1, 2, 2);
+          }
+        }
+      } else if (surf === 'exp_chalkboard') {
+        // Organic non-repeating chalk eraser smudges (world-locked)
+        const cell = 420;
+        const c0x = Math.floor(vx / cell) - 1, c1x = Math.ceil((vx + vw) / cell) + 1;
+        const c0y = Math.floor(vy / cell) - 1, c1y = Math.ceil((vy + vh) / cell) + 1;
+        for (let cy = c0y; cy <= c1y; cy++) {
+          for (let cx = c0x; cx <= c1x; cx++) {
+            for (let k = 0; k < 3; k++) {
+              const sx = (cx + cellHash(cx, cy, k * 5 + 1)) * cell;
+              const sy = (cy + cellHash(cx, cy, k * 5 + 2)) * cell;
+              const sr = 90 + cellHash(cx, cy, k * 5 + 3) * 180;
+              const g = ctx.createRadialGradient(sx, sy, 8, sx, sy, sr);
+              g.addColorStop(0, 'rgba(235,245,238,0.065)');
+              g.addColorStop(1, 'rgba(0,0,0,0)');
+              ctx.fillStyle = g;
+              ctx.beginPath(); ctx.arc(sx, sy, sr, 0, Math.PI * 2); ctx.fill();
+            }
+          }
+        }
+        // Subtle drifting chalk dust motes
+        ctx.fillStyle = 'rgba(241,245,249,0.24)';
+        for (let i = 0; i < 42; i++) {
+          const dx = wrap(vx + kpRand01(i * 113 + 3) * vw + Math.sin(t * 0.6 + i) * 20, vx - 20, vw + 40);
+          const dy = wrap(vy + kpRand01(i * 139 + 7) * vh + t * (6 + kpRand01(i * 173) * 10), vy - 20, vh + 40);
+          ctx.beginPath(); ctx.arc(dx, dy, 0.9 + kpRand01(i * 197) * 1.6, 0, Math.PI * 2); ctx.fill();
+        }
+      } else if (surf === 'exp_paper') {
+        drawPaperFibers('rgba(160,138,104,0.34)', 'rgba(130,108,78,0.32)', 10, 12, 0.42);
+      } else if (surf === 'exp_notebook') {
+        drawPaperFibers('rgba(165,155,135,0.24)', 'rgba(140,130,115,0.22)', 6, 6, 0.30);
+        // World-locked college-ruled horizontal lines (44px)
+        const lineStep = 44;
+        const y0 = Math.floor(vy / lineStep) * lineStep;
+        ctx.strokeStyle = 'rgba(56,189,248,0.32)';
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        for (let y = y0; y <= vy + vh + lineStep; y += lineStep) {
+          ctx.moveTo(vx, y); ctx.lineTo(vx + vw, y);
+        }
+        ctx.stroke();
+        // Vertical red margin line at world x = 220 (plus subtle double rule)
+        if (vx <= 230 && vx + vw >= 210) {
+          ctx.strokeStyle = 'rgba(239,68,68,0.42)';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(220, vy); ctx.lineTo(220, vy + vh);
+          ctx.moveTo(226, vy); ctx.lineTo(226, vy + vh);
+          ctx.stroke();
+        }
+      } else if (surf === 'exp_graph') {
+        drawPaperFibers('rgba(100,130,155,0.16)', 'rgba(100,130,155,0.16)', 4, 4, 0.22);
+        // Minor grid (32px)
+        const minor = 32, major = 160;
+        const x0 = Math.floor(vx / minor) * minor, y0 = Math.floor(vy / minor) * minor;
+        ctx.strokeStyle = 'rgba(14,116,144,0.14)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        for (let x = x0; x <= vx + vw + minor; x += minor) { ctx.moveTo(x, vy); ctx.lineTo(x, vy + vh); }
+        for (let y = y0; y <= vy + vh + minor; y += minor) { ctx.moveTo(vx, y); ctx.lineTo(vx + vw, y); }
+        ctx.stroke();
+        // Major grid (160px)
+        const mx0 = Math.floor(vx / major) * major, my0 = Math.floor(vy / major) * major;
+        ctx.strokeStyle = 'rgba(14,116,144,0.30)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        for (let x = mx0; x <= vx + vw + major; x += major) { ctx.moveTo(x, vy); ctx.lineTo(x, vy + vh); }
+        for (let y = my0; y <= vy + vh + major; y += major) { ctx.moveTo(vx, y); ctx.lineTo(vx + vw, y); }
+        ctx.stroke();
+      } else if (surf === 'exp_dotgrid') {
+        drawPaperFibers('rgba(155,142,118,0.22)', 'rgba(140,126,102,0.22)', 6, 6, 0.28);
+        const step = 40;
+        const x0 = Math.floor(vx / step) * step, y0 = Math.floor(vy / step) * step;
+        ctx.fillStyle = 'rgba(100,116,139,0.36)';
+        for (let y = y0; y <= vy + vh + step; y += step) {
+          for (let x = x0; x <= vx + vw + step; x += step) {
+            ctx.beginPath(); ctx.arc(x, y, 1.85, 0, Math.PI * 2); ctx.fill();
+          }
+        }
+      } else if (surf === 'exp_kraft') {
+        drawPaperFibers('rgba(82,52,24,0.42)', 'rgba(58,36,16,0.44)', 16, 18, 0.50);
+        drawPaperFibers('rgba(245,222,185,0.32)', 'rgba(240,218,180,0.30)', 7, 8, 0.34);
+      } else if (surf === 'exp_newsprint') {
+        drawPaperFibers('rgba(90,82,68,0.32)', 'rgba(72,66,54,0.34)', 12, 16, 0.40);
+        // Subtle editorial column rules (every 360px)
+        const colW = 360;
+        const cx0 = Math.floor(vx / colW) * colW;
+        ctx.strokeStyle = 'rgba(71,65,56,0.16)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        for (let x = cx0; x <= vx + vw + colW; x += colW) {
+          ctx.moveTo(x, vy); ctx.lineTo(x, vy + vh);
+        }
+        ctx.stroke();
       }
     }
     ctx.restore();
@@ -4534,7 +4699,7 @@ function haptic(ms = 12) {
 (function initKinePlotParams() {
   const sp = new URLSearchParams(location.search);
   const pid = sp.get('projectId') || '';
-  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint', birthday: 'birthday', bday_gold: 'bday_gold', bday_pastel: 'bday_pastel', bday_neon: 'bday_neon', bday_floral: 'bday_floral', live_aurora: 'live_aurora', live_embers: 'live_embers', live_matrix: 'live_matrix', live_cosmos: 'live_cosmos', live_ocean: 'live_ocean', bday_fiesta: 'bday_fiesta', bday_sprinkles: 'bday_sprinkles', bday_carnival: 'bday_carnival', bday_fireworks: 'bday_fireworks', bday_rainbow: 'bday_rainbow', bday_disco: 'bday_disco' };
+  const surfaceMap = { cork: 'cork', noir: 'slate', kraft: 'parchment', editorial: 'parchment', cyber: 'blueprint', slate: 'slate', felt: 'felt', parchment: 'parchment', blueprint: 'blueprint', birthday: 'birthday', bday_gold: 'bday_gold', bday_pastel: 'bday_pastel', bday_neon: 'bday_neon', bday_floral: 'bday_floral', live_aurora: 'live_aurora', live_embers: 'live_embers', live_matrix: 'live_matrix', live_cosmos: 'live_cosmos', live_ocean: 'live_ocean', bday_fiesta: 'bday_fiesta', bday_sprinkles: 'bday_sprinkles', bday_carnival: 'bday_carnival', bday_fireworks: 'bday_fireworks', bday_rainbow: 'bday_rainbow', bday_disco: 'bday_disco', exp_whiteboard: 'exp_whiteboard', exp_chalkboard: 'exp_chalkboard', exp_paper: 'exp_paper', exp_notebook: 'exp_notebook', exp_graph: 'exp_graph', exp_dotgrid: 'exp_dotgrid', exp_kraft: 'exp_kraft', exp_newsprint: 'exp_newsprint' };
   window.__KP_PARAMS = {
     projectId: pid,
     title: sp.get('title') || 'KinePlot Board',
@@ -5024,6 +5189,14 @@ function kpEnhanceInspectorDOM() {
         { id: 'bday_fireworks', label: '🎆 Fireworks', bg: 'linear-gradient(135deg,#090b1a,#f59e0b 52%,#ef4444)' },
         { id: 'bday_rainbow', label: '🌈 Rainbow Pop', bg: 'linear-gradient(135deg,#ff5e7e,#feca57 48%,#48dbfb)' },
         { id: 'bday_disco', label: '✨ Disco Stars', bg: 'linear-gradient(135deg,#12081f,#ec4899 52%,#22d3ee)' },
+        { id: 'exp_whiteboard', label: '⬜ Whiteboard', bg: 'linear-gradient(135deg,#ffffff,#e2e8f0)' },
+        { id: 'exp_chalkboard', label: '🖍️ Chalkboard', bg: 'linear-gradient(135deg,#1f382c,#112119)' },
+        { id: 'exp_paper', label: '📄 Paper Board', bg: 'linear-gradient(135deg,#faf4e6,#e4d5b7)' },
+        { id: 'exp_notebook', label: '📓 Notebook', bg: 'repeating-linear-gradient(#faf9f5 0px,#faf9f5 6px,#93c5fd 6px,#93c5fd 7px)' },
+        { id: 'exp_graph', label: '📐 Graph Grid', bg: 'linear-gradient(135deg,#f0f9ff,#bae6fd)' },
+        { id: 'exp_dotgrid', label: '⚪ Dot Grid', bg: 'radial-gradient(#94a3b8 1px,#f6f3ec 1px) 0 0 / 8px 8px' },
+        { id: 'exp_kraft', label: '📦 Kraft Paper', bg: 'linear-gradient(135deg,#c7a274,#8f6b41)' },
+        { id: 'exp_newsprint', label: '📰 Newsprint', bg: 'linear-gradient(135deg,#f2ece0,#cfc4ae)' },
         { id: 'chroma', label: 'Chroma', bg: '#00b140' },
         { id: 'transparent', label: 'Alpha PNG', bg: 'repeating-conic-gradient(#2a2f3a 0% 25%, #171a22 0% 50%) 50% / 10px 10px' }
       ];
