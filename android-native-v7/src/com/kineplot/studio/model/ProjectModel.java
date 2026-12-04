@@ -1,5 +1,7 @@
 package com.kineplot.studio.model;
 
+import com.kineplot.studio.engine.MotionEngine;
+
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -10,6 +12,9 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 
+/**
+ * 100% Native KinePlot Studio 3D Project Model (v7.2.0 — Full Web App Feature Parity).
+ */
 public class ProjectModel {
 
     public static class CameraState {
@@ -20,11 +25,14 @@ public class ProjectModel {
         public float spinZ = 0f;
         public float yawY = 0f;
         public float pitchX = 0f;
+        public float fov = 55f;
+        public float dof = 0f;
 
         public CameraState copy() {
             CameraState c = new CameraState();
             c.posX = posX; c.posY = posY; c.depthZ = depthZ;
             c.zoom = zoom; c.spinZ = spinZ; c.yawY = yawY; c.pitchX = pitchX;
+            c.fov = fov; c.dof = dof;
             return c;
         }
     }
@@ -32,12 +40,14 @@ public class ProjectModel {
     public static class CameraKeyframe extends CameraState {
         public String id = UUID.randomUUID().toString().substring(0, 8);
         public float timeSec = 0f;
+        public String easing = "easeInOutCubic";
 
         public JSONObject toJson() throws JSONException {
             JSONObject o = new JSONObject();
-            o.put("id", id); o.put("timeSec", timeSec);
+            o.put("id", id); o.put("timeSec", timeSec); o.put("easing", easing);
             o.put("posX", posX); o.put("posY", posY); o.put("depthZ", depthZ);
             o.put("zoom", zoom); o.put("spinZ", spinZ); o.put("yawY", yawY); o.put("pitchX", pitchX);
+            o.put("fov", fov); o.put("dof", dof);
             return o;
         }
 
@@ -45,6 +55,7 @@ public class ProjectModel {
             CameraKeyframe k = new CameraKeyframe();
             k.id = o.optString("id", k.id);
             k.timeSec = (float) o.optDouble("timeSec", 0.0);
+            k.easing = o.optString("easing", "easeInOutCubic");
             k.posX = (float) o.optDouble("posX", 0.0);
             k.posY = (float) o.optDouble("posY", 0.0);
             k.depthZ = (float) o.optDouble("depthZ", 650.0);
@@ -52,18 +63,22 @@ public class ProjectModel {
             k.spinZ = (float) o.optDouble("spinZ", 0.0);
             k.yawY = (float) o.optDouble("yawY", 0.0);
             k.pitchX = (float) o.optDouble("pitchX", 0.0);
+            k.fov = (float) o.optDouble("fov", 55.0);
+            k.dof = (float) o.optDouble("dof", 0.0);
             return k;
         }
     }
 
     public static class ElementKeyframe {
         public float timeSec = 0f;
-        public float x, y, z, rotation, scale = 1f, opacity = 1f;
+        public float x, y, z, rotation, scale = 1f, opacity = 1f, tiltX = 0f, tiltY = 0f;
+        public String easing = "easeInOutCubic";
 
         public JSONObject toJson() throws JSONException {
             JSONObject o = new JSONObject();
             o.put("timeSec", timeSec); o.put("x", x); o.put("y", y); o.put("z", z);
             o.put("rotation", rotation); o.put("scale", scale); o.put("opacity", opacity);
+            o.put("tiltX", tiltX); o.put("tiltY", tiltY); o.put("easing", easing);
             return o;
         }
 
@@ -76,6 +91,9 @@ public class ProjectModel {
             k.rotation = (float) o.optDouble("rotation", 0.0);
             k.scale = (float) o.optDouble("scale", 1.0);
             k.opacity = (float) o.optDouble("opacity", 1.0);
+            k.tiltX = (float) o.optDouble("tiltX", 0.0);
+            k.tiltY = (float) o.optDouble("tiltY", 0.0);
+            k.easing = o.optString("easing", "easeInOutCubic");
             return k;
         }
     }
@@ -83,17 +101,40 @@ public class ProjectModel {
     public static class AudioClip {
         public String id = "aud_" + UUID.randomUUID().toString().substring(0, 8);
         public String title = "Voiceover";
+        public String trackType = "vo"; // "vo" or "music"
         public String uri = "";
         public float startSec = 0f;
         public float endSec = 10f;
+        public float sourceOffset = 0f;
         public float volume = 1f;
+        public float speed = 1f;
+        public float fadeInSec = 0f;
+        public float fadeOutSec = 0f;
         public boolean muted = false;
+        public boolean solo = false;
+        public boolean loop = false;
+        public boolean autoDuck = true;
+        public float duckAmount = 0.65f; // ducks music down by 65% during VO
+        public String eqPreset = "flat"; // flat, vocalDock, warmCinema, muffled, vintage, bassBoost
+
+        public AudioClip copy() {
+            AudioClip a = new AudioClip();
+            a.title = title; a.trackType = trackType; a.uri = uri;
+            a.startSec = startSec; a.endSec = endSec; a.sourceOffset = sourceOffset;
+            a.volume = volume; a.speed = speed; a.fadeInSec = fadeInSec; a.fadeOutSec = fadeOutSec;
+            a.muted = muted; a.solo = solo; a.loop = loop;
+            a.autoDuck = autoDuck; a.duckAmount = duckAmount; a.eqPreset = eqPreset;
+            return a;
+        }
 
         public JSONObject toJson() throws JSONException {
             JSONObject o = new JSONObject();
-            o.put("id", id); o.put("title", title); o.put("uri", uri);
-            o.put("startSec", startSec); o.put("endSec", endSec);
-            o.put("volume", volume); o.put("muted", muted);
+            o.put("id", id); o.put("title", title); o.put("trackType", trackType); o.put("uri", uri);
+            o.put("startSec", startSec); o.put("endSec", endSec); o.put("sourceOffset", sourceOffset);
+            o.put("volume", volume); o.put("speed", speed);
+            o.put("fadeInSec", fadeInSec); o.put("fadeOutSec", fadeOutSec);
+            o.put("muted", muted); o.put("solo", solo); o.put("loop", loop);
+            o.put("autoDuck", autoDuck); o.put("duckAmount", duckAmount); o.put("eqPreset", eqPreset);
             return o;
         }
 
@@ -101,11 +142,21 @@ public class ProjectModel {
             AudioClip a = new AudioClip();
             a.id = o.optString("id", a.id);
             a.title = o.optString("title", "Audio");
+            a.trackType = o.optString("trackType", "vo");
             a.uri = o.optString("uri", "");
             a.startSec = (float) o.optDouble("startSec", 0.0);
             a.endSec = (float) o.optDouble("endSec", 10.0);
+            a.sourceOffset = (float) o.optDouble("sourceOffset", 0.0);
             a.volume = (float) o.optDouble("volume", 1.0);
+            a.speed = (float) o.optDouble("speed", 1.0);
+            a.fadeInSec = (float) o.optDouble("fadeInSec", 0.0);
+            a.fadeOutSec = (float) o.optDouble("fadeOutSec", 0.0);
             a.muted = o.optBoolean("muted", false);
+            a.solo = o.optBoolean("solo", false);
+            a.loop = o.optBoolean("loop", false);
+            a.autoDuck = o.optBoolean("autoDuck", true);
+            a.duckAmount = (float) o.optDouble("duckAmount", 0.65);
+            a.eqPreset = o.optString("eqPreset", "flat");
             return a;
         }
     }
@@ -113,10 +164,11 @@ public class ProjectModel {
     public static class TimelineMarker {
         public float timeSec = 0f;
         public String label = "Beat";
+        public int color = 0xFFFBBF24;
 
         public JSONObject toJson() throws JSONException {
             JSONObject o = new JSONObject();
-            o.put("timeSec", timeSec); o.put("label", label);
+            o.put("timeSec", timeSec); o.put("label", label); o.put("color", color);
             return o;
         }
 
@@ -124,16 +176,18 @@ public class ProjectModel {
             TimelineMarker m = new TimelineMarker();
             m.timeSec = (float) o.optDouble("timeSec", 0.0);
             m.label = o.optString("label", "Beat");
+            m.color = o.optInt("color", 0xFFFBBF24);
             return m;
         }
     }
 
     public static class BoardElement {
         public String id = "el_" + UUID.randomUUID().toString().substring(0, 8);
-        // polaroid, sticky, dossier, audio_card, radar, marker_circle, stamp, highlighter, newspaper, arrow, image, video, text
+        // polaroid, image, video, suspect, dossier, newspaper, sticky, stamp, audio_card/wiretap, radar/map, marker_circle/marker, highlighter, arrow, text, shape3d, connector
         public String type = "sticky";
         public String title = "NEW NOTE";
         public String body = "Investigation detail...";
+        public String subtitle = "";
         public float x = 0f;
         public float y = 0f;
         public float z = 0f;
@@ -142,126 +196,157 @@ public class ProjectModel {
         public float rotation = 0f;
         public float tiltX = 0f;
         public float tiltY = 0f;
+        public float scale = 1f;
+        public float skewX = 0f;
         public float opacity = 1f;
         public float startSec = 0f;
         public float endSec = 12f;
-        public String inAnim = "pop";   // none, fade, pop, slide_up, slide_left, slam, zoom
-        public String outAnim = "none"; // none, fade, zoom
+
+        // Motion & Animations (18 In, 12 Out, 10 Loop, 14 Easing)
+        public String inAnim = "pop";
+        public String inEase = "easeOutExpo";
+        public String outAnim = "none";
         public float animDur = 0.45f;
-        public String trackLaneId = "";
-        public int layerOrder = 0;
+        public float exitDur = 0.40f;
+        public String loopAnim = "none";
+        public float loopSpeed = 1.0f;
+        public float loopIntensity = 1.0f;
+
+        // Attachments & Visual Styling (12 Pins/Tapes, 5 LUTs, 7 Blends)
+        public String pinStyle = "pushpin";
         public int accentColor = 0xFFE53935;
+        public int cardColor = 0;
+        public String badgeText = "";
+        public int badgeColor = 0xFFE5383B;
+        public String lut = "none"; // none, noir, sepia, cold, cctv
+        public float brightness = 1.0f;
+        public float contrast = 1.0f;
+        public float saturation = 1.0f;
+        public float blur = 0f;
+        public float glowBlur = 0f;
+        public int glowColor = 0xFF4CC2FF;
+        public String blendMode = "normal"; // normal, screen, multiply, overlay, lighter
+
+        // Media & Specialized Element Fields
         public String mediaUri = "";
         public float mediaTrimStart = 0f;
+        public String imgFit = "cover"; // contain, cover, fill
+        public float videoVolume = 1f;
+        public boolean videoMuted = false;
+        public boolean videoLoop = true;
+
+        // Dossier / Marker / 3D Shape / Text / Connector Properties
+        public boolean redacted = false;
+        public int highlightLine = -1;
+        public String markerShape = "circle"; // circle, underline, arrow, cross
+        public String shape3dType = "cube";
+        public String shape3dStyle = "solidWire";
+        public boolean shape3dWireframe = true;
+        public float spinX = 0.35f;
+        public float spinY = 0.65f;
+        public float spinZ = 0f;
+
+        public String textPreset = "netflix";
+        public String textAnim = "none";
+        public String textFont = "sans"; // sans, serif, mono
+        public String textAlign = "center"; // left, center, right
+        public float textSize = 32f;
+        public float textTracking = 0f;
+        public boolean textUppercase = false;
+        public boolean textBgEnabled = true;
+        public int textBgColor = 0xD80D111A;
+        public float textStrokeWidth = 0f;
+        public int textStrokeColor = 0xFF000000;
+        public float textSpeed = 1.0f;
+
+        public String connectorStyle = "arrow";
+        public boolean showMotionPath = false;
+
+        public String trackLaneId = "";
+        public int layerOrder = 0;
         public boolean visible = true;
         public boolean locked = false;
         public String groupId = "";
         public final List<ElementKeyframe> keyframes = new ArrayList<>();
 
         public void upsertKeyframe(float t) {
+            upsertKeyframe(t, "easeInOutCubic");
+        }
+
+        public void upsertKeyframe(float t, String easing) {
             for (ElementKeyframe k : keyframes) {
                 if (Math.abs(k.timeSec - t) < 0.12f) {
-                    k.x = x; k.y = y; k.z = z; k.rotation = rotation; k.scale = 1f; k.opacity = opacity;
+                    k.x = x; k.y = y; k.z = z; k.rotation = rotation; k.scale = scale; k.opacity = opacity;
+                    k.tiltX = tiltX; k.tiltY = tiltY;
+                    if (easing != null && !easing.isEmpty()) k.easing = easing;
                     return;
                 }
             }
             ElementKeyframe nk = new ElementKeyframe();
-            nk.timeSec = t; nk.x = x; nk.y = y; nk.z = z; nk.rotation = rotation; nk.scale = 1f; nk.opacity = opacity;
+            nk.timeSec = t; nk.x = x; nk.y = y; nk.z = z; nk.rotation = rotation; nk.scale = scale; nk.opacity = opacity;
+            nk.tiltX = tiltX; nk.tiltY = tiltY;
+            nk.easing = (easing == null || easing.isEmpty()) ? "easeInOutCubic" : easing;
             keyframes.add(nk);
             Collections.sort(keyframes, Comparator.comparingDouble(k -> k.timeSec));
         }
 
         public float[] evaluateTransform(float t) {
-            // returns [x, y, z, rot, scale, opacity]
-            float rx = x, ry = y, rz = z, rrot = rotation, rscale = 1f, rop = opacity;
-            if (!keyframes.isEmpty()) {
-                Collections.sort(keyframes, Comparator.comparingDouble(k -> k.timeSec));
-                if (t <= keyframes.get(0).timeSec) {
-                    ElementKeyframe k = keyframes.get(0);
-                    rx = k.x; ry = k.y; rz = k.z; rrot = k.rotation; rscale = k.scale; rop = k.opacity;
-                } else if (t >= keyframes.get(keyframes.size() - 1).timeSec) {
-                    ElementKeyframe k = keyframes.get(keyframes.size() - 1);
-                    rx = k.x; ry = k.y; rz = k.z; rrot = k.rotation; rscale = k.scale; rop = k.opacity;
-                } else {
-                    for (int i = 0; i < keyframes.size() - 1; i++) {
-                        ElementKeyframe a = keyframes.get(i), b = keyframes.get(i + 1);
-                        if (t >= a.timeSec && t <= b.timeSec) {
-                            float u = (t - a.timeSec) / Math.max(0.0001f, b.timeSec - a.timeSec);
-                            float e = u < 0.5f ? 4f * u * u * u : 1f - (float) Math.pow(-2f * u + 2f, 3) / 2f;
-                            rx = a.x + (b.x - a.x) * e;
-                            ry = a.y + (b.y - a.y) * e;
-                            rz = a.z + (b.z - a.z) * e;
-                            rrot = a.rotation + (b.rotation - a.rotation) * e;
-                            rscale = a.scale + (b.scale - a.scale) * e;
-                            rop = a.opacity + (b.opacity - a.opacity) * e;
-                            break;
-                        }
-                    }
-                }
-            }
-            // Apply In Animation
-            float d = Math.max(0.05f, animDur);
-            float localIn = t - startSec;
-            if (localIn >= 0f && localIn < d && !"none".equals(inAnim)) {
-                float u = Math.max(0f, Math.min(1f, localIn / d));
-                float easeOut = 1f - (1f - u) * (1f - u) * (1f - u);
-                if ("fade".equals(inAnim)) {
-                    rop *= easeOut;
-                } else if ("pop".equals(inAnim)) {
-                    float back = 1f + 1.4f * (float) Math.pow(u - 1f, 3) + 0.4f * (float) Math.pow(u - 1f, 2);
-                    rscale *= Math.max(0.05f, back);
-                    rop *= Math.min(1f, u * 2.5f);
-                } else if ("slide_up".equals(inAnim)) {
-                    ry += (1f - easeOut) * 140f;
-                    rop *= easeOut;
-                } else if ("slide_left".equals(inAnim)) {
-                    rx += (1f - easeOut) * 180f;
-                    rop *= easeOut;
-                } else if ("slam".equals(inAnim)) {
-                    rscale *= (2.2f - 1.2f * easeOut);
-                    rop *= Math.min(1f, u * 3f);
-                } else if ("zoom".equals(inAnim)) {
-                    rscale *= (0.35f + 0.65f * easeOut);
-                    rop *= easeOut;
-                }
-            }
-            // Apply Out Animation
-            float localOut = endSec - t;
-            if (localOut >= 0f && localOut < d && !"none".equals(outAnim)) {
-                float u = Math.max(0f, Math.min(1f, localOut / d));
-                if ("fade".equals(outAnim)) rop *= u;
-                else if ("zoom".equals(outAnim)) { rscale *= (0.4f + 0.6f * u); rop *= u; }
-            }
-            return new float[]{rx, ry, rz, rrot, rscale, Math.max(0f, Math.min(1f, rop))};
+            return MotionEngine.evaluateElementPose(this, t);
         }
 
         public BoardElement copy() {
             BoardElement b = new BoardElement();
             b.id = "el_" + UUID.randomUUID().toString().substring(0, 8);
-            b.type = type; b.title = title; b.body = body;
+            b.type = type; b.title = title; b.body = body; b.subtitle = subtitle;
             b.x = x; b.y = y; b.z = z;
             b.width = width; b.height = height; b.rotation = rotation;
-            b.tiltX = tiltX; b.tiltY = tiltY; b.opacity = opacity;
+            b.tiltX = tiltX; b.tiltY = tiltY; b.scale = scale; b.skewX = skewX; b.opacity = opacity;
             b.startSec = startSec; b.endSec = endSec;
-            b.inAnim = inAnim; b.outAnim = outAnim; b.animDur = animDur;
+            b.inAnim = inAnim; b.inEase = inEase; b.outAnim = outAnim; b.animDur = animDur; b.exitDur = exitDur;
+            b.loopAnim = loopAnim; b.loopSpeed = loopSpeed; b.loopIntensity = loopIntensity;
+            b.pinStyle = pinStyle; b.accentColor = accentColor; b.cardColor = cardColor;
+            b.badgeText = badgeText; b.badgeColor = badgeColor;
+            b.lut = lut; b.brightness = brightness; b.contrast = contrast; b.saturation = saturation;
+            b.blur = blur; b.glowBlur = glowBlur; b.glowColor = glowColor; b.blendMode = blendMode;
+            b.mediaUri = mediaUri; b.mediaTrimStart = mediaTrimStart; b.imgFit = imgFit;
+            b.videoVolume = videoVolume; b.videoMuted = videoMuted; b.videoLoop = videoLoop;
+            b.redacted = redacted; b.highlightLine = highlightLine; b.markerShape = markerShape;
+            b.shape3dType = shape3dType; b.shape3dStyle = shape3dStyle; b.shape3dWireframe = shape3dWireframe;
+            b.spinX = spinX; b.spinY = spinY; b.spinZ = spinZ;
+            b.textPreset = textPreset; b.textAnim = textAnim; b.textFont = textFont; b.textAlign = textAlign;
+            b.textSize = textSize; b.textTracking = textTracking; b.textUppercase = textUppercase;
+            b.textBgEnabled = textBgEnabled; b.textBgColor = textBgColor;
+            b.textStrokeWidth = textStrokeWidth; b.textStrokeColor = textStrokeColor; b.textSpeed = textSpeed;
+            b.connectorStyle = connectorStyle; b.showMotionPath = showMotionPath;
             b.trackLaneId = trackLaneId; b.layerOrder = layerOrder;
-            b.accentColor = accentColor; b.mediaUri = mediaUri;
-            b.mediaTrimStart = mediaTrimStart;
             b.visible = visible; b.locked = locked; b.groupId = groupId;
             return b;
         }
 
         public JSONObject toJson() throws JSONException {
             JSONObject o = new JSONObject();
-            o.put("id", id); o.put("type", type); o.put("title", title); o.put("body", body);
+            o.put("id", id); o.put("type", type); o.put("title", title); o.put("body", body); o.put("subtitle", subtitle);
             o.put("x", x); o.put("y", y); o.put("z", z);
             o.put("width", width); o.put("height", height); o.put("rotation", rotation);
-            o.put("tiltX", tiltX); o.put("tiltY", tiltY); o.put("opacity", opacity);
+            o.put("tiltX", tiltX); o.put("tiltY", tiltY); o.put("scale", scale); o.put("skewX", skewX); o.put("opacity", opacity);
             o.put("startSec", startSec); o.put("endSec", endSec);
-            o.put("inAnim", inAnim); o.put("outAnim", outAnim); o.put("animDur", animDur);
+            o.put("inAnim", inAnim); o.put("inEase", inEase); o.put("outAnim", outAnim); o.put("animDur", animDur); o.put("exitDur", exitDur);
+            o.put("loopAnim", loopAnim); o.put("loopSpeed", loopSpeed); o.put("loopIntensity", loopIntensity);
+            o.put("pinStyle", pinStyle); o.put("accentColor", accentColor); o.put("cardColor", cardColor);
+            o.put("badgeText", badgeText); o.put("badgeColor", badgeColor);
+            o.put("lut", lut); o.put("brightness", brightness); o.put("contrast", contrast); o.put("saturation", saturation);
+            o.put("blur", blur); o.put("glowBlur", glowBlur); o.put("glowColor", glowColor); o.put("blendMode", blendMode);
+            o.put("mediaUri", mediaUri); o.put("mediaTrimStart", mediaTrimStart); o.put("imgFit", imgFit);
+            o.put("videoVolume", videoVolume); o.put("videoMuted", videoMuted); o.put("videoLoop", videoLoop);
+            o.put("redacted", redacted); o.put("highlightLine", highlightLine); o.put("markerShape", markerShape);
+            o.put("shape3dType", shape3dType); o.put("shape3dStyle", shape3dStyle); o.put("shape3dWireframe", shape3dWireframe);
+            o.put("spinX", spinX); o.put("spinY", spinY); o.put("spinZ", spinZ);
+            o.put("textPreset", textPreset); o.put("textAnim", textAnim); o.put("textFont", textFont); o.put("textAlign", textAlign);
+            o.put("textSize", textSize); o.put("textTracking", textTracking); o.put("textUppercase", textUppercase);
+            o.put("textBgEnabled", textBgEnabled); o.put("textBgColor", textBgColor);
+            o.put("textStrokeWidth", textStrokeWidth); o.put("textStrokeColor", textStrokeColor); o.put("textSpeed", textSpeed);
+            o.put("connectorStyle", connectorStyle); o.put("showMotionPath", showMotionPath);
             o.put("trackLaneId", trackLaneId); o.put("layerOrder", layerOrder);
-            o.put("accentColor", accentColor); o.put("mediaUri", mediaUri);
-            o.put("mediaTrimStart", mediaTrimStart);
             o.put("visible", visible); o.put("locked", locked); o.put("groupId", groupId);
             JSONArray kfs = new JSONArray();
             for (ElementKeyframe k : keyframes) kfs.put(k.toJson());
@@ -275,6 +360,7 @@ public class ProjectModel {
             e.type = o.optString("type", "sticky");
             e.title = o.optString("title", "NOTE");
             e.body = o.optString("body", "");
+            e.subtitle = o.optString("subtitle", "");
             e.x = (float) o.optDouble("x", 0);
             e.y = (float) o.optDouble("y", 0);
             e.z = (float) o.optDouble("z", 0);
@@ -283,17 +369,63 @@ public class ProjectModel {
             e.rotation = (float) o.optDouble("rotation", 0);
             e.tiltX = (float) o.optDouble("tiltX", 0);
             e.tiltY = (float) o.optDouble("tiltY", 0);
+            e.scale = (float) o.optDouble("scale", 1.0);
+            e.skewX = (float) o.optDouble("skewX", 0.0);
             e.opacity = (float) o.optDouble("opacity", 1.0);
             e.startSec = (float) o.optDouble("startSec", 0);
             e.endSec = (float) o.optDouble("endSec", 12);
             e.inAnim = o.optString("inAnim", "pop");
+            e.inEase = o.optString("inEase", "easeOutExpo");
             e.outAnim = o.optString("outAnim", "none");
             e.animDur = (float) o.optDouble("animDur", 0.45);
-            e.trackLaneId = o.optString("trackLaneId", e.id);
-            e.layerOrder = o.optInt("layerOrder", 0);
+            e.exitDur = (float) o.optDouble("exitDur", 0.40);
+            e.loopAnim = o.optString("loopAnim", "none");
+            e.loopSpeed = (float) o.optDouble("loopSpeed", 1.0);
+            e.loopIntensity = (float) o.optDouble("loopIntensity", 1.0);
+            e.pinStyle = o.optString("pinStyle", "pushpin");
             e.accentColor = o.optInt("accentColor", 0xFFE53935);
+            e.cardColor = o.optInt("cardColor", 0);
+            e.badgeText = o.optString("badgeText", "");
+            e.badgeColor = o.optInt("badgeColor", 0xFFE5383B);
+            e.lut = o.optString("lut", "none");
+            e.brightness = (float) o.optDouble("brightness", 1.0);
+            e.contrast = (float) o.optDouble("contrast", 1.0);
+            e.saturation = (float) o.optDouble("saturation", 1.0);
+            e.blur = (float) o.optDouble("blur", 0.0);
+            e.glowBlur = (float) o.optDouble("glowBlur", 0.0);
+            e.glowColor = o.optInt("glowColor", 0xFF4CC2FF);
+            e.blendMode = o.optString("blendMode", "normal");
             e.mediaUri = o.optString("mediaUri", "");
             e.mediaTrimStart = (float) o.optDouble("mediaTrimStart", 0);
+            e.imgFit = o.optString("imgFit", "cover");
+            e.videoVolume = (float) o.optDouble("videoVolume", 1.0);
+            e.videoMuted = o.optBoolean("videoMuted", false);
+            e.videoLoop = o.optBoolean("videoLoop", true);
+            e.redacted = o.optBoolean("redacted", false);
+            e.highlightLine = o.optInt("highlightLine", -1);
+            e.markerShape = o.optString("markerShape", "circle");
+            e.shape3dType = o.optString("shape3dType", "cube");
+            e.shape3dStyle = o.optString("shape3dStyle", "solidWire");
+            e.shape3dWireframe = o.optBoolean("shape3dWireframe", true);
+            e.spinX = (float) o.optDouble("spinX", 0.35);
+            e.spinY = (float) o.optDouble("spinY", 0.65);
+            e.spinZ = (float) o.optDouble("spinZ", 0.0);
+            e.textPreset = o.optString("textPreset", "netflix");
+            e.textAnim = o.optString("textAnim", "none");
+            e.textFont = o.optString("textFont", "sans");
+            e.textAlign = o.optString("textAlign", "center");
+            e.textSize = (float) o.optDouble("textSize", 32.0);
+            e.textTracking = (float) o.optDouble("textTracking", 0.0);
+            e.textUppercase = o.optBoolean("textUppercase", false);
+            e.textBgEnabled = o.optBoolean("textBgEnabled", true);
+            e.textBgColor = o.optInt("textBgColor", 0xD80D111A);
+            e.textStrokeWidth = (float) o.optDouble("textStrokeWidth", 0.0);
+            e.textStrokeColor = o.optInt("textStrokeColor", 0xFF000000);
+            e.textSpeed = (float) o.optDouble("textSpeed", 1.0);
+            e.connectorStyle = o.optString("connectorStyle", "arrow");
+            e.showMotionPath = o.optBoolean("showMotionPath", false);
+            e.trackLaneId = o.optString("trackLaneId", e.id);
+            e.layerOrder = o.optInt("layerOrder", 0);
             e.visible = o.optBoolean("visible", true);
             e.locked = o.optBoolean("locked", false);
             e.groupId = o.optString("groupId", "");
@@ -315,11 +447,19 @@ public class ProjectModel {
         public String label = "";
         public int color = 0xFFE53935;
         public boolean dashed = false;
+        // 12 styles: yarn, arrow, doubleArrow, dashed, dashedArrow, dotted, neon, neonArrow, doubleLine, handDrawn, lightning, chain
+        public String style = "yarn";
+        public float width = 4.2f;
+        public float sag = 42f;
+        public boolean pulse = false;
+        public boolean showPins = true;
 
         public JSONObject toJson() throws JSONException {
             JSONObject o = new JSONObject();
             o.put("id", id); o.put("fromId", fromId); o.put("toId", toId);
             o.put("label", label); o.put("color", color); o.put("dashed", dashed);
+            o.put("style", style); o.put("width", width); o.put("sag", sag);
+            o.put("pulse", pulse); o.put("showPins", showPins);
             return o;
         }
 
@@ -331,6 +471,11 @@ public class ProjectModel {
             c.label = o.optString("label", "");
             c.color = o.optInt("color", 0xFFE53935);
             c.dashed = o.optBoolean("dashed", false);
+            c.style = o.optString("style", c.dashed ? "dashed" : "yarn");
+            c.width = (float) o.optDouble("width", 4.2);
+            c.sag = (float) o.optDouble("sag", 42.0);
+            c.pulse = o.optBoolean("pulse", false);
+            c.showPins = o.optBoolean("showPins", true);
             return c;
         }
     }
@@ -338,16 +483,32 @@ public class ProjectModel {
     public static class Project {
         public String id = "proj_" + System.currentTimeMillis();
         public String title = "Harbour Syndicate";
-        public String aspect = "16:9";
+        public String aspect = "16:9"; // 16:9, 9:16, 1:1, 21:9, 4:5
         public int resolution = 1080;
         public int fps = 30;
         public float durationSec = 14f;
         public boolean is3D = true;
-        public String boardStyle = "cork"; // cork, dark_grid, blueprint, chalkboard, slate, studio_black
+        public String boardStyle = "cork"; // ALL 31 surfaces!
         public float vignetteStrength = 0.72f;
         public float gridOpacity = 0.25f;
+        public boolean show3DGrid = false;
         public boolean filmGrain = true;
+        public float filmGrainStrength = 0.14f;
+        public float spotX = 0.50f;
+        public float spotY = 0.44f;
+        public float spotRadius = 0.65f;
+        public float spotIntensity = 0.35f;
+        public String colorGrade = "none"; // none, noir, tealOrange, coldCrime, vintage70s, cyber, highContrastBW, bleachBypass
+        public String letterbox = "0"; // 0, 2.39, 2, 1.85
+        public String particleType = "dust"; // dust, rain, embers, ash, matrix
+        public float particleDensity = 0f;
+        public float lightLeak = 0f;
+        public float chromaticAberration = 0f;
+        public float scanlines = 0f;
+        public float shadowDepth = 0.65f;
+        public boolean cctvHud = false;
         public String cameraShake = "subtle"; // none, subtle, handheld
+        public float sfxVolume = 0.85f;
         public long createdAt = System.currentTimeMillis();
         public long updatedAt = System.currentTimeMillis();
 
@@ -361,12 +522,26 @@ public class ProjectModel {
             if ("9:16".equals(aspect)) {
                 int w = Math.round(resHeight * 9f / 16f / 2f) * 2;
                 return new int[]{w, resHeight};
-            } else if ("21:9".equals(aspect)) { int w = Math.round(resHeight * 21f / 9f / 2f) * 2; return new int[]{w, resHeight}; } else if ("1:1".equals(aspect)) {
+            } else if ("21:9".equals(aspect)) {
+                int w = Math.round(resHeight * 21f / 9f / 2f) * 2;
+                return new int[]{w, resHeight};
+            } else if ("4:5".equals(aspect)) {
+                int w = Math.round(resHeight * 4f / 5f / 2f) * 2;
+                return new int[]{w, resHeight};
+            } else if ("1:1".equals(aspect)) {
                 return new int[]{resHeight, resHeight};
             } else {
                 int w = Math.round(resHeight * 16f / 9f / 2f) * 2;
                 return new int[]{w, resHeight};
             }
+        }
+
+        public float getAspectFloat() {
+            if ("9:16".equals(aspect)) return 9f / 16f;
+            if ("21:9".equals(aspect)) return 21f / 9f;
+            if ("4:5".equals(aspect)) return 4f / 5f;
+            if ("1:1".equals(aspect)) return 1f;
+            return 16f / 9f;
         }
 
         public CameraState evaluateCamera(float t) {
@@ -388,7 +563,7 @@ public class ProjectModel {
                             CameraKeyframe b = cameraKeyframes.get(i + 1);
                             if (t >= a.timeSec && t <= b.timeSec) {
                                 float u = (t - a.timeSec) / Math.max(0.0001f, b.timeSec - a.timeSec);
-                                float e = u < 0.5f ? 4f * u * u * u : 1f - (float) Math.pow(-2f * u + 2f, 3) / 2f;
+                                float e = MotionEngine.ease(b.easing, u);
                                 c = new CameraState();
                                 c.posX = a.posX + (b.posX - a.posX) * e;
                                 c.posY = a.posY + (b.posY - a.posY) * e;
@@ -397,13 +572,14 @@ public class ProjectModel {
                                 c.spinZ = a.spinZ + (b.spinZ - a.spinZ) * e;
                                 c.yawY = a.yawY + (b.yawY - a.yawY) * e;
                                 c.pitchX = a.pitchX + (b.pitchX - a.pitchX) * e;
+                                c.fov = a.fov + (b.fov - a.fov) * e;
+                                c.dof = a.dof + (b.dof - a.dof) * e;
                                 break;
                             }
                         }
                     }
                 }
             }
-            // Subtle organic camera handheld shake if enabled
             if ("subtle".equals(cameraShake) || "handheld".equals(cameraShake)) {
                 float amp = "handheld".equals(cameraShake) ? 5.5f : 1.8f;
                 c.posX += (float) Math.sin(t * 2.1f) * amp;
@@ -414,17 +590,25 @@ public class ProjectModel {
         }
 
         public void upsertCameraKeyframe(float timeSec, CameraState state) {
+            upsertCameraKeyframe(timeSec, state, "easeInOutCubic");
+        }
+
+        public void upsertCameraKeyframe(float timeSec, CameraState state, String easing) {
             for (CameraKeyframe k : cameraKeyframes) {
                 if (Math.abs(k.timeSec - timeSec) < 0.12f) {
                     k.posX = state.posX; k.posY = state.posY; k.depthZ = state.depthZ;
                     k.zoom = state.zoom; k.spinZ = state.spinZ; k.yawY = state.yawY; k.pitchX = state.pitchX;
+                    k.fov = state.fov; k.dof = state.dof;
+                    if (easing != null && !easing.isEmpty()) k.easing = easing;
                     return;
                 }
             }
             CameraKeyframe nk = new CameraKeyframe();
             nk.timeSec = timeSec;
+            nk.easing = (easing == null || easing.isEmpty()) ? "easeInOutCubic" : easing;
             nk.posX = state.posX; nk.posY = state.posY; nk.depthZ = state.depthZ;
             nk.zoom = state.zoom; nk.spinZ = state.spinZ; nk.yawY = state.yawY; nk.pitchX = state.pitchX;
+            nk.fov = state.fov; nk.dof = state.dof;
             cameraKeyframes.add(nk);
             Collections.sort(cameraKeyframes, Comparator.comparingDouble(k -> k.timeSec));
         }
@@ -435,7 +619,13 @@ public class ProjectModel {
             o.put("resolution", resolution); o.put("fps", fps); o.put("durationSec", durationSec);
             o.put("is3D", is3D); o.put("boardStyle", boardStyle);
             o.put("vignetteStrength", vignetteStrength); o.put("gridOpacity", gridOpacity);
-            o.put("filmGrain", filmGrain); o.put("cameraShake", cameraShake);
+            o.put("show3DGrid", show3DGrid); o.put("filmGrain", filmGrain); o.put("filmGrainStrength", filmGrainStrength);
+            o.put("spotX", spotX); o.put("spotY", spotY); o.put("spotRadius", spotRadius); o.put("spotIntensity", spotIntensity);
+            o.put("colorGrade", colorGrade); o.put("letterbox", letterbox);
+            o.put("particleType", particleType); o.put("particleDensity", particleDensity);
+            o.put("lightLeak", lightLeak); o.put("chromaticAberration", chromaticAberration);
+            o.put("scanlines", scanlines); o.put("shadowDepth", shadowDepth); o.put("cctvHud", cctvHud);
+            o.put("cameraShake", cameraShake); o.put("sfxVolume", sfxVolume);
             o.put("createdAt", createdAt); o.put("updatedAt", System.currentTimeMillis());
 
             JSONArray els = new JSONArray();
@@ -472,8 +662,24 @@ public class ProjectModel {
             p.boardStyle = o.optString("boardStyle", "cork");
             p.vignetteStrength = (float) o.optDouble("vignetteStrength", 0.72);
             p.gridOpacity = (float) o.optDouble("gridOpacity", 0.25);
+            p.show3DGrid = o.optBoolean("show3DGrid", false);
             p.filmGrain = o.optBoolean("filmGrain", true);
+            p.filmGrainStrength = (float) o.optDouble("filmGrainStrength", 0.14);
+            p.spotX = (float) o.optDouble("spotX", 0.50);
+            p.spotY = (float) o.optDouble("spotY", 0.44);
+            p.spotRadius = (float) o.optDouble("spotRadius", 0.65);
+            p.spotIntensity = (float) o.optDouble("spotIntensity", 0.35);
+            p.colorGrade = o.optString("colorGrade", "none");
+            p.letterbox = o.optString("letterbox", "0");
+            p.particleType = o.optString("particleType", "dust");
+            p.particleDensity = (float) o.optDouble("particleDensity", 0.0);
+            p.lightLeak = (float) o.optDouble("lightLeak", 0.0);
+            p.chromaticAberration = (float) o.optDouble("chromaticAberration", 0.0);
+            p.scanlines = (float) o.optDouble("scanlines", 0.0);
+            p.shadowDepth = (float) o.optDouble("shadowDepth", 0.65);
+            p.cctvHud = o.optBoolean("cctvHud", false);
             p.cameraShake = o.optString("cameraShake", "subtle");
+            p.sfxVolume = (float) o.optDouble("sfxVolume", 0.85);
             p.createdAt = o.optLong("createdAt", System.currentTimeMillis());
             p.updatedAt = o.optLong("updatedAt", System.currentTimeMillis());
 
@@ -490,6 +696,85 @@ public class ProjectModel {
             return p;
         }
 
+        // =========================================================================
+        // ALL 17+ WEB APP TEMPLATES (1:1 PARITY WITH studio.html & index.html!)
+        // =========================================================================
+        public static Project createTemplateByKey(String key) {
+            if (key == null) return createHarbourSyndicateTemplate();
+            switch (key) {
+                case "truecrime":
+                case "harbour": return createHarbourSyndicateTemplate();
+                case "heist": return createThemedTemplate("Follow The Money", "blueprint", "16:9", "tealOrange", "arrow", 0xFF4CC2FF, "SHELL CORP #1", "OFFSHORE TRUST", "CAYMAN VAULT $42M", "cube");
+                case "coldwar": return createThemedTemplate("Cold War Classified", "parchment", "16:9", "vintage70s", "dashed", 0xFFE5383B, "BERLIN STATION", "CIPHER KEY 1971", "EYES ONLY", "pushpin3d");
+                case "editorial": return createEditorialExplainerTemplate("Documentary Essay (Vox)", "editorial");
+                case "viral916": return createThemedTemplate("9:16 Viral Hook", "noir", "9:16", "noir", "neonArrow", 0xFFE5383B, "WAIT FOR IT...", "THE HIDDEN CLUE", "EXPOSED", "diamond");
+                case "fraud": return createThemedTemplate("Tech Fraud & Leak", "noir", "16:9", "coldCrime", "neon", 0xFF38BDF8, "WHISTLEBLOWER", "INTERNAL MEMO", "$1.4B SHORTFALL", "briefcase3d");
+                case "coldcase": return createThemedTemplate("Unsolved Cold Case", "chalkboard", "16:9", "bleachBypass", "yarn", 0xFFE5383B, "CASE #1989-B", "LAST KNOWN SIGNAL", "UNSOLVED", "magnifier3d");
+                case "cyber": {
+                    Project p = createThemedTemplate("Cyber Espionage Grid", "live_matrix", "16:9", "cyber", "neonArrow", 0xFF22C55E, "NODE 192.168.4.1", "ZERO-DAY PAYLOAD", "BREACH DETECTED", "icosahedron");
+                    p.particleType = "matrix"; p.particleDensity = 0.55f; p.cctvHud = true; p.scanlines = 0.25f;
+                    return p;
+                }
+                case "archive": return createThemedTemplate("1924 Historical Archive", "kraft", "16:9", "vintage70s", "doubleLine", 0xFFD97706, "ARCHIVE 1924", "EXPEDITION LOG", "DECLASSIFIED", "sphere");
+                case "monopoly": return createThemedTemplate("Corporate Power Web", "felt", "16:9", "tealOrange", "doubleArrow", 0xFFE9A84C, "HOLDING GROUP", "BOARD OVERLAP", "94% MARKET SHARE", "hexPrism");
+                case "showcase3d": {
+                    Project p = createThemedTemplate("3D Master Showcase", "live_aurora", "16:9", "none", "neon", 0xFF4CC2FF, "DNA EVIDENCE", "3D ORBITAL INTEL", "KINEPLOT 3D", "dnaHelix3d");
+                    p.durationSec = 10f; p.particleType = "dust"; p.particleDensity = 0.5f; p.show3DGrid = true;
+                    return p;
+                }
+                case "trailer": {
+                    Project p = createThemedTemplate("21:9 Cinema Trailer", "live_embers", "21:9", "tealOrange", "lightning", 0xFFE5383B, "CHAPTER ONE", "THE CONSPIRACY", "COMING SOON", "star3d");
+                    p.durationSec = 15f; p.letterbox = "2.39"; p.particleType = "embers"; p.particleDensity = 0.6f; p.lightLeak = 0.35f;
+                    return p;
+                }
+                case "birthday": return createBirthdayTemplate("Birthday Celebration 3D", "birthday", "16:9");
+                case "bday_gold": return createBirthdayTemplate("Royal Black & Gold Birthday", "bday_gold", "16:9");
+                case "bday_pastel": return createBirthdayTemplate("Pastel Dream Birthday", "bday_pastel", "16:9");
+                case "bday_neon": return createBirthdayTemplate("Neon Night Party", "bday_neon", "9:16");
+                case "bday_floral": return createBirthdayTemplate("Rose Gold Birthday Tribute", "bday_floral", "16:9");
+                case "whiteboard": return createEditorialExplainerTemplate("Whiteboard Studio Lecture", "exp_whiteboard");
+                case "chalkboard": return createEditorialExplainerTemplate("Classroom Chalkboard", "exp_chalkboard");
+                case "blank": return createBlankTemplate("Blank 3D Studio");
+                default: return createHarbourSyndicateTemplate();
+            }
+        }
+
+        private static Project createThemedTemplate(String title, String style, String aspect, String grade, String connStyle,
+                                                    int accent, String t1, String t2, String t3, String shape3d) {
+            Project p = new Project();
+            p.title = title; p.boardStyle = style; p.aspect = aspect; p.colorGrade = grade;
+            p.durationSec = 12f; p.is3D = true;
+
+            BoardElement e1 = new BoardElement();
+            e1.id = "tm_1"; e1.type = "suspect"; e1.title = t1; e1.body = "PRIMARY SUBJECT\nVerified intelligence dossier";
+            e1.x = -340; e1.y = -40; e1.width = 250; e1.height = 290; e1.rotation = -4f; e1.pinStyle = "tapeCorners";
+            e1.startSec = 0f; e1.endSec = 12f; e1.trackLaneId = "lane_1"; e1.layerOrder = 0; e1.accentColor = accent; e1.inAnim = "slideUp";
+
+            BoardElement e2 = new BoardElement();
+            e2.id = "tm_2"; e2.type = "dossier"; e2.title = t2; e2.body = "Source trace verified.\nCross-border signal logged.\nHigh priority review.";
+            e2.x = 20; e2.y = -110; e2.width = 300; e2.height = 235; e2.rotation = 2f; e2.pinStyle = "pushpin"; e2.highlightLine = 1;
+            e2.startSec = 1.0f; e2.endSec = 12f; e2.trackLaneId = "lane_2"; e2.layerOrder = 1; e2.accentColor = accent; e2.inAnim = "pop";
+
+            BoardElement e3 = new BoardElement();
+            e3.id = "tm_3"; e3.type = "shape3d"; e3.title = "3D OBJECT"; e3.shape3dType = shape3d; e3.shape3dStyle = "hologram";
+            e3.x = 360; e3.y = 40; e3.width = 220; e3.height = 220; e3.z = 60f;
+            e3.startSec = 1.8f; e3.endSec = 12f; e3.trackLaneId = "lane_3"; e3.layerOrder = 2; e3.accentColor = accent; e3.inAnim = "zoomIn"; e3.loopAnim = "float";
+
+            BoardElement e4 = new BoardElement();
+            e4.id = "tm_4"; e4.type = "text"; e4.title = t3; e4.textPreset = "netflix"; e4.textAnim = "trackingExpand";
+            e4.x = 20; e4.y = 170; e4.width = 420; e4.height = 95; e4.accentColor = accent;
+            e4.startSec = 2.6f; e4.endSec = 12f; e4.trackLaneId = "lane_4"; e4.layerOrder = 3; e4.inAnim = "fade";
+
+            p.elements.add(e1); p.elements.add(e2); p.elements.add(e3); p.elements.add(e4);
+
+            YarnConnection c1 = new YarnConnection(); c1.fromId = e1.id; c1.toId = e2.id; c1.label = "LINKED"; c1.color = accent; c1.style = connStyle; c1.pulse = true;
+            YarnConnection c2 = new YarnConnection(); c2.fromId = e2.id; c2.toId = e3.id; c2.label = "3D INTEL"; c2.color = 0xFF4CC2FF; c2.style = connStyle; c2.pulse = true;
+            p.connections.add(c1); p.connections.add(c2);
+
+            MotionEngine.autoChoreograph(p);
+            return p;
+        }
+
         public static Project createHarbourSyndicateTemplate() {
             Project p = new Project();
             p.title = "Harbour Syndicate";
@@ -498,31 +783,31 @@ public class ProjectModel {
 
             BoardElement e1 = new BoardElement();
             e1.id = "el_polaroid"; e1.type = "polaroid"; e1.title = "SUSPECT #04"; e1.body = "SPOTTED 02:14 AM";
-            e1.x = -460; e1.y = 40; e1.width = 250; e1.height = 290; e1.rotation = -4f;
+            e1.x = -460; e1.y = 40; e1.width = 250; e1.height = 290; e1.rotation = -4f; e1.pinStyle = "tapeCorners";
             e1.startSec = 0f; e1.endSec = 14f; e1.trackLaneId = "lane_1"; e1.layerOrder = 0; e1.accentColor = 0xFFD32F2F; e1.inAnim = "fade";
 
             BoardElement e2 = new BoardElement();
             e2.id = "el_sticky"; e2.type = "sticky"; e2.title = "NO ALIBI!!"; e2.body = "Check diplomatic\npassport log #317.\nPier 14 camera dark.";
-            e2.x = -210; e2.y = -170; e2.width = 250; e2.height = 220; e2.rotation = -6f;
+            e2.x = -210; e2.y = -170; e2.width = 250; e2.height = 220; e2.rotation = -6f; e2.pinStyle = "pushpin";
             e2.startSec = 0f; e2.endSec = 10.5f; e2.trackLaneId = "lane_2"; e2.layerOrder = 1; e2.accentColor = 0xFFFBC02D; e2.inAnim = "pop";
 
             BoardElement e3 = new BoardElement();
             e3.id = "el_audio"; e3.type = "audio_card"; e3.title = "BURNER CALL"; e3.body = "\"Switch the manifest. The plane leaves Zurich at dawn.\"";
-            e3.x = 60; e3.y = -40; e3.width = 330; e3.height = 195; e3.rotation = 2f;
-            e3.startSec = 1.0f; e3.endSec = 14f; e3.trackLaneId = "lane_3"; e3.layerOrder = 2; e3.accentColor = 0xFF1E88E5; e3.inAnim = "slide_up";
+            e3.x = 60; e3.y = -40; e3.width = 330; e3.height = 195; e3.rotation = 2f; e3.pinStyle = "tape";
+            e3.startSec = 1.0f; e3.endSec = 14f; e3.trackLaneId = "lane_3"; e3.layerOrder = 2; e3.accentColor = 0xFF1E88E5; e3.inAnim = "slideUp";
 
             BoardElement e4 = new BoardElement();
             e4.id = "el_dossier"; e4.type = "dossier"; e4.title = "OFFSHORE LEDGER #09"; e4.body = "Wire transfer $4.8M\nBeneficiary signature matches V.\nEncrypted key sent from Pier 14.";
-            e4.x = 420; e4.y = -210; e4.width = 310; e4.height = 250; e4.rotation = 3f;
+            e4.x = 420; e4.y = -210; e4.width = 310; e4.height = 250; e4.rotation = 3f; e4.highlightLine = 0; e4.pinStyle = "tapeRed";
             e4.startSec = 2.0f; e4.endSec = 14f; e4.trackLaneId = "lane_4"; e4.layerOrder = 3; e4.accentColor = 0xFFE53935; e4.inAnim = "pop";
 
             BoardElement e5 = new BoardElement();
             e5.id = "el_radar"; e5.type = "radar"; e5.title = "EXTRACTION POINT"; e5.body = "47.4582° N, 8.5555° E • FLIGHT PATH";
-            e5.x = 440; e5.y = 95; e5.width = 300; e5.height = 225; e5.rotation = -2f;
-            e5.startSec = 2.0f; e5.endSec = 12.0f; e5.trackLaneId = "lane_5"; e5.layerOrder = 4; e5.accentColor = 0xFF00ACC1; e5.inAnim = "zoom";
+            e5.x = 440; e5.y = 95; e5.width = 300; e5.height = 225; e5.rotation = -2f; e5.pinStyle = "pushpin";
+            e5.startSec = 2.0f; e5.endSec = 12.0f; e5.trackLaneId = "lane_5"; e5.layerOrder = 4; e5.accentColor = 0xFF00ACC1; e5.inAnim = "zoomIn";
 
             BoardElement e6 = new BoardElement();
-            e6.id = "el_marker"; e6.type = "marker_circle"; e6.title = "MARKER CIRCLE"; e6.body = "";
+            e6.id = "el_marker"; e6.type = "marker_circle"; e6.title = "MARKER CIRCLE"; e6.body = ""; e6.markerShape = "circle";
             e6.x = 60; e6.y = -40; e6.width = 365; e6.height = 225; e6.rotation = -3f;
             e6.startSec = 3.5f; e6.endSec = 14f; e6.trackLaneId = "lane_6"; e6.layerOrder = 5; e6.accentColor = 0xFFD50000; e6.inAnim = "none";
 
@@ -534,10 +819,10 @@ public class ProjectModel {
             p.elements.add(e1); p.elements.add(e2); p.elements.add(e3);
             p.elements.add(e4); p.elements.add(e5); p.elements.add(e6); p.elements.add(e7);
 
-            YarnConnection c1 = new YarnConnection(); c1.fromId = e1.id; c1.toId = e2.id; c1.label = "BURNER CALL"; c1.color = 0xFFFFCA28;
-            YarnConnection c2 = new YarnConnection(); c2.fromId = e2.id; c2.toId = e3.id; c2.label = "INSIDER ACCESS"; c2.color = 0xFFE53935;
-            YarnConnection c3 = new YarnConnection(); c3.fromId = e3.id; c3.toId = e5.id; c3.label = "FLIGHT PATH"; c3.color = 0xFFE53935;
-            YarnConnection c4 = new YarnConnection(); c4.fromId = e4.id; c4.toId = e5.id; c4.label = "SHELL VAULT"; c4.color = 0xFF29B6F6; c4.dashed = true;
+            YarnConnection c1 = new YarnConnection(); c1.fromId = e1.id; c1.toId = e2.id; c1.label = "BURNER CALL"; c1.color = 0xFFFFCA28; c1.style = "yarn";
+            YarnConnection c2 = new YarnConnection(); c2.fromId = e2.id; c2.toId = e3.id; c2.label = "INSIDER ACCESS"; c2.color = 0xFFE53935; c2.style = "yarn";
+            YarnConnection c3 = new YarnConnection(); c3.fromId = e3.id; c3.toId = e5.id; c3.label = "FLIGHT PATH"; c3.color = 0xFFE53935; c3.style = "arrow";
+            YarnConnection c4 = new YarnConnection(); c4.fromId = e4.id; c4.toId = e5.id; c4.label = "SHELL VAULT"; c4.color = 0xFF29B6F6; c4.dashed = true; c4.style = "dashedArrow";
             p.connections.add(c1); p.connections.add(c2); p.connections.add(c3); p.connections.add(c4);
 
             CameraKeyframe k0 = new CameraKeyframe(); k0.timeSec = 0f; k0.posX = -180; k0.posY = -40; k0.zoom = 1.05f; k0.yawY = -6f; k0.spinZ = -1f;
@@ -564,22 +849,22 @@ public class ProjectModel {
 
             BoardElement e1 = new BoardElement();
             e1.id = "bd_mem1"; e1.type = "polaroid"; e1.title = "BEST MEMORIES"; e1.body = "HAPPY BIRTHDAY!";
-            e1.x = -340; e1.y = -20; e1.width = 250; e1.height = 290; e1.rotation = -6f;
-            e1.startSec = 0f; e1.endSec = 14f; e1.trackLaneId = "lane_1"; e1.layerOrder = 0; e1.accentColor = 0xFFE91E63; e1.inAnim = "pop";
+            e1.x = -340; e1.y = -20; e1.width = 250; e1.height = 290; e1.rotation = -6f; e1.pinStyle = "tapeCorners";
+            e1.startSec = 0f; e1.endSec = 14f; e1.trackLaneId = "lane_1"; e1.layerOrder = 0; e1.accentColor = 0xFFE91E63; e1.inAnim = "pop"; e1.loopAnim = "float";
 
             BoardElement e2 = new BoardElement();
             e2.id = "bd_wish"; e2.type = "sticky"; e2.title = "MAKE A WISH!"; e2.body = "Wishing you endless\njoy, magic & unforgettable\nadventures ahead!";
-            e2.x = 10; e2.y = -50; e2.width = 270; e2.height = 220; e2.rotation = 2f;
-            e2.startSec = 0.6f; e2.endSec = 14f; e2.trackLaneId = "lane_2"; e2.layerOrder = 1; e2.accentColor = 0xFFFFD54F; e2.inAnim = "slide_up";
+            e2.x = 10; e2.y = -50; e2.width = 270; e2.height = 220; e2.rotation = 2f; e2.pinStyle = "pushpin";
+            e2.startSec = 0.6f; e2.endSec = 14f; e2.trackLaneId = "lane_2"; e2.layerOrder = 1; e2.accentColor = 0xFFFFD54F; e2.inAnim = "slideUp";
 
             BoardElement e3 = new BoardElement();
             e3.id = "bd_mem2"; e3.type = "polaroid"; e3.title = "CHEERS TO YOU"; e3.body = "CELEBRATION NIGHT";
-            e3.x = 360; e3.y = 30; e3.width = 250; e3.height = 290; e3.rotation = 5f;
+            e3.x = 360; e3.y = 30; e3.width = 250; e3.height = 290; e3.rotation = 5f; e3.pinStyle = "tapeCorners";
             e3.startSec = 1.4f; e3.endSec = 14f; e3.trackLaneId = "lane_3"; e3.layerOrder = 2; e3.accentColor = 0xFFFFB300; e3.inAnim = "pop";
 
             p.elements.add(e1); p.elements.add(e2); p.elements.add(e3);
-            YarnConnection c1 = new YarnConnection(); c1.fromId = e1.id; c1.toId = e2.id; c1.label = "GOLDEN MOMENTS"; c1.color = 0xFFFFD54F;
-            YarnConnection c2 = new YarnConnection(); c2.fromId = e2.id; c2.toId = e3.id; c2.label = "CELEBRATE"; c2.color = 0xFFF48FB1;
+            YarnConnection c1 = new YarnConnection(); c1.fromId = e1.id; c1.toId = e2.id; c1.label = "GOLDEN MOMENTS"; c1.color = 0xFFFFD54F; c1.style = "neon";
+            YarnConnection c2 = new YarnConnection(); c2.fromId = e2.id; c2.toId = e3.id; c2.label = "CELEBRATE"; c2.color = 0xFFF48FB1; c2.style = "neon";
             p.connections.add(c1); p.connections.add(c2);
 
             CameraKeyframe k0 = new CameraKeyframe(); k0.timeSec = 0f; k0.posX = -260; k0.posY = -10; k0.zoom = 1.15f; k0.yawY = -5f;
@@ -597,21 +882,21 @@ public class ProjectModel {
 
             BoardElement e1 = new BoardElement();
             e1.id = "ed_news"; e1.type = "newspaper"; e1.title = "SPECIAL REPORT"; e1.body = "Global supply chain shifts revealed in newly published economic audit.";
-            e1.x = -290; e1.y = -30; e1.width = 330; e1.height = 240; e1.rotation = -2f;
-            e1.startSec = 0f; e1.endSec = 14f; e1.trackLaneId = "lane_1"; e1.layerOrder = 0; e1.inAnim = "slide_up";
+            e1.x = -290; e1.y = -30; e1.width = 330; e1.height = 240; e1.rotation = -2f; e1.pinStyle = "tape";
+            e1.startSec = 0f; e1.endSec = 14f; e1.trackLaneId = "lane_1"; e1.layerOrder = 0; e1.inAnim = "slideUp";
 
             BoardElement e2 = new BoardElement();
             e2.id = "ed_doc"; e2.type = "dossier"; e2.title = "KEY FINDING #01"; e2.body = "1. Primary metric rose +42% YoY\n2. Infrastructure scaled across 14 hubs\n3. Verified from official dataset.";
-            e2.x = 240; e2.y = 20; e2.width = 320; e2.height = 245; e2.rotation = 2f;
+            e2.x = 240; e2.y = 20; e2.width = 320; e2.height = 245; e2.rotation = 2f; e2.highlightLine = 0; e2.pinStyle = "tapeDouble";
             e2.startSec = 1.5f; e2.endSec = 14f; e2.trackLaneId = "lane_2"; e2.layerOrder = 1; e2.inAnim = "pop";
 
             BoardElement e3 = new BoardElement();
-            e3.id = "ed_circle"; e3.type = "marker_circle"; e3.title = "HIGHLIGHT"; e3.body = "";
+            e3.id = "ed_circle"; e3.type = "marker_circle"; e3.title = "HIGHLIGHT"; e3.body = ""; e3.markerShape = "circle";
             e3.x = 240; e3.y = 20; e3.width = 350; e3.height = 265; e3.rotation = -1f;
             e3.startSec = 3.2f; e3.endSec = 14f; e3.trackLaneId = "lane_3"; e3.layerOrder = 2; e3.accentColor = 0xFFE5383B;
 
             p.elements.add(e1); p.elements.add(e2); p.elements.add(e3);
-            YarnConnection c1 = new YarnConnection(); c1.fromId = e1.id; c1.toId = e2.id; c1.label = "CAUSAL LINK"; c1.color = 0xFFE5383B;
+            YarnConnection c1 = new YarnConnection(); c1.fromId = e1.id; c1.toId = e2.id; c1.label = "CAUSAL LINK"; c1.color = 0xFFE5383B; c1.style = "arrow";
             p.connections.add(c1);
 
             CameraKeyframe k0 = new CameraKeyframe(); k0.timeSec = 0f; k0.posX = -220; k0.posY = -20; k0.zoom = 1.15f;

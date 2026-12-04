@@ -77,19 +77,26 @@ public class HubActivity extends Activity {
     private final LinearLayout[] navCells = new LinearLayout[4];
     private final String[] tabKeys = {"home", "templates", "projects", "settings"};
 
-    // 12 Stitch Templates Catalog: {Title, Subtitle, BoardStyle, Aspect, Category, TypeKey, Tags}
+    // ALL 18 Web App Templates Catalog: {Title, Subtitle, BoardStyle, Aspect, Category, TypeKey, Tags}
     private static final String[][] TEMPLATES = {
             {"Birthday Celebration 3D", "Velvet bokeh orbs, confetti ribbons & golden polaroid threads", "birthday", "16:9", "Birthday", "birthday", "3D STUDIO · 16:9 · BIRTHDAY"},
-            {"Harbour Syndicate", "True Crime corkboard with 7 layers, red yarn & 4 camera KFs", "cork", "16:9", "True Crime", "harbour", "3D STUDIO · 16:9 · TRUE CRIME"},
-            {"Royal Black & Gold Birthday", "Luxury black & gold bokeh gala with warm celebratory notes", "bday_gold", "16:9", "Birthday", "birthday", "3D STUDIO · 16:9 · GALA"},
-            {"Pastel Dream Birthday", "Soft pastel celebration board with airy ribbons & memories", "bday_pastel", "16:9", "Birthday", "birthday", "3D STUDIO · 16:9 · PASTEL"},
-            {"Neon Night Party", "Electric magenta & cyan neon party board for vertical Reels", "bday_neon", "9:16", "9:16", "birthday", "3D STUDIO · 9:16 · NEON"},
-            {"Rose Gold Birthday Tribute", "Botanical rose-gold memory board with glowing silk threads", "bday_floral", "16:9", "Birthday", "birthday", "3D STUDIO · 16:9 · TRIBUTE"},
-            {"Offshore Blueprint", "Financial investigation schematic on architectural blueprint", "blueprint", "16:9", "True Crime", "harbour", "3D STUDIO · 16:9 · FINANCE"},
-            {"Editorial Paper Explainer", "Warm sunlit paper grid for documentary & news explainers", "editorial", "16:9", "Editorial", "editorial", "3D STUDIO · 16:9 · EDITORIAL"},
-            {"Whiteboard Studio Lecture", "Clean studio whiteboard with marker highlights & causal links", "whiteboard", "16:9", "Editorial", "editorial", "3D STUDIO · 16:9 · WHITEBOARD"},
-            {"Cold Case Chalkboard", "Classroom & investigation chalkboard with timeline highlights", "chalkboard", "16:9", "True Crime", "editorial", "3D STUDIO · 16:9 · CHALKBOARD"},
-            {"Missing Vault — Reels 9:16", "Vertical Reels & Shorts 3D documentary investigation board", "noir", "9:16", "9:16", "harbour", "3D STUDIO · 9:16 · REELS"},
+            {"True Crime Conspiracy", "Classic corkboard with 7 layers, red yarn & 4 camera KFs", "cork", "16:9", "True Crime", "truecrime", "3D STUDIO · 16:9 · TRUE CRIME"},
+            {"Follow The Money (Heist)", "Financial investigation schematic on architectural blueprint", "blueprint", "16:9", "True Crime", "heist", "3D STUDIO · 16:9 · HEIST"},
+            {"Cold War Classified Dossier", "Aged parchment archive with cipher keys & dashed intel links", "parchment", "16:9", "True Crime", "coldwar", "3D STUDIO · 16:9 · ARCHIVE"},
+            {"Documentary Essay (Vox)", "Warm editorial newsprint for documentary & explainer videos", "exp_newsprint", "16:9", "Editorial", "editorial", "3D STUDIO · 16:9 · EDITORIAL"},
+            {"9:16 Viral Hook (Reels)", "Vertical Reels & Shorts 3D documentary investigation hook", "noir", "9:16", "9:16", "viral916", "3D STUDIO · 9:16 · REELS"},
+            {"Tech Fraud & Leak", "Whistleblower dossier, cold crime LUT & 3D evidence briefcase", "noir", "16:9", "True Crime", "fraud", "3D STUDIO · 16:9 · TECH FRAUD"},
+            {"Unsolved Cold Case", "Chalkboard investigation with bleach bypass grade & 3D lens", "exp_chalkboard", "16:9", "True Crime", "coldcase", "3D STUDIO · 16:9 · COLD CASE"},
+            {"Cyber Espionage Grid", "Live Matrix data rain, CCTV HUD, scanlines & 3D icosahedron", "live_matrix", "16:9", "True Crime", "cyber", "3D STUDIO · 16:9 · CYBER"},
+            {"1924 Historical Archive", "Vintage kraft paper with 70s archive color grade & 3D globe", "exp_kraft", "16:9", "Editorial", "archive", "3D STUDIO · 16:9 · HISTORY"},
+            {"Corporate Power Web", "Tactical command felt board with two-way power web arrows", "felt", "16:9", "Editorial", "monopoly", "3D STUDIO · 16:9 · POWER WEB"},
+            {"3D Master Showcase", "Northern Aurora live board with 3D DNA helix & orbital dust", "live_aurora", "16:9", "Editorial", "showcase3d", "3D STUDIO · 16:9 · ALL-FX"},
+            {"21:9 Cinema Trailer", "Widescreen 2.39:1 letterbox, rising embers & warm light leak", "live_embers", "21:9", "Editorial", "trailer", "3D STUDIO · 21:9 · TRAILER"},
+            {"Royal Black & Gold Birthday", "Luxury black & gold bokeh gala with warm celebratory notes", "bday_gold", "16:9", "Birthday", "bday_gold", "3D STUDIO · 16:9 · GALA"},
+            {"Pastel Dream Birthday", "Soft pastel celebration board with airy ribbons & memories", "bday_pastel", "16:9", "Birthday", "bday_pastel", "3D STUDIO · 16:9 · PASTEL"},
+            {"Neon Night Party (9:16)", "Electric magenta & cyan neon party board for vertical Reels", "bday_neon", "9:16", "9:16", "bday_neon", "3D STUDIO · 9:16 · NEON"},
+            {"Rose Gold Birthday Tribute", "Botanical rose-gold memory board with glowing silk threads", "bday_floral", "16:9", "Birthday", "bday_floral", "3D STUDIO · 16:9 · TRIBUTE"},
+            {"Whiteboard Studio Lecture", "Clean studio whiteboard with marker highlights & causal links", "exp_whiteboard", "16:9", "Editorial", "whiteboard", "3D STUDIO · 16:9 · WHITEBOARD"},
             {"Blank 3D Studio", "Clean Obsidian Noir Slate board to start from scratch", "noir", "16:9", "Editorial", "blank", "3D STUDIO · 16:9 · BLANK"},
     };
 
@@ -570,7 +577,7 @@ public class HubActivity extends Activity {
         ftH.setTypeface(KinePlotTheme.display(this));
         ftH.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView all12 = new TextView(this);
-        all12.setText("All 12 →"); all12.setTextColor(P.txt1); all12.setTextSize(12f);
+        all12.setText("All 19 →"); all12.setTextColor(P.txt1); all12.setTextSize(12f);
         all12.setTypeface(KinePlotTheme.bodyBold(this));
         all12.setOnClickListener(v -> switchTab("templates"));
         ftRow.addView(ftH); ftRow.addView(all12);
@@ -591,7 +598,7 @@ public class HubActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
 
         EditText searchEt = new EditText(this);
-        searchEt.setHint("Search 12 animated templates...");
+        searchEt.setHint("Search 19 animated templates...");
         searchEt.setTextColor(P.txt0); searchEt.setHintTextColor(P.txt2); searchEt.setTextSize(13f);
         searchEt.setTypeface(KinePlotTheme.body(this));
         searchEt.setSingleLine(true);
@@ -603,8 +610,8 @@ public class HubActivity extends Activity {
         catScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout catRow = new LinearLayout(this);
         catRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] cats = {"All (12)", "Birthday", "True Crime", "Editorial", "9:16"};
-        final String[] activeCat = {"All (12)"};
+        String[] cats = {"All (19)", "Birthday", "True Crime", "Editorial", "9:16"};
+        final String[] activeCat = {"All (19)"};
         TextView[] catChips = new TextView[cats.length];
 
         LinearLayout listWrap = new LinearLayout(this);
@@ -614,7 +621,7 @@ public class HubActivity extends Activity {
             listWrap.removeAllViews();
             String q = searchEt.getText().toString().trim().toLowerCase(Locale.US);
             for (String[] t : TEMPLATES) {
-                if (!"All (12)".equals(activeCat[0]) && !activeCat[0].equals(t[4])) continue;
+                if (!"All (19)".equals(activeCat[0]) && !activeCat[0].equals(t[4])) continue;
                 if (!q.isEmpty() && !t[0].toLowerCase(Locale.US).contains(q) && !t[1].toLowerCase(Locale.US).contains(q)) continue;
                 listWrap.addView(buildTemplateCard(t), lpFullBottom(10));
             }
@@ -648,11 +655,7 @@ public class HubActivity extends Activity {
     }
 
     private ProjectModel.Project instantiateTemplate(String[] t) {
-        ProjectModel.Project p;
-        if ("birthday".equals(t[5])) p = ProjectModel.Project.createBirthdayTemplate(t[0], t[2], t[3]);
-        else if ("editorial".equals(t[5])) p = ProjectModel.Project.createEditorialExplainerTemplate(t[0], t[2]);
-        else if ("blank".equals(t[5])) p = ProjectModel.Project.createBlankTemplate(t[0]);
-        else p = ProjectModel.Project.createHarbourSyndicateTemplate();
+        ProjectModel.Project p = ProjectModel.Project.createTemplateByKey(t[5]);
         p.title = t[0]; p.boardStyle = t[2]; p.aspect = t[3];
         p.resolution = AppSettings.getDefaultRes(this);
         p.fps = AppSettings.getDefaultFps(this);
@@ -901,7 +904,7 @@ public class HubActivity extends Activity {
         LinearLayout hwCard = new LinearLayout(this);
         hwCard.setOrientation(LinearLayout.VERTICAL); hwCard.setPadding(d(14), d(12), d(14), d(12));
         hwCard.setBackground(KinePlotTheme.roundBg(P.surf1, P.border, 14, dp));
-        TextView hwK = new TextView(this); hwK.setText("NATIVE HARDWARE ENGINE · v7.1.0"); hwK.setTextColor(KinePlotTheme.CYAN); hwK.setTextSize(10f); hwK.setTypeface(KinePlotTheme.mono(this));
+        TextView hwK = new TextView(this); hwK.setText("NATIVE HARDWARE ENGINE · v7.2.0"); hwK.setTextColor(KinePlotTheme.CYAN); hwK.setTextSize(10f); hwK.setTypeface(KinePlotTheme.mono(this));
         TextView hwV = new TextView(this);
         hwV.setText(totalRamMB + " MB RAM · " + Runtime.getRuntime().availableProcessors() + " Cores · GPU Skia 3D + MediaCodec H.264/AAC");
         hwV.setTextColor(P.txt1); hwV.setTextSize(11.5f); hwV.setTypeface(KinePlotTheme.body(this)); hwV.setPadding(0, d(4), 0, 0);

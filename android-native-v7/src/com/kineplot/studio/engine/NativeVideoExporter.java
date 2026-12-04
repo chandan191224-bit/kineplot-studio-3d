@@ -3,6 +3,7 @@ package com.kineplot.studio.engine;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.media.MediaCodec;
 import android.media.MediaCodecInfo;
@@ -46,19 +47,66 @@ public class NativeVideoExporter {
 
     public void exportAsync(Context ctx, ProjectModel.Project project, int resHeight, int fps,
                             int bitrate, String thermalMode, Callback cb) {
+        exportAsync(ctx, project, resHeight, fps, bitrate, thermalMode, 0f, project.durationSec, true, project.is3D, cb);
+    }
+
+    public void exportAsync(Context ctx, ProjectModel.Project project, int resHeight, int fps,
+                            int bitrate, String thermalMode, float rangeStartSec, float rangeEndSec,
+                            boolean includeAudio, boolean render3D, Callback cb) {
         cancelled.set(false);
-        new Thread(() -> runExport(ctx.getApplicationContext(), project, resHeight, fps, bitrate, thermalMode, cb),
+        new Thread(() -> runExport(ctx.getApplicationContext(), project, resHeight, fps, bitrate, thermalMode,
+                rangeStartSec, rangeEndSec, includeAudio, render3D, cb),
                 "KinePlot-NativeExporter").start();
     }
 
+    /** 1-tap full-resolution PNG frame snapshot export (parity with web app #exportPngBtn!) */
+    public void exportPngAsync(Context ctx, ProjectModel.Project project, float timeSec, int resHeight, Callback cb) {
+        new Thread(() -> {
+            BoardRenderer renderer = new BoardRenderer(ctx.getApplicationContext());
+            try {
+                int[] dims = project.getExportDimensions(resHeight);
+                int w = dims[0], h = dims[1];
+                cb.onProgress(20, "Rendering " + w + "×" + h + " PNG snapshot...");
+                Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+                Canvas c = new Canvas(bmp);
+                ProjectModel.CameraState cam = project.evaluateCamera(timeSec);
+                renderer.renderFrame(c, w, h, project, cam, timeSec, null, false, true);
+                String safeTitle = project.title.replaceAll("[^A-Za-z0-9._-]", "_");
+                String outName = safeTitle + "-" + w + "x" + h + ".png";
+                File tmp = new File(ctx.getCacheDir(), "kp_png_" + System.currentTimeMillis() + ".png");
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    bmp.compress(Bitmap.CompressFormat.PNG, 100, fos);
+                }
+                bmp.recycle();
+                long sz = tmp.length();
+                Uri uri = publishToDownloads(ctx.getApplicationContext(), tmp, outName, "image/png");
+                tmp.delete();
+                if (uri != null) {
+                    cb.onProgress(100, "✅ Saved PNG (" + Math.max(1, sz / 1024) + " KB) • Downloads/KinePlot/" + outName);
+                    cb.onComplete(uri, outName, sz);
+                } else cb.onError("Could not save PNG snapshot.");
+            } catch (Exception e) {
+                cb.onError("PNG export error: " + e.getMessage());
+            } finally {
+                renderer.releaseMediaCaches();
+            }
+        }, "KinePlot-PngExporter").start();
+    }
+
     private void runExport(Context ctx, ProjectModel.Project project, int resHeight, int fps,
-                           int bitrate, String thermalMode, Callback cb) {
+                           int bitrate, String thermalMode, float rangeStartSec, float rangeEndSec,
+                           boolean includeAudio, boolean render3D, Callback cb) {
         int[] dims = project.getExportDimensions(resHeight);
         int width = dims[0];
         int height = dims[1];
-        int totalFrames = Math.max(1, Math.round(project.durationSec * fps));
+        float startS = Math.max(0f, Math.min(project.durationSec - 0.2f, rangeStartSec));
+        float endS = Math.max(startS + 0.2f, Math.min(project.durationSec, rangeEndSec));
+        float spanS = endS - startS;
+        int totalFrames = Math.max(1, Math.round(spanS * fps));
         long frameDurUs = 1_000_000L / Math.max(1, fps);
-        long maxDurUs = (long) (project.durationSec * 1_000_000L);
+        long maxDurUs = (long) (spanS * 1_000_000L);
+        boolean orig3D = project.is3D;
+        project.is3D = render3D;
 
         String safeTitle = project.title.replaceAll("[^A-Za-z0-9._-]", "_");
         String outName = safeTitle + "-" + width + "x" + height + "-" + fps + "fps.mp4";
@@ -94,7 +142,7 @@ public class NativeVideoExporter {
 
             // Optional native AAC/M4A audio track passthrough (zero CPU re-encode overhead!)
             MediaFormat audioFmt = null;
-            for (ProjectModel.AudioClip ac : project.audioClips) {
+            if (includeAudio) for (ProjectModel.AudioClip ac : project.audioClips) {
                 if (!ac.muted && ac.uri != null && !ac.uri.isEmpty()) {
                     try {
                         MediaExtractor ex = new MediaExtractor();
@@ -127,7 +175,7 @@ public class NativeVideoExporter {
                 }
 
                 long f0 = System.currentTimeMillis();
-                float t = Math.min(project.durationSec, i / (float) fps);
+                float t = Math.min(endS, startS + i / (float) fps);
                 ProjectModel.CameraState cam = project.evaluateCamera(t);
 
                 Canvas c = inputSurface.lockHardwareCanvas();
@@ -192,7 +240,7 @@ public class NativeVideoExporter {
             try { muxer.release(); muxer = null; } catch (Exception ignored) {}
 
             long finalBytes = tempFile.length();
-            Uri savedUri = publishToDownloads(ctx, tempFile, outName);
+            Uri savedUri = publishToDownloads(ctx, tempFile, outName, "video/mp4");
             tempFile.delete();
 
             if (savedUri != null) {
@@ -204,6 +252,7 @@ public class NativeVideoExporter {
         } catch (Exception e) {
             cb.onError("Native export error: " + e.getMessage());
         } finally {
+            project.is3D = orig3D;
             renderer.releaseMediaCaches();
             if (audioExtractor != null) { try { audioExtractor.release(); } catch (Exception ignored) {} }
             if (encoder != null) { try { encoder.stop(); } catch (Exception ignored) {} try { encoder.release(); } catch (Exception ignored) {} }
@@ -249,12 +298,12 @@ public class NativeVideoExporter {
         return new int[]{muxerStarted ? 1 : 0, trackIndex, writtenFrames, audioTrack};
     }
 
-    private Uri publishToDownloads(Context ctx, File srcFile, String filename) {
+    private Uri publishToDownloads(Context ctx, File srcFile, String filename, String mimeType) {
         try {
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues cv = new ContentValues();
                 cv.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
-                cv.put(MediaStore.MediaColumns.MIME_TYPE, "video/mp4");
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, mimeType);
                 cv.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/KinePlot");
                 cv.put(MediaStore.MediaColumns.IS_PENDING, 1);
                 ContentResolver cr = ctx.getContentResolver();

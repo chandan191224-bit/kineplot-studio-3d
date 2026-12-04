@@ -268,23 +268,43 @@ public final class KinePlotTheme {
         return bar;
     }
 
-    /** Board surface catalog matching Stitch screen 15 (all 16 procedural native Skia surfaces!) */
+    /** Complete 31-surface catalog — 1:1 parity with studio.html #b_surf! */
     public static final String[][] BOARD_SURFACES = {
-            {"noir",       "Noir Slate",   "#262B35", "#11141A"},
-            {"cork",       "Corkboard",    "#8E5B32", "#472914"},
-            {"felt",       "Tac Felt",     "#1F3A2E", "#0E1D17"},
-            {"parchment",  "Parchment",    "#D9C7A3", "#A48E67"},
-            {"blueprint",  "Blueprint",    "#103A68", "#07162B"},
-            {"birthday",   "Birthday",     "#9B1B5A", "#E85D2C"},
-            {"bday_gold",  "Gold Gala",    "#4A3714", "#D9A436"},
-            {"bday_pastel","Pastel",       "#E8C8F5", "#C7E4FF"},
-            {"bday_neon",  "Neon Party",   "#D91B74", "#24115C"},
-            {"bday_floral","Rose Gold",    "#B8425B", "#F2A8A8"},
-            {"aurora",     "Aurora Live",  "#0E6E6E", "#19265C"},
-            {"embers",     "Embers Live",  "#B8360D", "#220A07"},
-            {"whiteboard", "Whiteboard",   "#F8FAFC", "#E2E8F0"},
-            {"chalkboard", "Chalkboard",   "#20382C", "#0D1A14"},
-            {"kraft",      "Kraft Paper",  "#B58B5B", "#7A5835"},
-            {"editorial",  "Editorial",    "#F4EFE6", "#DFD7C8"},
+            // Core Investigation & Studio (5)
+            {"noir",          "Noir Slate",   "#262B35", "#11141A"},
+            {"cork",          "Corkboard",    "#8E5B32", "#472914"},
+            {"felt",          "Tac Felt",     "#1F3A2E", "#0E1D17"},
+            {"parchment",     "Parchment",    "#D9C7A3", "#A48E67"},
+            {"blueprint",     "Blueprint",    "#103A68", "#07162B"},
+            // Birthday & Party Live Boards (11)
+            {"birthday",      "Birthday",     "#9B1B5A", "#E85D2C"},
+            {"bday_gold",     "Gold Gala",    "#4A3714", "#D9A436"},
+            {"bday_pastel",   "Pastel",       "#E8C8F5", "#C7E4FF"},
+            {"bday_neon",     "Neon Party",   "#D91B74", "#24115C"},
+            {"bday_floral",   "Rose Gold",    "#B8425B", "#F2A8A8"},
+            {"bday_fiesta",   "Fiesta Live",  "#7E22CE", "#F97316"},
+            {"bday_sprinkles","Sprinkles",    "#F43F5E", "#38BDF8"},
+            {"bday_carnival", "Carnival",     "#DC2626", "#1D4ED8"},
+            {"bday_fireworks","Fireworks",    "#1E293B", "#F59E0B"},
+            {"bday_rainbow",  "Rainbow Pop",  "#A855F7", "#22C55E"},
+            {"bday_disco",    "Disco Stars",  "#312E81", "#FDE047"},
+            // Live Animated Cinema Boards (5)
+            {"live_aurora",   "Aurora Live",  "#0E6E6E", "#19265C"},
+            {"live_embers",   "Embers Live",  "#B8360D", "#220A07"},
+            {"live_matrix",   "Matrix Rain",  "#052E16", "#22C55E"},
+            {"live_cosmos",   "Deep Cosmos",  "#1E1B4B", "#020617"},
+            {"live_ocean",    "Ocean Live",   "#0E4D64", "#041421"},
+            // Explainer Paper & Board Surfaces (8)
+            {"exp_whiteboard","Whiteboard",   "#F8FAFC", "#E2E8F0"},
+            {"exp_chalkboard","Chalkboard",   "#20382C", "#0D1A14"},
+            {"exp_paper",     "Cream Paper",  "#FBF7EE", "#E6DBC4"},
+            {"exp_notebook",  "Notebook",     "#FAF8F2", "#BFDBFE"},
+            {"exp_graph",     "Graph Paper",  "#F4F8FB", "#93C5FD"},
+            {"exp_dotgrid",   "Dot Grid",     "#F6F5F0", "#CBD5E1"},
+            {"exp_kraft",     "Kraft Paper",  "#B58B5B", "#7A5835"},
+            {"exp_newsprint", "Newsprint",    "#EFE8DC", "#CFC4AE"},
+            // VFX / Alpha Compositing (2)
+            {"chroma",        "Chroma Green", "#00B140", "#00802E"},
+            {"transparent",   "Alpha PNG",    "#334155", "#1E293B"},
     };
 }

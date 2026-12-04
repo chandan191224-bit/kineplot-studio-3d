@@ -85,6 +85,24 @@ public class TimelineView extends View {
     public void setSelectedId(String id) { this.selectedId = id; invalidate(); }
     public void setSnapEnabled(boolean s) { this.snapEnabled = s; }
 
+    public void zoomIn() {
+        pxPerSec = Math.min(200f * dp, pxPerSec * 1.28f);
+        invalidate();
+    }
+
+    public void zoomOut() {
+        pxPerSec = Math.max(20f * dp, pxPerSec / 1.28f);
+        invalidate();
+    }
+
+    public void zoomFit() {
+        if (project == null || getWidth() <= railW + 20) return;
+        float avail = getWidth() - railW - 18f * dp;
+        pxPerSec = Math.max(18f * dp, Math.min(180f * dp, avail / Math.max(2f, project.durationSec)));
+        scrollX = 0f;
+        invalidate();
+    }
+
     public void rebuildLanes() {
         laneOrder.clear();
         if (project == null) return;
@@ -192,7 +210,7 @@ public class TimelineView extends View {
         for (ProjectModel.TimelineMarker mk : project.markers) {
             float mx = railW + mk.timeSec * pxPerSec - scrollX;
             if (mx < railW || mx > w) continue;
-            paint.setColor(0xFFFF5252);
+            paint.setColor(mk.color != 0 ? mk.color : 0xFFFF5252);
             canvas.drawRect(mx - 1 * dp, 2 * dp, mx + 1 * dp, rulerH, paint);
             canvas.drawCircle(mx, 6 * dp, 3.5f * dp, paint);
         }
@@ -221,17 +239,18 @@ public class TimelineView extends View {
             float x1 = Math.max(railW + 1, railW + ac.startSec * pxPerSec - scrollX);
             float x2 = Math.min(w, railW + ac.endSec * pxPerSec - scrollX);
             if (x2 < railW || x1 > w) continue;
+            boolean isMus = "music".equals(ac.trackType);
             RectF ab = new RectF(x1, voY + 3 * dp, x2, voY + voRowH - 3 * dp);
-            paint.setColor(ac.muted ? 0xFF2E3B39 : 0xFF00695C);
+            paint.setColor(ac.muted ? 0xFF2E3B39 : (isMus ? 0xFF5B21B6 : 0xFF00695C));
             canvas.drawRoundRect(ab, 4 * dp, 4 * dp, paint);
-            paint.setColor(0x8880CBC4);
+            paint.setColor(isMus ? 0x88C4B5FD : 0x8880CBC4);
             for (float wx = ab.left + 4 * dp; wx < ab.right - 4 * dp; wx += 4 * dp) {
                 float bh = (3 + (float) Math.abs(Math.sin(wx * 0.15f)) * 9) * dp;
                 canvas.drawRect(wx, ab.centerY() - bh * 0.5f, wx + 2 * dp, ab.centerY() + bh * 0.5f, paint);
             }
             textPaint.setColor(Color.WHITE); textPaint.setTextSize(9.5f * dp);
             canvas.save(); canvas.clipRect(ab);
-            canvas.drawText("🎙 " + ac.title, ab.left + 6 * dp, ab.centerY() + 3.5f * dp, textPaint);
+            canvas.drawText((isMus ? "♪ " : "VO · ") + ac.title, ab.left + 6 * dp, ab.centerY() + 3.5f * dp, textPaint);
             canvas.restore();
         }
 

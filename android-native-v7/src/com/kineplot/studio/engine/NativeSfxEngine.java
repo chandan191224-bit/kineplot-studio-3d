@@ -9,33 +9,40 @@ import java.util.Map;
 import java.util.Random;
 
 /**
- * 100% Native 48kHz Procedural Documentary SFX Synthesizer (Zero WebAudio, Zero External Assets).
- * Generates crisp Whoosh, Paper Pop, Stamp Slam, Marker Scribble, and Radar Ping PCM clips.
+ * 100% Native 44.1kHz Procedural Documentary SFX Synthesizer (v7.2.0).
+ * Full parity with web app SFX soundboard: slam, whoosh, stamp, type, riser, glitch, pop, ping, scribble
+ * plus configurable Master SFX Volume (0..1f).
  */
 public class NativeSfxEngine {
     public static final int SAMPLE_RATE = 44100;
     private boolean enabled = true;
+    private float masterVolume = 0.85f;
     private final Map<String, short[]> bank = new HashMap<>();
 
     public NativeSfxEngine() {
         bank.put("pop", synthPaperPop());
         bank.put("slam", synthStampSlam());
+        bank.put("stamp", synthStampSlam());
         bank.put("whoosh", synthWhoosh());
         bank.put("ping", synthRadarPing());
         bank.put("scribble", synthMarkerScribble());
+        bank.put("type", synthTypewriter());
+        bank.put("riser", synthRiser());
+        bank.put("glitch", synthGlitch());
     }
 
     public void setEnabled(boolean e) { this.enabled = e; }
     public boolean isEnabled() { return enabled; }
+    public void setVolume(float v) { this.masterVolume = Math.max(0f, Math.min(1f, v)); }
+    public float getVolume() { return masterVolume; }
 
-    public short[] getBuffer(String name) {
-        return bank.get(name);
-    }
+    public short[] getBuffer(String name) { return bank.get(name); }
 
     public void playAsync(String name) {
-        if (!enabled) return;
+        if (!enabled || masterVolume <= 0.01f) return;
         short[] pcm = bank.get(name);
         if (pcm == null || pcm.length == 0) return;
+        final float vol = masterVolume;
         new Thread(() -> {
             AudioTrack track = null;
             try {
@@ -53,6 +60,7 @@ public class NativeSfxEngine {
                         .setBufferSizeInBytes(Math.max(byteLen, 4096))
                         .setTransferMode(AudioTrack.MODE_STATIC)
                         .build();
+                track.setVolume(vol);
                 track.write(pcm, 0, pcm.length);
                 track.play();
                 Thread.sleep((long) ((pcm.length * 1000L) / SAMPLE_RATE) + 40L);
@@ -135,6 +143,52 @@ public class NativeSfxEngine {
             float hp = n0 - prev;
             prev = n0;
             out[i] = clamp16(hp * env * 0.24f);
+        }
+        return out;
+    }
+
+    public static short[] synthTypewriter() {
+        int n = (int) (SAMPLE_RATE * 0.08f);
+        short[] out = new short[n];
+        Random rng = new Random(505);
+        for (int i = 0; i < n; i++) {
+            float t = i / (float) SAMPLE_RATE;
+            float env = (float) Math.exp(-t * 75f);
+            float clack = (float) Math.sin(2 * Math.PI * 1950f * t) * 0.45f + (rng.nextFloat() * 2f - 1f) * 0.55f;
+            out[i] = clamp16(clack * env * 0.65f);
+        }
+        return out;
+    }
+
+    public static short[] synthRiser() {
+        int n = (int) (SAMPLE_RATE * 0.75f);
+        short[] out = new short[n];
+        Random rng = new Random(606);
+        float phase = 0f, lp = 0f;
+        for (int i = 0; i < n; i++) {
+            float u = i / (float) n;
+            float freq = 110f + u * u * 780f;
+            phase += (float) (2.0 * Math.PI * freq / SAMPLE_RATE);
+            float noise = rng.nextFloat() * 2f - 1f;
+            lp += (0.02f + u * 0.2f) * (noise - lp);
+            float env = (float) Math.pow(u, 1.4f) * (u > 0.94f ? (1f - u) / 0.06f : 1f);
+            out[i] = clamp16(((float) Math.sin(phase) * 0.45f + lp * 0.55f) * env * 0.68f);
+        }
+        return out;
+    }
+
+    public static short[] synthGlitch() {
+        int n = (int) (SAMPLE_RATE * 0.18f);
+        short[] out = new short[n];
+        Random rng = new Random(707);
+        for (int i = 0; i < n; i++) {
+            float u = i / (float) n;
+            int chunk = (int) (u * 14f);
+            float freq = 260f + ((chunk * 317) % 1400);
+            float sq = Math.sin(2 * Math.PI * freq * (i / (float) SAMPLE_RATE)) >= 0 ? 0.5f : -0.5f;
+            float gate = (chunk % 3 == 1) ? 0.15f : 1f;
+            float env = (1f - u * 0.6f) * gate;
+            out[i] = clamp16((sq * 0.65f + (rng.nextFloat() * 2f - 1f) * 0.35f) * env * 0.52f);
         }
         return out;
     }
