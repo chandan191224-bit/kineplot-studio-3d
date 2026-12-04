@@ -77,8 +77,13 @@ public class HubActivity extends Activity {
     private final LinearLayout[] navCells = new LinearLayout[4];
     private final String[] tabKeys = {"home", "templates", "projects", "settings"};
 
-    // ALL 18 Web App Templates Catalog: {Title, Subtitle, BoardStyle, Aspect, Category, TypeKey, Tags}
+    // ALL 24 Detective Board V7 + KinePlot Templates Catalog: {Title, Subtitle, BoardStyle, Aspect, Category, TypeKey, Tags}
     private static final String[][] TEMPLATES = {
+            {"Vox Whiteboard Explainer", "Sunlit whiteboard grid, aluminum frame, 12fps boil & odometer", "whiteboardGrid", "16:9", "Editorial", "voxAnimals", "3D V7 · 16:9 · VOX"},
+            {"Sci-Fi DNA Split Lab HUD", "Forensic lab grid with animated DNA split helix & oscilloscope", "cyberLab", "16:9", "True Crime", "voxDnaLab", "3D V7 · 16:9 · DNA LAB"},
+            {"Vox Timeline & Panic Doc", "Warm editorial paper wall, timeline axis rail & HUD callouts", "editorialPaper", "16:9", "Editorial", "voxTimeline", "3D V7 · 16:9 · TIMELINE"},
+            {"Vox Science Investigation", "Math sketch whiteboard with museum exhibit case & journal card", "whiteboardMath", "16:9", "Editorial", "voxInvestigation", "3D V7 · 16:9 · SCIENCE"},
+            {"Molecular Clock & Time Gap", "DNA molecular clock, hatched margin band & sliding caliper", "whiteboardGrid", "16:9", "Editorial", "voxMolClock", "3D V7 · 16:9 · SCIENCE"},
             {"Birthday Celebration 3D", "Velvet bokeh orbs, confetti ribbons & golden polaroid threads", "birthday", "16:9", "Birthday", "birthday", "3D STUDIO · 16:9 · BIRTHDAY"},
             {"True Crime Conspiracy", "Classic corkboard with 7 layers, red yarn & 4 camera KFs", "cork", "16:9", "True Crime", "truecrime", "3D STUDIO · 16:9 · TRUE CRIME"},
             {"Follow The Money (Heist)", "Financial investigation schematic on architectural blueprint", "blueprint", "16:9", "True Crime", "heist", "3D STUDIO · 16:9 · HEIST"},
@@ -489,11 +494,12 @@ public class HubActivity extends Activity {
         mainBtn.setGravity(Gravity.CENTER);
         mainBtn.setBackground(KinePlotTheme.rippleBg(0xFFF5F6F8, 0, 14, dp));
 
-        TextView pBadge = new TextView(this);
-        pBadge.setText("+"); pBadge.setTextColor(Color.WHITE); pBadge.setTextSize(14f);
-        pBadge.setTypeface(KinePlotTheme.display(this)); pBadge.setGravity(Gravity.CENTER);
+        ImageView pBadge = new ImageView(this);
+        pBadge.setImageDrawable(VectorIcons.create("add", Color.WHITE, dp));
+        pBadge.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        pBadge.setPadding(d(3), d(3), d(3), d(3));
         pBadge.setBackground(KinePlotTheme.roundBg(KinePlotTheme.CRIMSON, 0, 7, dp));
-        mainBtn.addView(pBadge, lpFixed(21, 21, 0, 0, 8, 0));
+        mainBtn.addView(pBadge, lpFixed(22, 22, 0, 0, 8, 0));
 
         TextView mainTxt = new TextView(this);
         mainTxt.setText("New Project"); mainTxt.setTextColor(0xFF090A0D); mainTxt.setTextSize(14f);
@@ -577,7 +583,7 @@ public class HubActivity extends Activity {
         ftH.setTypeface(KinePlotTheme.display(this));
         ftH.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         TextView all12 = new TextView(this);
-        all12.setText("All 19 →"); all12.setTextColor(P.txt1); all12.setTextSize(12f);
+        all12.setText("All 24 →"); all12.setTextColor(P.txt1); all12.setTextSize(12f);
         all12.setTypeface(KinePlotTheme.bodyBold(this));
         all12.setOnClickListener(v -> switchTab("templates"));
         ftRow.addView(ftH); ftRow.addView(all12);
@@ -598,7 +604,7 @@ public class HubActivity extends Activity {
         col.setOrientation(LinearLayout.VERTICAL);
 
         EditText searchEt = new EditText(this);
-        searchEt.setHint("Search 19 animated templates...");
+        searchEt.setHint("Search 24 animated templates...");
         searchEt.setTextColor(P.txt0); searchEt.setHintTextColor(P.txt2); searchEt.setTextSize(13f);
         searchEt.setTypeface(KinePlotTheme.body(this));
         searchEt.setSingleLine(true);
@@ -610,8 +616,8 @@ public class HubActivity extends Activity {
         catScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout catRow = new LinearLayout(this);
         catRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] cats = {"All (19)", "Birthday", "True Crime", "Editorial", "9:16"};
-        final String[] activeCat = {"All (19)"};
+        String[] cats = {"All (24)", "Editorial", "True Crime", "Birthday", "9:16"};
+        final String[] activeCat = {"All (24)"};
         TextView[] catChips = new TextView[cats.length];
 
         LinearLayout listWrap = new LinearLayout(this);
@@ -621,7 +627,7 @@ public class HubActivity extends Activity {
             listWrap.removeAllViews();
             String q = searchEt.getText().toString().trim().toLowerCase(Locale.US);
             for (String[] t : TEMPLATES) {
-                if (!"All (19)".equals(activeCat[0]) && !activeCat[0].equals(t[4])) continue;
+                if (!"All (24)".equals(activeCat[0]) && !activeCat[0].equals(t[4])) continue;
                 if (!q.isEmpty() && !t[0].toLowerCase(Locale.US).contains(q) && !t[1].toLowerCase(Locale.US).contains(q)) continue;
                 listWrap.addView(buildTemplateCard(t), lpFullBottom(10));
             }
@@ -904,7 +910,7 @@ public class HubActivity extends Activity {
         LinearLayout hwCard = new LinearLayout(this);
         hwCard.setOrientation(LinearLayout.VERTICAL); hwCard.setPadding(d(14), d(12), d(14), d(12));
         hwCard.setBackground(KinePlotTheme.roundBg(P.surf1, P.border, 14, dp));
-        TextView hwK = new TextView(this); hwK.setText("NATIVE HARDWARE ENGINE · v7.2.0"); hwK.setTextColor(KinePlotTheme.CYAN); hwK.setTextSize(10f); hwK.setTypeface(KinePlotTheme.mono(this));
+        TextView hwK = new TextView(this); hwK.setText("NATIVE HARDWARE ENGINE · v7.3.0"); hwK.setTextColor(KinePlotTheme.CYAN); hwK.setTextSize(10f); hwK.setTypeface(KinePlotTheme.mono(this));
         TextView hwV = new TextView(this);
         hwV.setText(totalRamMB + " MB RAM · " + Runtime.getRuntime().availableProcessors() + " Cores · GPU Skia 3D + MediaCodec H.264/AAC");
         hwV.setTextColor(P.txt1); hwV.setTextSize(11.5f); hwV.setTypeface(KinePlotTheme.body(this)); hwV.setPadding(0, d(4), 0, 0);
@@ -1513,14 +1519,15 @@ public class HubActivity extends Activity {
     private View makeNavItem(int idx, String iconName, String label) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL); col.setGravity(Gravity.CENTER);
-        col.setPadding(d(4), d(5), d(4), d(5));
+        col.setPadding(d(1), d(5), d(1), d(5));
         col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         ImageView ic = new ImageView(this);
         ic.setImageDrawable(VectorIcons.create(iconName, P.txt2, dp));
         ic.setScaleType(ImageView.ScaleType.FIT_CENTER);
         ic.setLayoutParams(new LinearLayout.LayoutParams(d(19), d(19)));
         TextView lb = new TextView(this);
-        lb.setText(label); lb.setTextColor(P.txt2); lb.setTextSize(9.5f); lb.setTypeface(KinePlotTheme.bodyBold(this)); lb.setPadding(0, d(2), 0, 0);
+        lb.setText(label); lb.setTextColor(P.txt2); lb.setTextSize(8.6f); lb.setSingleLine(true); lb.setGravity(Gravity.CENTER);
+        lb.setTypeface(KinePlotTheme.bodyBold(this)); lb.setPadding(0, d(2), 0, 0);
         navIcons[idx] = ic; navLabels[idx] = lb; navCells[idx] = col;
         col.addView(ic); col.addView(lb);
         col.setOnClickListener(v -> switchTab(tabKeys[idx]));

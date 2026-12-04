@@ -262,6 +262,34 @@ public class ProjectModel {
         public String connectorStyle = "arrow";
         public boolean showMotionPath = false;
 
+        // Detective Board Studio PRO 3D V5/V6/V7 Dedicated Fields (100% Parity!)
+        public String odoStyle = "mechanical"; // 7 styles
+        public float odoStart = 0f, odoEnd = 2026f, odoDur = 2.0f;
+        public int odoDigits = 4;
+        public String odoPrefix = "", odoSuffix = "";
+        public boolean odoComma = true;
+
+        public String railStyle = "ticked"; // arrow, ticked, dashed, doubleTrack
+        public int railTicks = 6;
+        public float railWidth = 4f;
+
+        public String doodleKind = "eye"; // 15 doodle props
+        public String phantomKind = "crown"; // 4 museum phantoms
+        public String infoKind = "clockDial"; // 4 editorial info cards
+        public float infoVal = 84f;
+        public String sketchStyle = "dryBrush"; // 5 sketch brushes
+        public final List<Float> sketchPoints = new ArrayList<>();
+        public String dnaMode = "splitBranch"; // 4 DNA/molecular clock modes
+        public String dnaLabelA = "SPECIES A", dnaLabelB = "SPECIES B";
+        public String hudKind = "hudReticle"; // 6 HUD callouts
+        public String waveKind = "geneticWave"; // 4 data wave charts
+        public String journalKind = "openJournal"; // 3 research/journal/tablet cards
+        public String frameStyle = "default"; // 7 media frame styles
+        public String topLabel = "";
+        public String textDeco = "none"; // 6 text decorations
+        public int textDecoColor = 0xFFFDE047;
+        public float markerWidth = 6.5f;
+
         public String trackLaneId = "";
         public int layerOrder = 0;
         public boolean visible = true;
@@ -318,6 +346,13 @@ public class ProjectModel {
             b.textBgEnabled = textBgEnabled; b.textBgColor = textBgColor;
             b.textStrokeWidth = textStrokeWidth; b.textStrokeColor = textStrokeColor; b.textSpeed = textSpeed;
             b.connectorStyle = connectorStyle; b.showMotionPath = showMotionPath;
+            b.odoStyle = odoStyle; b.odoStart = odoStart; b.odoEnd = odoEnd; b.odoDur = odoDur; b.odoDigits = odoDigits; b.odoPrefix = odoPrefix; b.odoSuffix = odoSuffix; b.odoComma = odoComma;
+            b.railStyle = railStyle; b.railTicks = railTicks; b.railWidth = railWidth;
+            b.doodleKind = doodleKind; b.phantomKind = phantomKind; b.infoKind = infoKind; b.infoVal = infoVal;
+            b.sketchStyle = sketchStyle; b.sketchPoints.addAll(sketchPoints);
+            b.dnaMode = dnaMode; b.dnaLabelA = dnaLabelA; b.dnaLabelB = dnaLabelB;
+            b.hudKind = hudKind; b.waveKind = waveKind; b.journalKind = journalKind;
+            b.frameStyle = frameStyle; b.topLabel = topLabel; b.textDeco = textDeco; b.textDecoColor = textDecoColor; b.markerWidth = markerWidth;
             b.trackLaneId = trackLaneId; b.layerOrder = layerOrder;
             b.visible = visible; b.locked = locked; b.groupId = groupId;
             return b;
@@ -346,6 +381,14 @@ public class ProjectModel {
             o.put("textBgEnabled", textBgEnabled); o.put("textBgColor", textBgColor);
             o.put("textStrokeWidth", textStrokeWidth); o.put("textStrokeColor", textStrokeColor); o.put("textSpeed", textSpeed);
             o.put("connectorStyle", connectorStyle); o.put("showMotionPath", showMotionPath);
+            o.put("odoStyle", odoStyle); o.put("odoStart", odoStart); o.put("odoEnd", odoEnd); o.put("odoDur", odoDur); o.put("odoDigits", odoDigits); o.put("odoPrefix", odoPrefix); o.put("odoSuffix", odoSuffix); o.put("odoComma", odoComma);
+            o.put("railStyle", railStyle); o.put("railTicks", railTicks); o.put("railWidth", railWidth);
+            o.put("doodleKind", doodleKind); o.put("phantomKind", phantomKind); o.put("infoKind", infoKind); o.put("infoVal", infoVal);
+            o.put("sketchStyle", sketchStyle);
+            JSONArray sp = new JSONArray(); for (Float f : sketchPoints) sp.put(f); o.put("sketchPoints", sp);
+            o.put("dnaMode", dnaMode); o.put("dnaLabelA", dnaLabelA); o.put("dnaLabelB", dnaLabelB);
+            o.put("hudKind", hudKind); o.put("waveKind", waveKind); o.put("journalKind", journalKind);
+            o.put("frameStyle", frameStyle); o.put("topLabel", topLabel); o.put("textDeco", textDeco); o.put("textDecoColor", textDecoColor); o.put("markerWidth", markerWidth);
             o.put("trackLaneId", trackLaneId); o.put("layerOrder", layerOrder);
             o.put("visible", visible); o.put("locked", locked); o.put("groupId", groupId);
             JSONArray kfs = new JSONArray();
@@ -424,6 +467,19 @@ public class ProjectModel {
             e.textSpeed = (float) o.optDouble("textSpeed", 1.0);
             e.connectorStyle = o.optString("connectorStyle", "arrow");
             e.showMotionPath = o.optBoolean("showMotionPath", false);
+            e.odoStyle = o.optString("odoStyle", "mechanical");
+            e.odoStart = (float) o.optDouble("odoStart", 0); e.odoEnd = (float) o.optDouble("odoEnd", 2026);
+            e.odoDur = (float) o.optDouble("odoDur", 2.0); e.odoDigits = o.optInt("odoDigits", 4);
+            e.odoPrefix = o.optString("odoPrefix", ""); e.odoSuffix = o.optString("odoSuffix", ""); e.odoComma = o.optBoolean("odoComma", true);
+            e.railStyle = o.optString("railStyle", "ticked"); e.railTicks = o.optInt("railTicks", 6); e.railWidth = (float) o.optDouble("railWidth", 4.0);
+            e.doodleKind = o.optString("doodleKind", "eye"); e.phantomKind = o.optString("phantomKind", "crown");
+            e.infoKind = o.optString("infoKind", "clockDial"); e.infoVal = (float) o.optDouble("infoVal", 84.0);
+            e.sketchStyle = o.optString("sketchStyle", "dryBrush");
+            JSONArray sp = o.optJSONArray("sketchPoints"); if (sp != null) for (int i = 0; i < sp.length(); i++) e.sketchPoints.add((float) sp.optDouble(i, 0));
+            e.dnaMode = o.optString("dnaMode", "splitBranch"); e.dnaLabelA = o.optString("dnaLabelA", "SPECIES A"); e.dnaLabelB = o.optString("dnaLabelB", "SPECIES B");
+            e.hudKind = o.optString("hudKind", "hudReticle"); e.waveKind = o.optString("waveKind", "geneticWave"); e.journalKind = o.optString("journalKind", "openJournal");
+            e.frameStyle = o.optString("frameStyle", "default"); e.topLabel = o.optString("topLabel", "");
+            e.textDeco = o.optString("textDeco", "none"); e.textDecoColor = o.optInt("textDecoColor", 0xFFFDE047); e.markerWidth = (float) o.optDouble("markerWidth", 6.5);
             e.trackLaneId = o.optString("trackLaneId", e.id);
             e.layerOrder = o.optInt("layerOrder", 0);
             e.visible = o.optBoolean("visible", true);
@@ -507,6 +563,12 @@ public class ProjectModel {
         public float scanlines = 0f;
         public float shadowDepth = 0.65f;
         public boolean cctvHud = false;
+        public float sunShadowStrength = 0f;
+        public float sunShadowAngle = -28f;
+        public float speedLinesStrength = 0f;
+        public int speedLinesColor = 0xFFFFFFFF;
+        public boolean whiteboardFrame = false;
+        public int lineBoilFps = 0; // 0=Off, 12=Vox Boil, 8=Stop-Motion
         public String cameraShake = "subtle"; // none, subtle, handheld
         public float sfxVolume = 0.85f;
         public long createdAt = System.currentTimeMillis();
@@ -625,6 +687,9 @@ public class ProjectModel {
             o.put("particleType", particleType); o.put("particleDensity", particleDensity);
             o.put("lightLeak", lightLeak); o.put("chromaticAberration", chromaticAberration);
             o.put("scanlines", scanlines); o.put("shadowDepth", shadowDepth); o.put("cctvHud", cctvHud);
+            o.put("sunShadowStrength", sunShadowStrength); o.put("sunShadowAngle", sunShadowAngle);
+            o.put("speedLinesStrength", speedLinesStrength); o.put("speedLinesColor", speedLinesColor);
+            o.put("whiteboardFrame", whiteboardFrame); o.put("lineBoilFps", lineBoilFps);
             o.put("cameraShake", cameraShake); o.put("sfxVolume", sfxVolume);
             o.put("createdAt", createdAt); o.put("updatedAt", System.currentTimeMillis());
 
@@ -678,6 +743,12 @@ public class ProjectModel {
             p.scanlines = (float) o.optDouble("scanlines", 0.0);
             p.shadowDepth = (float) o.optDouble("shadowDepth", 0.65);
             p.cctvHud = o.optBoolean("cctvHud", false);
+            p.sunShadowStrength = (float) o.optDouble("sunShadowStrength", 0.0);
+            p.sunShadowAngle = (float) o.optDouble("sunShadowAngle", -28.0);
+            p.speedLinesStrength = (float) o.optDouble("speedLinesStrength", 0.0);
+            p.speedLinesColor = o.optInt("speedLinesColor", 0xFFFFFFFF);
+            p.whiteboardFrame = o.optBoolean("whiteboardFrame", false);
+            p.lineBoilFps = o.optInt("lineBoilFps", 0);
             p.cameraShake = o.optString("cameraShake", "subtle");
             p.sfxVolume = (float) o.optDouble("sfxVolume", 0.85);
             p.createdAt = o.optLong("createdAt", System.currentTimeMillis());
@@ -734,9 +805,41 @@ public class ProjectModel {
                 case "bday_floral": return createBirthdayTemplate("Rose Gold Birthday Tribute", "bday_floral", "16:9");
                 case "whiteboard": return createEditorialExplainerTemplate("Whiteboard Studio Lecture", "exp_whiteboard");
                 case "chalkboard": return createEditorialExplainerTemplate("Classroom Chalkboard", "exp_chalkboard");
+                case "voxAnimals": return createVoxV7Template("Vox Whiteboard Explainer", "whiteboardGrid", "odometer", "doodle", "timelineRail");
+                case "voxTimeline": return createVoxV7Template("Vox Timeline & Panic Doc", "editorialPaper", "timelineRail", "odometer", "hudCallout");
+                case "voxInvestigation": return createVoxV7Template("Vox Science Investigation", "whiteboardMath", "exhibitCase", "infoCard", "journalCard");
+                case "voxDnaLab": return createVoxV7Template("Sci-Fi DNA Split Lab HUD", "cyberLab", "dnaHelix", "waveChart", "hudCallout");
+                case "voxMolClock": return createVoxV7Template("Molecular Clock & Time Gap", "whiteboardGrid", "dnaHelix", "waveChart", "timelineRail");
                 case "blank": return createBlankTemplate("Blank 3D Studio");
                 default: return createHarbourSyndicateTemplate();
             }
+        }
+
+        private static Project createVoxV7Template(String title, String surface, String t1, String t2, String t3) {
+            Project p = new Project();
+            p.title = title; p.boardStyle = surface; p.aspect = "16:9"; p.durationSec = 14f; p.is3D = true;
+            p.vignetteStrength = "cyberLab".equals(surface) ? 0.55f : 0.22f;
+            p.sunShadowStrength = "cyberLab".equals(surface) ? 0f : 0.35f;
+            p.whiteboardFrame = "whiteboardGrid".equals(surface) || "whiteboardMath".equals(surface);
+            p.lineBoilFps = "cyberLab".equals(surface) ? 0 : 12;
+
+            BoardElement e1 = new BoardElement();
+            e1.id = "v7_1"; e1.type = t1; e1.title = "PRIMARY METRIC"; e1.x = -330; e1.y = -40; e1.width = 300; e1.height = 175;
+            e1.odoStart = 0; e1.odoEnd = 1000000; e1.odoSuffix = " YRS"; e1.odoStyle = "whiteboardRoll";
+            e1.startSec = 0f; e1.endSec = 14f; e1.trackLaneId = "lane_1"; e1.layerOrder = 0; e1.inAnim = "paperScrollUnroll";
+
+            BoardElement e2 = new BoardElement();
+            e2.id = "v7_2"; e2.type = t2; e2.title = "KEY EVIDENCE"; e2.x = 30; e2.y = -20; e2.width = 240; e2.height = 220;
+            e2.doodleKind = "eye"; e2.startSec = 1.2f; e2.endSec = 14f; e2.trackLaneId = "lane_2"; e2.layerOrder = 1; e2.inAnim = "popBounce";
+
+            BoardElement e3 = new BoardElement();
+            e3.id = "v7_3"; e3.type = t3; e3.title = "TIMELINE ANALYSIS"; e3.x = 360; e3.y = 40; e3.width = 320; e3.height = 190;
+            e3.body = "1M YRS, 500K, 100K, 10K, TODAY";
+            e3.startSec = 2.4f; e3.endSec = 14f; e3.trackLaneId = "lane_3"; e3.layerOrder = 2; e3.inAnim = "laserScanIn";
+
+            p.elements.add(e1); p.elements.add(e2); p.elements.add(e3);
+            MotionEngine.autoChoreograph(p);
+            return p;
         }
 
         private static Project createThemedTemplate(String title, String style, String aspect, String grade, String connStyle,

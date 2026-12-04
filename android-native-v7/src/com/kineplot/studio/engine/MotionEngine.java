@@ -28,12 +28,16 @@ public final class MotionEngine {
     };
 
     public static final String[] ENTRANCE_KEYS = {
-            "slam", "pop", "slideUp", "slideDown", "slideLeft", "slideRight",
+            "slam", "paperScrollUnroll", "paperDiamondPeel", "paperCornerPeel", "paperBurst",
+            "paperRollLeft", "laserScanIn", "stampSlam", "paperUnfold", "whipLeft",
+            "whipRight", "popBounce", "pop", "slideUp", "slideDown", "slideLeft", "slideRight",
             "fade", "zoomIn", "zoomOut", "flipX", "flipY", "swingIn",
             "glitchIn", "blurReveal", "wipeRight", "wipeDown", "spiralIn", "none"
     };
     public static final String[] ENTRANCE_LABELS = {
-            "Card Slam", "Pop", "Slide Up", "Slide Down", "From Right", "From Left",
+            "Card Slam", "3D Paper Scroll", "Diamond Peel", "Corner Curl", "Paper Burst",
+            "Paper Roll R→L", "Laser Scan In", "Stamp Slam", "Paper Unfold", "Whip Left",
+            "Whip Right", "Editorial Pop", "Pop", "Slide Up", "Slide Down", "From Right", "From Left",
             "Fade", "Crash Zoom", "Drop Zoom", "3D Flip X", "3D Flip Y", "Swing In",
             "Glitch In", "Blur Focus", "Wipe →", "Wipe ↓", "Spiral In", "Instant"
     };
@@ -57,12 +61,12 @@ public final class MotionEngine {
     };
 
     public static final String[] TEXT_ANIM_KEYS = {
-            "none", "typewriter", "wordPop", "wordHighlight", "charSlideUp",
+            "none", "letterPop", "whipBlur", "typewriter", "wordPop", "wordHighlight", "charSlideUp",
             "charCascade", "charWave", "glitchDecode", "redactedSweep", "trackingExpand",
             "elasticBounce", "blurFocus", "splitReveal", "counter"
     };
     public static final String[] TEXT_ANIM_LABELS = {
-            "Static", "Typewriter", "Word Pop", "Karaoke Box", "Line Rise",
+            "Static", "Vox Letter Pop", "Whip Blur", "Typewriter", "Word Pop", "Karaoke Box", "Line Rise",
             "Char Cascade", "Sine Wave", "Glitch Decode", "Redacted Sweep", "Tracking",
             "Elastic Bounce", "Focus Pull", "Split Reveal", "Counter 0→N"
     };
@@ -177,11 +181,11 @@ public final class MotionEngine {
             }
         }
 
-        // 1. ENTRANCE ANIMATIONS (18 modes)
+        // 1. ENTRANCE ANIMATIONS (29 modes) — keep t==0 opening elements visible on frame 0!
         float dIn = Math.max(0.05f, el.animDur);
         float localIn = t - el.startSec;
         String inA = el.inAnim != null ? el.inAnim : "none";
-        if (localIn >= 0f && localIn < dIn && !"none".equals(inA)) {
+        if (localIn >= 0f && localIn < dIn && !"none".equals(inA) && !(el.startSec <= 0.01f && t <= 0.001f)) {
             float u = Math.max(0f, Math.min(1f, localIn / dIn));
             float e = ease(el.inEase != null && !el.inEase.isEmpty() ? el.inEase : "easeOutExpo", u);
             float inv = 1f - e;
@@ -227,9 +231,26 @@ public final class MotionEngine {
                 case "blurReveal":
                     rscale *= (1.12f - 0.12f * e); rop *= e; break;
                 case "wipeRight":
+                case "paperRollLeft":
+                case "paperScrollUnroll":
                     wipeR = Math.max(0.01f, e); break;
                 case "wipeDown":
+                case "laserScanIn":
                     wipeD = Math.max(0.01f, e); break;
+                case "paperDiamondPeel":
+                case "paperCornerPeel":
+                case "paperUnfold":
+                    rtx += inv * 36f; rty -= inv * 28f; rscale *= (0.45f + 0.55f * e); rop *= Math.min(1f, u * 2.5f); break;
+                case "paperBurst":
+                    rscale *= (0.18f + 0.82f * ease("easeOutBack", u)); rrot += inv * 14f; rop *= Math.min(1f, u * 3f); break;
+                case "stampSlam":
+                    rscale *= (2.5f - 1.5f * e); rrot -= inv * 12f; rop *= Math.min(1f, u * 4f); break;
+                case "whipLeft":
+                    rx += inv * 320f; rop *= Math.min(1f, u * 2.5f); break;
+                case "whipRight":
+                    rx -= inv * 320f; rop *= Math.min(1f, u * 2.5f); break;
+                case "popBounce":
+                    rscale *= Math.max(0.05f, ease("easeOutElastic", u)); rop *= Math.min(1f, u * 3f); break;
                 case "spiralIn":
                     rrot += inv * 180f; rscale *= (0.15f + 0.85f * e); rop *= e; break;
             }

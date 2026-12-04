@@ -196,8 +196,16 @@ public class BoardRenderer {
             gradeSave = canvas.saveLayer(0, 0, width, height, gp);
         }
 
-        // 1. ALL 31 Board Surfaces (static + live animated!)
+        // 1. ALL 37 Board Surfaces (static + live animated!)
         drawBoardBackground(canvas, width, height, proj.boardStyle, timeSec, isExport);
+
+        // 1B. Detective Board V7 Sun Window Shadows & World Whiteboard Frame
+        if (proj.sunShadowStrength > 0.02f) {
+            DetectiveV7Elements.drawSunWindowShadows(canvas, width, height, proj.sunShadowStrength, proj.sunShadowAngle);
+        }
+        if (proj.whiteboardFrame) {
+            DetectiveV7Elements.drawWorldWhiteboardFrame(canvas, width, height);
+        }
 
         // 2. Dynamic Spotlight Overlay
         if (proj.spotIntensity > 0.02f && !"transparent".equals(proj.boardStyle) && !"chroma".equals(proj.boardStyle)) {
@@ -237,9 +245,17 @@ public class BoardRenderer {
             }
         }
 
-        // 3. Elements
+        // 3. Elements (with optional Vox/Stop-Motion Line Boil jitter!)
+        float boilX = 0f, boilY = 0f;
+        if (proj.lineBoilFps > 0) {
+            int tick = (int) Math.floor(timeSec * proj.lineBoilFps);
+            boilX = ((float) Math.sin(tick * 12.9898f) * 1.4f);
+            boilY = ((float) Math.cos(tick * 78.233f) * 1.4f);
+        }
         for (ProjectModel.BoardElement el : activeEls) {
-            drawElement(canvas, el, trMap.get(el.id), timeSec, isExport, proj.is3D, proj.shadowDepth);
+            float[] tr = trMap.get(el.id);
+            if (proj.lineBoilFps > 0) { tr[0] += boilX; tr[1] += boilY; }
+            drawElement(canvas, el, tr, timeSec, isExport, proj.is3D, proj.shadowDepth);
         }
 
         // 4. All 12 Yarn / Connector Styles
@@ -255,9 +271,12 @@ public class BoardRenderer {
         }
         canvas.restore();
 
-        // 6. ALL 5 Live Particle Engines (dust, rain, embers, ash, matrix)
+        // 6. ALL 5 Live Particle Engines + Radial Speed Lines
         if (proj.particleDensity > 0.02f) {
             drawParticles(canvas, width, height, proj.particleType, proj.particleDensity, timeSec);
+        }
+        if (proj.speedLinesStrength > 0.02f) {
+            DetectiveV7Elements.drawRadialSpeedLines(canvas, width, height, proj.speedLinesStrength, proj.speedLinesColor, timeSec);
         }
 
         // 7. Light Leak & Chromatic Aberration Edge Fringe
@@ -352,8 +371,38 @@ public class BoardRenderer {
                 break;
             case "whiteboard":
             case "exp_whiteboard":
+            case "cleanWhiteboard":
                 paint.setShader(new RadialGradient(w * 0.5f, h * 0.45f, maxR, 0xFFFFFFFF, 0xFFE8EDF3, Shader.TileMode.CLAMP));
                 canvas.drawRect(0, 0, w, h, paint);
+                break;
+            case "whiteboardGrid":
+            case "whiteboardMath":
+                paint.setShader(new RadialGradient(w * 0.5f, h * 0.42f, maxR, 0xFFFDFBF6, 0xFFECE6D9, Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, paint);
+                linePaint.reset(); linePaint.setColor("whiteboardMath".equals(s) ? 0x332563EB : 0x221E293B); linePaint.setStrokeWidth(1.2f);
+                for (float x = 0; x < w; x += 36) canvas.drawLine(x, 0, x, h, linePaint);
+                for (float y = 0; y < h; y += 36) canvas.drawLine(0, y, w, y, linePaint);
+                break;
+            case "editorialPaper":
+                paint.setShader(new RadialGradient(w * 0.5f, h * 0.42f, maxR, 0xFFF6F1E4, 0xFFE2D8C2, Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, paint);
+                break;
+            case "notebookGrid":
+                canvas.drawColor(0xFFFAF8F2);
+                linePaint.reset(); linePaint.setColor(0x283B82F6); linePaint.setStrokeWidth(1.2f);
+                for (float x = 0; x < w; x += 30) canvas.drawLine(x, 0, x, h, linePaint);
+                for (float y = 0; y < h; y += 30) canvas.drawLine(0, y, w, y, linePaint);
+                linePaint.setColor(0x66EF4444); linePaint.setStrokeWidth(2f);
+                canvas.drawLine(w * 0.09f, 0, w * 0.09f, h, linePaint);
+                paint.setColor(0xFFCBD5E1);
+                for (float y = 55; y < h; y += 90) canvas.drawCircle(w * 0.042f, y, 10f, paint);
+                break;
+            case "cyberLab":
+                paint.setShader(new RadialGradient(w * 0.5f, h * 0.45f, maxR, 0xFF0A1E38, 0xFF030712, Shader.TileMode.CLAMP));
+                canvas.drawRect(0, 0, w, h, paint);
+                linePaint.reset(); linePaint.setColor(0x2238BDF8); linePaint.setStrokeWidth(1f);
+                for (float x = 0; x < w; x += 48) canvas.drawLine(x, 0, x, h, linePaint);
+                for (float y = 0; y < h; y += 48) canvas.drawLine(0, y, w, y, linePaint);
                 break;
             case "exp_paper":
                 paint.setShader(new RadialGradient(w * 0.5f, h * 0.45f, maxR, 0xFFFBF7EE, 0xFFEBE2D0, Shader.TileMode.CLAMP));
@@ -646,7 +695,10 @@ public class BoardRenderer {
         boolean hasCardShadow = !"marker_circle".equals(el.type) && !"marker".equals(el.type)
                 && !"stamp".equals(el.type) && !"highlighter".equals(el.type)
                 && !"arrow".equals(el.type) && !"connector".equals(el.type)
-                && !"text".equals(el.type) && !"shape3d".equals(el.type);
+                && !"text".equals(el.type) && !"shape3d".equals(el.type)
+                && !"doodle".equals(el.type) && !"sketch".equals(el.type)
+                && !"timelineRail".equals(el.type) && !"dnaHelix".equals(el.type)
+                && !"hudCallout".equals(el.type);
         if (hasCardShadow && shadowDepth > 0.02f) {
             paint.reset(); paint.setAntiAlias(true);
             paint.setColor((Math.min(180, Math.round(shadowDepth * 145)) << 24));
@@ -665,7 +717,7 @@ public class BoardRenderer {
             case "map":
             case "radar": drawRadarCard(canvas, rect, el, timeSec); break;
             case "marker":
-            case "marker_circle": drawMarkerFx(canvas, rect, el, timeSec); break;
+            case "marker_circle": DetectiveV7Elements.drawEditorialMarker(canvas, rect, el, timeSec); break;
             case "stamp": drawStamp(canvas, rect, el); break;
             case "highlighter": drawHighlighter(canvas, rect, el, timeSec); break;
             case "newspaper": drawNewspaper(canvas, rect, el); break;
@@ -674,7 +726,28 @@ public class BoardRenderer {
             case "image": drawImageCard(canvas, rect, el); break;
             case "video": drawVideoCard(canvas, rect, el, timeSec, isExport); break;
             case "shape3d": Mesh3DRenderer.draw(canvas, rect, el, timeSec); break;
+            case "odometer": DetectiveV7Elements.drawOdometer(canvas, rect, el, timeSec); break;
+            case "timelineRail": DetectiveV7Elements.drawTimelineRail(canvas, rect, el, timeSec); break;
+            case "doodle": DetectiveV7Elements.drawDoodle(canvas, rect, el, timeSec); break;
+            case "exhibitCase": DetectiveV7Elements.drawExhibitCase(canvas, rect, el, timeSec); break;
+            case "infoCard": DetectiveV7Elements.drawInfoCard(canvas, rect, el, timeSec); break;
+            case "sketch": DetectiveV7Elements.drawSketch(canvas, rect, el, timeSec); break;
+            case "dnaHelix": DetectiveV7Elements.drawDnaHelix(canvas, rect, el, timeSec); break;
+            case "hudCallout": DetectiveV7Elements.drawHudCallout(canvas, rect, el, timeSec); break;
+            case "waveChart": DetectiveV7Elements.drawWaveChart(canvas, rect, el, timeSec); break;
+            case "journalCard": DetectiveV7Elements.drawJournalCard(canvas, rect, el, timeSec); break;
             default: drawKineticText(canvas, rect, el, timeSec); break;
+        }
+        // Optional Top Label Sticker (Detective Board V7 #i_toplbl)
+        if (el.topLabel != null && !el.topLabel.trim().isEmpty()) {
+            textPaint.reset(); textPaint.setAntiAlias(true);
+            textPaint.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)); textPaint.setTextSize(11f);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            float tw = textPaint.measureText(el.topLabel) + 18;
+            paint.reset(); paint.setAntiAlias(true); paint.setColor(0xFF0F131C);
+            canvas.drawRoundRect(new RectF(-tw * 0.5f, -hh - 26, tw * 0.5f, -hh - 4), 5, 5, paint);
+            textPaint.setColor(Color.WHITE);
+            canvas.drawText(el.topLabel, 0, -hh - 11, textPaint);
         }
         canvas.restoreToCount(saveCount);
     }
@@ -1060,6 +1133,7 @@ public class BoardRenderer {
             linePaint.setColor(el.accentColor != 0 ? el.accentColor : 0xFF4CC2FF);
             canvas.drawRoundRect(r, 10, 10, linePaint);
         }
+        DetectiveV7Elements.drawTextDecoration(canvas, r, el, timeSec);
 
         String raw = el.title == null ? "" : (el.textUppercase ? el.title.toUpperCase(Locale.US) : el.title);
         float localT = Math.max(0f, (timeSec - el.startSec) * Math.max(0.25f, el.textSpeed));

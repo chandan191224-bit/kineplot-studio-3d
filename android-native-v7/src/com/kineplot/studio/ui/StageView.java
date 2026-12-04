@@ -16,6 +16,7 @@ public class StageView extends View {
         void onBoardModified();
         void onCameraModified(ProjectModel.CameraState cam);
         void onYarnConnected(ProjectModel.BoardElement from, ProjectModel.BoardElement to);
+        void onSketchCompleted(java.util.List<Float> worldPoints);
     }
 
     private final BoardRenderer renderer;
@@ -35,6 +36,8 @@ public class StageView extends View {
     private int activeHandle = BoardRenderer.HANDLE_NONE;
     private float origW, origH, origRot, origAngle;
     private ProjectModel.BoardElement yarnSource = null;
+    private final java.util.List<Float> liveSketchPts = new java.util.ArrayList<>();
+    private final android.graphics.Paint sketchPreviewPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
 
     private final ScaleGestureDetector scaleDetector;
 
@@ -88,6 +91,19 @@ public class StageView extends View {
         super.onDraw(canvas);
         if (project == null || getWidth() <= 0 || getHeight() <= 0) return;
         renderer.renderFrame(canvas, getWidth(), getHeight(), project, activeCam, currentTimeSec, selectedId, showGuides, false);
+        if ("sketch".equals(toolMode) && liveSketchPts.size() >= 4) {
+            sketchPreviewPaint.setStyle(android.graphics.Paint.Style.STROKE);
+            sketchPreviewPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            sketchPreviewPaint.setStrokeWidth(6f);
+            sketchPreviewPaint.setColor(0xFFE5383B);
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(liveSketchPts.get(0), liveSketchPts.get(1));
+            for (int i = 2; i < liveSketchPts.size(); i += 2) p.lineTo(liveSketchPts.get(i), liveSketchPts.get(i + 1));
+            canvas.save();
+            canvas.concat(renderer.buildBoardMatrix(getWidth(), getHeight(), project, activeCam));
+            canvas.drawPath(p, sketchPreviewPaint);
+            canvas.restore();
+        }
     }
 
     @Override
@@ -111,6 +127,13 @@ public class StageView extends View {
                 isPanningCam = false;
                 activeHandle = BoardRenderer.HANDLE_NONE;
 
+                if ("sketch".equals(toolMode)) {
+                    liveSketchPts.clear();
+                    float[] bp = renderer.screenToBoard(x, y, getWidth(), getHeight(), project, activeCam);
+                    liveSketchPts.add(bp[0]); liveSketchPts.add(bp[1]);
+                    invalidate();
+                    return true;
+                }
                 if ("pan".equals(toolMode) || "orbit".equals(toolMode)) {
                     isPanningCam = true;
                     return true;
@@ -167,6 +190,12 @@ public class StageView extends View {
                 float dy = y - lastY;
                 lastX = x; lastY = y;
 
+                if ("sketch".equals(toolMode)) {
+                    float[] bp = renderer.screenToBoard(x, y, getWidth(), getHeight(), project, activeCam);
+                    liveSketchPts.add(bp[0]); liveSketchPts.add(bp[1]);
+                    invalidate();
+                    return true;
+                }
                 if (activeHandle != BoardRenderer.HANDLE_NONE && selectedId != null) {
                     ProjectModel.BoardElement sel = findById(selectedId);
                     if (sel != null) {
@@ -218,6 +247,13 @@ public class StageView extends View {
 
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                if ("sketch".equals(toolMode) && liveSketchPts.size() >= 6) {
+                    if (listener != null) listener.onSketchCompleted(new java.util.ArrayList<>(liveSketchPts));
+                    liveSketchPts.clear();
+                    invalidate();
+                    return true;
+                }
+                liveSketchPts.clear();
                 if ((isDraggingElement || activeHandle != BoardRenderer.HANDLE_NONE)
                         && (Math.abs(x - downX) > 4 || Math.abs(y - downY) > 4)) {
                     if (listener != null) listener.onBoardModified();

@@ -55,8 +55,11 @@ $srcList = Join-Path $buildDir "sources.txt"
 if ($LASTEXITCODE -ne 0) { throw "javac compilation failed" }
 
 Write-Host "[4/6] Translating bytecode to Android DEX (d8 --min-api 26)..."
-$classFiles = Get-ChildItem $objDir -Recurse -Filter "*.class" | Select-Object -ExpandProperty FullName
-& $d8 --min-api 26 --lib $androidJar --output $binDir $classFiles
+$jarTool = Join-Path (Split-Path $javac) "jar.exe"
+$classesJar = Join-Path $binDir "classes.jar"
+& $jarTool cf $classesJar -C $objDir .
+if ($LASTEXITCODE -ne 0) { throw "jar packaging failed" }
+& $d8 --min-api 26 --lib $androidJar --output $binDir $classesJar
 if ($LASTEXITCODE -ne 0) { throw "d8 failed" }
 
 Write-Host "[5/6] Packaging classes.dex & aligning APK (zipalign)..."

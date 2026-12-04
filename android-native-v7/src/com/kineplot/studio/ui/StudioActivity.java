@@ -3,7 +3,6 @@ package com.kineplot.studio.ui;
 import android.app.Activity;
 import android.content.Intent;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.media.MediaMetadataRetriever;
 import android.media.MediaPlayer;
@@ -21,7 +20,6 @@ import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
-import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -47,11 +45,12 @@ import java.util.Locale;
 import java.util.Set;
 
 /**
- * 100% Pure Native Android KinePlot Studio 3D Editor (v7.2.0 — Complete Web App Parity):
- * - Floating Cinema HUD + Live 60fps 3D Stage (all 5 aspect ratios, 31 surfaces, 20 3D meshes)
- * - Broadcast Transport + Multi-Track Timeline (Zoom/Fit, Colored Markers, VO + Music lanes)
- * - Dual Synchronized Audio Players (Voiceover + Music with live Auto-Ducking)
- * - Full In-Place Split-Deck Trays via StudioTraysHelper + SAF .kineplot.json Backup/Import
+ * KinePlot Studio 3D — Alight Motion / CapCut Pro-Grade Native Android Workspace (v7.3.0):
+ * - Clean 46dp Top Header (full readable title, Undo/Redo, 2D/3D, Export)
+ * - Unobstructed 60fps 3D Viewport with sleek right-edge Vertical Glass Tool Rail (Select/Pan/Yarn/Sketch/Orbit/Focus)
+ * - Broadcast Transport Strip (centered Play/Pause, tabular Mono TC, smart Keyframe, Loop, Horseshoe Magnet, Marker)
+ * - Pure-Icon NLE Timeline Action Strip + Multi-Track Timeline Canvas
+ * - Grouped Alight Motion Split-Deck Control Panels via StudioTraysHelper & ProUiWidgets
  */
 public class StudioActivity extends Activity {
 
@@ -83,14 +82,14 @@ public class StudioActivity extends Activity {
     private final TextView[] navLabels = new TextView[6];
     private final LinearLayout[] navCells = new LinearLayout[6];
 
-    private TextView titleView, subtitleView, timecodeView, trayPlayBtn;
-    private ImageView playBtn;
-    private TextView btn2D, btn3D, btnCamView, btn2DLock, btnGuides, btnAutoKf;
-    private TextView btnToolSelect, btnToolPan, btnToolYarn, btnToolOrbit;
-    private ImageView btnLoop, btnSnap;
+    private TextView titleView, subtitleView, timecodeView, durationView, dimTogglePill;
+    private ImageView playBtn, trayPlayIcon, btnLoop, btnSnap, btnSmartKf;
+    private ImageView btnCamViewIco, btnGuidesIco, btnMultiIco;
+    private final ImageView[] railTools = new ImageView[5];
+    private final String[] railModes = {"select", "pan", "yarn", "sketch", "orbit"};
 
-    private HorizontalScrollView contextBarScroll;
-    private TextView ctxNamePill;
+    private LinearLayout selActionStrip;
+    private TextView selNameLbl;
 
     float currentTimeSec = 0f;
     private boolean isPlaying = false;
@@ -98,7 +97,6 @@ public class StudioActivity extends Activity {
     boolean autoKfEnabled = true;
     private boolean snapEnabled = true;
     private boolean camViewMode = true;
-    private boolean lock2D = false;
     private boolean showGuides = false;
     String selectedId = null;
     String activeCamEase = "easeInOutCubic";
@@ -137,7 +135,7 @@ public class StudioActivity extends Activity {
         super.onCreate(savedInstanceState);
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         getWindow().setStatusBarColor(0xFF07080B);
-        getWindow().setNavigationBarColor(0xFF07080B);
+        getWindow().setNavigationBarColor(0xFF090B0F);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
 
         dp = getResources().getDisplayMetrics().density;
@@ -161,169 +159,78 @@ public class StudioActivity extends Activity {
         bindProjectToViews();
     }
 
-    @Override
-    protected void onPause() {
-        super.onPause();
-        togglePlayback(false);
-        if (project != null) repo.saveProject(project);
-    }
-
-    @Override
-    protected void onDestroy() {
-        togglePlayback(false);
-        releaseAudioPlayers();
-        if (stageView != null) stageView.releaseCaches();
-        super.onDestroy();
-    }
-
-    @Override
-    public void onBackPressed() {
-        if (activeTrayKey != null) { closeSplitTray(); return; }
-        super.onBackPressed();
-    }
+    @Override protected void onPause() { super.onPause(); togglePlayback(false); if (project != null) repo.saveProject(project); }
+    @Override protected void onDestroy() { togglePlayback(false); releaseAudioPlayers(); if (stageView != null) stageView.releaseCaches(); super.onDestroy(); }
+    @Override public void onBackPressed() { if (activeTrayKey != null) { closeSplitTray(); return; } super.onBackPressed(); }
 
     private View buildStudioUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(0xFF07080B);
 
-        // 1. TOP HEADER BAR
+        // =====================================================================
+        // 1. SLEEK 48dp PRO TOP APP BAR (Full Readable Title + Compact Icons)
+        // =====================================================================
         LinearLayout topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(Gravity.CENTER_VERTICAL);
-        topBar.setPadding(d(8), d(8), d(8), d(6));
-        topBar.setBackgroundColor(0xFF0D0F14);
+        topBar.setPadding(d(10), d(8), d(10), d(8));
+        topBar.setBackgroundColor(0xFF0B0D12);
 
-        ImageView backBtn = makeVecIconBtn("back", 0xFF141820, Color.WHITE, 34, 34);
+        ImageView backBtn = makeVecIconBtn("back", 0xFF151923, Color.WHITE, 34, 34);
         backBtn.setOnClickListener(v -> finish());
-        topBar.addView(backBtn, lpFixed(34, 34, 0, 0, 0, 0));
+        topBar.addView(backBtn, lpFixed(34, 34, 0, 0, 8, 0));
 
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        titleCol.setPadding(d(8), 0, d(6), 0);
         titleCol.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
         titleView = new TextView(this);
-        titleView.setTextColor(Color.WHITE); titleView.setTextSize(14f);
+        titleView.setTextColor(Color.WHITE); titleView.setTextSize(14.5f);
         titleView.setSingleLine(true); titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleView.setTypeface(KinePlotTheme.display(this));
         titleCol.addView(titleView);
 
         subtitleView = new TextView(this);
-        subtitleView.setTextColor(0xFF8A95AA); subtitleView.setTextSize(9.5f);
-        subtitleView.setSingleLine(true); subtitleView.setEllipsize(TextUtils.TruncateAt.END);
-        subtitleView.setTypeface(KinePlotTheme.mono(this));
+        subtitleView.setTextColor(0xFF7B859A); subtitleView.setTextSize(9.5f);
+        subtitleView.setSingleLine(true); subtitleView.setTypeface(KinePlotTheme.mono(this));
         titleCol.addView(subtitleView);
         topBar.addView(titleCol);
 
-        LinearLayout dimToggle = new LinearLayout(this);
-        dimToggle.setBackground(makeBg(0xFF141925, 0x1EFFFFFF, 10));
-        dimToggle.setPadding(d(2), d(2), d(2), d(2));
-        btn2D = makeChip("2D", 0x00000000, 0xFF8C97AC);
-        btn3D = makeChip("3D", 0xFF2E2414, 0xFFE9A84C);
-        btn2D.setOnClickListener(v -> set3DMode(false));
-        btn3D.setOnClickListener(v -> set3DMode(true));
-        dimToggle.addView(btn2D); dimToggle.addView(btn3D);
-        topBar.addView(dimToggle, lpMargin(4, 0, 4, 0));
+        dimTogglePill = makeChip("3D", 0xFF2E2212, 0xFFE9A84C);
+        dimTogglePill.setTypeface(KinePlotTheme.mono(this));
+        dimTogglePill.setPadding(d(9), d(6), d(9), d(6));
+        dimTogglePill.setOnClickListener(v -> set3DMode(!project.is3D));
+        topBar.addView(dimTogglePill, lpMargin(4, 0, 5, 0));
 
-        ImageView undoBtn = makeVecIconBtn("undo", 0xFF141820, Color.WHITE, 32, 32);
+        ImageView undoBtn = makeVecIconBtn("undo", 0xFF151923, Color.WHITE, 32, 32);
         undoBtn.setOnClickListener(v -> performUndo());
-        topBar.addView(undoBtn, lpFixed(32, 32, 2, 0, 2, 0));
+        topBar.addView(undoBtn, lpFixed(32, 32, 0, 0, 4, 0));
 
-        ImageView redoBtn = makeVecIconBtn("redo", 0xFF141820, Color.WHITE, 32, 32);
+        ImageView redoBtn = makeVecIconBtn("redo", 0xFF151923, Color.WHITE, 32, 32);
         redoBtn.setOnClickListener(v -> performRedo());
-        topBar.addView(redoBtn, lpFixed(32, 32, 2, 0, 4, 0));
+        topBar.addView(redoBtn, lpFixed(32, 32, 0, 0, 6, 0));
 
-        TextView rotBtn = makeChip("⤢", 0xFF141820, 0xFF9DA6B8);
-        rotBtn.setOnClickListener(v -> {
-            int cur = getResources().getConfiguration().orientation;
-            setRequestedOrientation(cur == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-                    ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-        });
-        topBar.addView(rotBtn, lpMargin(0, 0, 4, 0));
-
-        TextView exportBtn = makeChip("Export ↑", Color.WHITE, 0xFF07080B);
-        exportBtn.setTypeface(KinePlotTheme.display(this));
-        exportBtn.setPadding(d(10), d(6), d(10), d(6));
-        exportBtn.setOnClickListener(v -> openSplitTray("export", "fx", "Export Master Video & PNG"));
-        topBar.addView(exportBtn);
+        LinearLayout expPill = new LinearLayout(this);
+        expPill.setOrientation(LinearLayout.HORIZONTAL); expPill.setGravity(Gravity.CENTER);
+        expPill.setPadding(d(10), d(6), d(11), d(6));
+        expPill.setBackground(KinePlotTheme.rippleBg(Color.WHITE, 0, 9, dp));
+        ImageView expIc = new ImageView(this);
+        expIc.setImageDrawable(VectorIcons.create("export_up", 0xFF090A0D, dp));
+        expPill.addView(expIc, lpFixed(14, 14, 0, 0, 4, 0));
+        TextView expTxt = new TextView(this);
+        expTxt.setText("Export"); expTxt.setTextColor(0xFF090A0D); expTxt.setTextSize(11.5f);
+        expTxt.setTypeface(KinePlotTheme.display(this));
+        expPill.addView(expTxt);
+        expPill.setOnClickListener(v -> openSplitTray("export", "export_up", "Export Master Video"));
+        topBar.addView(expPill);
         root.addView(topBar);
 
-        // 2. FLOATING TOOL CAPSULES (Inside Stage Top Margin!)
-        HorizontalScrollView toolScroll = new HorizontalScrollView(this);
-        toolScroll.setHorizontalScrollBarEnabled(false);
-        toolScroll.setBackgroundColor(Color.TRANSPARENT);
-        LinearLayout toolRow = new LinearLayout(this);
-        toolRow.setOrientation(LinearLayout.HORIZONTAL);
-        toolRow.setPadding(d(8), d(4), d(8), d(4));
-
-        LinearLayout grp1 = new LinearLayout(this);
-        grp1.setOrientation(LinearLayout.HORIZONTAL);
-        grp1.setPadding(d(3), d(3), d(3), d(3));
-        grp1.setBackground(KinePlotTheme.roundBg(0xD40A0C12, 0x22FFFFFF, 10, dp));
-
-        btnCamView = makeChip("Cam View", 0xFF17273C, KinePlotTheme.CYAN);
-        btnCamView.setOnClickListener(v -> {
-            camViewMode = !camViewMode;
-            stageView.setCamViewMode(camViewMode);
-            btnCamView.setText(camViewMode ? "Cam View" : "Free View");
-            btnCamView.setBackground(makeBg(camViewMode ? 0xFF17273C : 0xFF1A202D, 0xFF2B3A54, 8));
-        });
-        grp1.addView(btnCamView, lpMargin(0, 0, 4, 0));
-
-        btn2DLock = makeChip("2D Lock", 0x00000000, 0xFFD0D8E8);
-        btn2DLock.setOnClickListener(v -> {
-            lock2D = !lock2D;
-            stageView.setLock2D(lock2D);
-            btn2DLock.setText(lock2D ? "2D Locked" : "2D Lock");
-            btn2DLock.setBackground(makeBg(lock2D ? 0xFF3A2D12 : 0x00000000, lock2D ? 0xFFE9A84C : 0, 8));
-            btn2DLock.setTextColor(lock2D ? 0xFFE9A84C : 0xFFD0D8E8);
-        });
-        grp1.addView(btn2DLock, lpMargin(0, 0, 4, 0));
-
-        btnGuides = makeChip("Guides", 0x00000000, 0xFFD0D8E8);
-        btnGuides.setOnClickListener(v -> {
-            showGuides = !showGuides;
-            stageView.setShowGuides(showGuides);
-            btnGuides.setBackground(makeBg(showGuides ? 0xFF1D3557 : 0x00000000, 0, 8));
-        });
-        grp1.addView(btnGuides, lpMargin(0, 0, 4, 0));
-
-        TextView btnMulti = makeChip("Multi", 0x00000000, 0xFFD0D8E8);
-        btnMulti.setOnClickListener(v -> {
-            multiSelectMode = !multiSelectMode;
-            if (!multiSelectMode) multiSelectedIds.clear();
-            btnMulti.setBackground(makeBg(multiSelectMode ? 0xFF3A2D12 : 0x00000000, multiSelectMode ? 0xFFE9A84C : 0, 8));
-            btnMulti.setTextColor(multiSelectMode ? 0xFFE9A84C : 0xFFD0D8E8);
-            Toast.makeText(this, multiSelectMode ? "Multi-Select ON: tap elements then Align/Group" : "Multi-Select OFF", Toast.LENGTH_SHORT).show();
-        });
-        grp1.addView(btnMulti);
-        toolRow.addView(grp1, lpMargin(0, 0, 8, 0));
-
-        LinearLayout grp2 = new LinearLayout(this);
-        grp2.setOrientation(LinearLayout.HORIZONTAL);
-        grp2.setPadding(d(3), d(3), d(3), d(3));
-        grp2.setBackground(KinePlotTheme.roundBg(0xD40A0C12, 0x22FFFFFF, 10, dp));
-
-        btnToolSelect = makeChip("Select", 0xFF2C3548, Color.WHITE);
-        btnToolPan = makeChip("Pan", 0x00000000, 0xFFB0BACB);
-        btnToolYarn = makeChip("Yarn", 0x00000000, 0xFFB0BACB);
-        btnToolOrbit = makeChip("Orbit", 0x00000000, 0xFFB0BACB);
-        btnToolSelect.setOnClickListener(v -> setToolMode("select"));
-        btnToolPan.setOnClickListener(v -> setToolMode("pan"));
-        btnToolYarn.setOnClickListener(v -> setToolMode("yarn"));
-        btnToolOrbit.setOnClickListener(v -> setToolMode("orbit"));
-        grp2.addView(btnToolSelect, lpMargin(0, 0, 3, 0));
-        grp2.addView(btnToolPan, lpMargin(0, 0, 3, 0));
-        grp2.addView(btnToolYarn, lpMargin(0, 0, 3, 0));
-        grp2.addView(btnToolOrbit);
-        toolRow.addView(grp2);
-        toolScroll.addView(toolRow);
-
-        // 3. LIVE 60FPS 3D STAGE WITH FLOATING CINEMA HUD
+        // =====================================================================
+        // 2. UNOBSTRUCTED 60FPS 3D STAGE + RIGHT-EDGE GLASS ICON TOOL RAIL
+        // =====================================================================
         FrameLayout stageWrap = new FrameLayout(this);
         stageWrap.setBackgroundColor(0xFF050609);
+
         stageView = new StageView(this);
         stageView.setListener(new StageView.Listener() {
             @Override public void onElementSelected(ProjectModel.BoardElement el) {
@@ -334,7 +241,7 @@ public class StudioActivity extends Activity {
                     Toast.makeText(StudioActivity.this, multiSelectedIds.size() + " selected", Toast.LENGTH_SHORT).show();
                 }
                 timelineView.setSelectedId(selectedId);
-                updateContextBar();
+                updateSelectionChrome();
                 if ("edit".equals(activeTrayKey)) populateSplitTray("edit");
             }
             @Override public void onBoardModified() { pushUndoState(); repo.saveProject(project); }
@@ -346,14 +253,17 @@ public class StudioActivity extends Activity {
                 c.fromId = from.id; c.toId = to.id; c.label = "LINK"; c.color = 0xFFE53935; c.style = "yarn";
                 project.connections.add(c);
                 pushUndoState(); repo.saveProject(project); stageView.invalidate();
-                Toast.makeText(StudioActivity.this, "Connected " + from.title + " → " + to.title, Toast.LENGTH_SHORT).show();
+                Toast.makeText(StudioActivity.this, "Linked " + from.title + " → " + to.title, Toast.LENGTH_SHORT).show();
+            }
+            @Override public void onSketchCompleted(List<Float> worldPoints) {
+                createFreehandSketchElement(worldPoints);
             }
         });
         FrameLayout.LayoutParams svLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         svLp.gravity = Gravity.CENTER;
         stageWrap.addView(stageView, svLp);
         stageWrap.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or_, ob) -> {
-            int pw = r - l - d(14), ph = b - t - d(84);
+            int pw = r - l - d(16), ph = b - t - d(18);
             if (pw <= 0 || ph <= 0 || project == null) return;
             float targetRatio = project.getAspectFloat();
             int tw = pw, th = Math.round(pw / targetRatio);
@@ -365,100 +275,126 @@ public class StudioActivity extends Activity {
             }
         });
 
-        FrameLayout.LayoutParams topHudLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        topHudLp.gravity = Gravity.TOP; topHudLp.topMargin = d(4);
-        stageWrap.addView(toolScroll, topHudLp);
+        // Subtle Top-Left Micro Viewport Controls (Cam View, Guides, Multi, Fullscreen Rotate — tiny 28dp glass circles!)
+        LinearLayout topLeftHud = new LinearLayout(this);
+        topLeftHud.setOrientation(LinearLayout.HORIZONTAL);
+        topLeftHud.setPadding(d(4), d(3), d(4), d(3));
+        topLeftHud.setBackground(KinePlotTheme.roundBg(0xB80A0C12, 0x1EFFFFFF, 99, dp));
 
-        // Floating Bottom HUD Stack (Contextual Selection Bar + Keyframe/Cam Quick Pill Row)
-        LinearLayout bottomHudCol = new LinearLayout(this);
-        bottomHudCol.setOrientation(LinearLayout.VERTICAL);
-
-        contextBarScroll = new HorizontalScrollView(this);
-        contextBarScroll.setHorizontalScrollBarEnabled(false);
-        contextBarScroll.setVisibility(View.GONE);
-        LinearLayout ctxBar = new LinearLayout(this);
-        ctxBar.setOrientation(LinearLayout.HORIZONTAL); ctxBar.setPadding(d(8), d(2), d(8), d(4));
-        LinearLayout ctxPillGroup = new LinearLayout(this);
-        ctxPillGroup.setOrientation(LinearLayout.HORIZONTAL); ctxPillGroup.setPadding(d(6), d(4), d(6), d(4));
-        ctxPillGroup.setBackground(KinePlotTheme.roundBg(0xE80C0E14, 0x554CC2FF, 12, dp));
-
-        ctxNamePill = makeChip("ELEMENT", 0xFF142A3E, KinePlotTheme.CYAN);
-        ctxNamePill.setTypeface(KinePlotTheme.mono(this));
-        ctxPillGroup.addView(ctxNamePill, lpMargin(0, 0, 5, 0));
-        TextView ctxQuick = makeChip("Inspect", 0xFF182436, Color.WHITE);
-        ctxQuick.setOnClickListener(v -> openSplitTray("edit", "edit", "Element Studio"));
-        ctxPillGroup.addView(ctxQuick, lpMargin(0, 0, 5, 0));
-        TextView ctxDial = makeChip("3D Dial", 0xFF182436, Color.WHITE);
-        ctxDial.setOnClickListener(v -> openSplitTray("dial", "fx", "3D Scrub Dial"));
-        ctxPillGroup.addView(ctxDial, lpMargin(0, 0, 5, 0));
-        TextView ctxSplit = makeChip("Split", 0xFF2B2214, 0xFFE9A84C);
-        ctxSplit.setOnClickListener(v -> splitSelectedClip());
-        ctxPillGroup.addView(ctxSplit, lpMargin(0, 0, 5, 0));
-        TextView ctxDup = makeChip("Dup", 0xFF182436, Color.WHITE);
-        ctxDup.setOnClickListener(v -> { copySelected(); pasteClipboard(); });
-        ctxPillGroup.addView(ctxDup, lpMargin(0, 0, 5, 0));
-        TextView ctxElKf = makeChip("◆ KF", 0xFF2C2312, 0xFFFFD54F);
-        ctxElKf.setOnClickListener(v -> addElementKeyframeAtCurrent());
-        ctxPillGroup.addView(ctxElKf, lpMargin(0, 0, 5, 0));
-        TextView ctxDel = makeChip("Del", 0xFF2E1418, 0xFFFF6B6B);
-        ctxDel.setOnClickListener(v -> deleteSelected());
-        ctxPillGroup.addView(ctxDel);
-        ctxBar.addView(ctxPillGroup);
-        contextBarScroll.addView(ctxBar);
-        bottomHudCol.addView(contextBarScroll);
-
-        LinearLayout kfRow = new LinearLayout(this);
-        kfRow.setOrientation(LinearLayout.HORIZONTAL); kfRow.setGravity(Gravity.CENTER_VERTICAL);
-        kfRow.setPadding(d(8), d(2), d(8), d(6));
-
-        TextView addCamKf = makeChip("◆ Cam", 0xD8112233, KinePlotTheme.CYAN);
-        addCamKf.setOnClickListener(v -> {
-            project.upsertCameraKeyframe(currentTimeSec, stageView.getCameraState(), activeCamEase);
-            pushUndoState(); repo.saveProject(project); timelineView.invalidate();
-            Toast.makeText(this, String.format(Locale.US, "Camera KF saved at %.2fs", currentTimeSec), Toast.LENGTH_SHORT).show();
+        btnCamViewIco = makeMiniRailBtn("camera", KinePlotTheme.CYAN, () -> {
+            camViewMode = !camViewMode; stageView.setCamViewMode(camViewMode);
+            btnCamViewIco.setImageDrawable(VectorIcons.create("camera", camViewMode ? KinePlotTheme.CYAN : 0xFF7B859A, dp));
+            Toast.makeText(this, camViewMode ? "Camera Preview ON" : "Free Roam View", Toast.LENGTH_SHORT).show();
         });
-        kfRow.addView(addCamKf, lpMargin(0, 0, 5, 0));
-
-        TextView addElKf = makeChip("◆ El", 0xD810131B, 0xFFFFD54F);
-        addElKf.setOnClickListener(v -> addElementKeyframeAtCurrent());
-        kfRow.addView(addElKf, lpMargin(0, 0, 5, 0));
-
-        btnAutoKf = makeChip("● Auto", 0xD83A161E, 0xFFFF8A80);
-        btnAutoKf.setOnClickListener(v -> {
-            autoKfEnabled = !autoKfEnabled;
-            btnAutoKf.setBackground(KinePlotTheme.rippleBg(autoKfEnabled ? 0xD83A161E : 0xD810131B, autoKfEnabled ? 0xFFE53935 : 0x22FFFFFF, 8, dp));
+        btnGuidesIco = makeMiniRailBtn("grid", 0xFF9DA6B8, () -> {
+            showGuides = !showGuides; stageView.setShowGuides(showGuides);
+            btnGuidesIco.setImageDrawable(VectorIcons.create("grid", showGuides ? KinePlotTheme.CYAN : 0xFF9DA6B8, dp));
         });
-        kfRow.addView(btnAutoKf, lpMargin(0, 0, 5, 0));
+        btnMultiIco = makeMiniRailBtn("group", 0xFF9DA6B8, () -> {
+            multiSelectMode = !multiSelectMode; if (!multiSelectMode) multiSelectedIds.clear();
+            btnMultiIco.setImageDrawable(VectorIcons.create("group", multiSelectMode ? 0xFFE9A84C : 0xFF9DA6B8, dp));
+            Toast.makeText(this, multiSelectMode ? "Multi-Select ON" : "Multi-Select OFF", Toast.LENGTH_SHORT).show();
+        });
+        ImageView rotIco = makeMiniRailBtn("fullscreen", 0xFF9DA6B8, () -> {
+            int cur = getResources().getConfiguration().orientation;
+            setRequestedOrientation(cur == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+                    ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                    : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+        });
+        topLeftHud.addView(btnCamViewIco, lpFixed(28, 28, 1, 0, 2, 0));
+        topLeftHud.addView(btnGuidesIco, lpFixed(28, 28, 1, 0, 2, 0));
+        topLeftHud.addView(btnMultiIco, lpFixed(28, 28, 1, 0, 2, 0));
+        topLeftHud.addView(rotIco, lpFixed(28, 28, 1, 0, 1, 0));
 
-        TextView camQuickBtn = makeChip("Cam Quick", 0xD8132738, 0xFFBAE6FD);
-        camQuickBtn.setOnClickListener(v -> openSplitTray("camera", "camera", "Camera & Choreograph"));
-        kfRow.addView(camQuickBtn, lpMargin(0, 0, 5, 0));
+        FrameLayout.LayoutParams tlLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlLp.gravity = Gravity.TOP | Gravity.START; tlLp.setMargins(d(8), d(8), 0, 0);
+        stageWrap.addView(topLeftHud, tlLp);
 
-        kfRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
-        TextView focusBtn = makeChip("Focus", 0xD810131B, Color.WHITE);
-        focusBtn.setOnClickListener(v -> focusSelectedElement());
-        kfRow.addView(focusBtn);
-        bottomHudCol.addView(kfRow);
+        // Sleek Right-Edge Vertical Glass Tool Rail (Alight Motion / Procreate Style: Select, Pan, Yarn, Sketch, Orbit, Focus)
+        LinearLayout rightRail = new LinearLayout(this);
+        rightRail.setOrientation(LinearLayout.VERTICAL);
+        rightRail.setGravity(Gravity.CENTER_HORIZONTAL);
+        rightRail.setPadding(d(3), d(4), d(3), d(4));
+        rightRail.setBackground(KinePlotTheme.roundBg(0xC00A0C12, 0x20FFFFFF, 16, dp));
 
-        FrameLayout.LayoutParams botHudLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        botHudLp.gravity = Gravity.BOTTOM;
-        stageWrap.addView(bottomHudCol, botHudLp);
-        root.addView(stageWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.15f));
+        String[] railIcons = {"pointer", "pan_hand", "yarn_link", "pen_sketch", "orbit_3d"};
+        for (int i = 0; i < 5; i++) {
+            final int idx = i;
+            railTools[i] = makeMiniRailBtn(railIcons[i], i == 0 ? KinePlotTheme.CYAN : 0xFF9DA6B8, () -> setToolMode(railModes[idx]));
+            if (i == 0) railTools[i].setBackground(KinePlotTheme.roundBg(0x284CC2FF, 0x554CC2FF, 10, dp));
+            rightRail.addView(railTools[i], lpFixed(30, 30, 0, 1, 0, 2));
+        }
+        View rDiv = new View(this); rDiv.setBackgroundColor(0x22FFFFFF);
+        rightRail.addView(rDiv, lpFixed(18, 1, 0, 2, 0, 3));
+        ImageView focusIco = makeMiniRailBtn("focus", 0xFFCBD5E1, this::focusSelectedElement);
+        rightRail.addView(focusIco, lpFixed(30, 30, 0, 1, 0, 1));
 
-        // 4. LOWER SPLIT-DECK HOST (Timeline Deck vs In-Place Tool Trays)
+        FrameLayout.LayoutParams rrLp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rrLp.gravity = Gravity.END | Gravity.CENTER_VERTICAL; rrLp.setMargins(0, 0, d(8), 0);
+        stageWrap.addView(rightRail, rrLp);
+
+        root.addView(stageWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.32f));
+
+        // =====================================================================
+        // 3. CONTEXTUAL SELECTION MICRO-BAR (Slim 34dp Strip — Only Visible When Selected!)
+        // =====================================================================
+        selActionStrip = new LinearLayout(this);
+        selActionStrip.setOrientation(LinearLayout.HORIZONTAL);
+        selActionStrip.setGravity(Gravity.CENTER_VERTICAL);
+        selActionStrip.setBackgroundColor(0xFF10141E);
+        selActionStrip.setPadding(d(10), d(4), d(10), d(4));
+        selActionStrip.setVisibility(View.GONE);
+
+        selNameLbl = new TextView(this);
+        selNameLbl.setTextColor(KinePlotTheme.CYAN); selNameLbl.setTextSize(10.5f);
+        selNameLbl.setTypeface(KinePlotTheme.mono(this));
+        selNameLbl.setSingleLine(true); selNameLbl.setEllipsize(TextUtils.TruncateAt.END);
+        selNameLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        selActionStrip.addView(selNameLbl);
+
+        TextView sEdit = makeChip("Inspect", 0xFF1A2538, Color.WHITE); sEdit.setOnClickListener(v -> openSplitTray("edit", "edit", "Element Inspector"));
+        TextView sDial = makeChip("3D Dial", 0xFF171C28, 0xFFCBD5E1); sDial.setOnClickListener(v -> openSplitTray("dial", "orbit_3d", "3D Transform Dial"));
+        TextView sSplit = makeChip("Split", 0xFF2B2214, 0xFFE9A84C); sSplit.setOnClickListener(v -> splitSelectedClip());
+        TextView sDup = makeChip("Dup", 0xFF171C28, 0xFFCBD5E1); sDup.setOnClickListener(v -> { copySelected(); pasteClipboard(); });
+        selActionStrip.addView(sEdit, lpMargin(4, 0, 4, 0));
+        selActionStrip.addView(sDial, lpMargin(0, 0, 4, 0));
+        selActionStrip.addView(sSplit, lpMargin(0, 0, 4, 0));
+        selActionStrip.addView(sDup);
+        root.addView(selActionStrip);
+
+        // =====================================================================
+        // 4. LOWER SPLIT-DECK HOST (NLE Timeline Deck vs Pro Inspector Trays)
+        // =====================================================================
         FrameLayout lowerDeckHost = new FrameLayout(this);
-        lowerDeckHost.setBackgroundColor(0xFF0D0F14);
+        lowerDeckHost.setBackgroundColor(0xFF0C0E14);
 
         // --- A. TIMELINE DECK ---
         timelineDeckContainer = new LinearLayout(this);
         timelineDeckContainer.setOrientation(LinearLayout.VERTICAL);
 
-        View tlTopDiv = new View(this); tlTopDiv.setBackgroundColor(0x1CFFFFFF);
-        timelineDeckContainer.addView(tlTopDiv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(1)));
+        View tlDiv = new View(this); tlDiv.setBackgroundColor(0x1CFFFFFF);
+        timelineDeckContainer.addView(tlDiv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(1)));
 
+        // Pro Broadcast Transport Bar (Left TC | Center Play/Step | Right Keyframe, Loop, Magnet, Marker)
         LinearLayout transRow = new LinearLayout(this);
         transRow.setOrientation(LinearLayout.HORIZONTAL); transRow.setGravity(Gravity.CENTER_VERTICAL);
         transRow.setPadding(d(10), d(6), d(10), d(6));
+
+        LinearLayout tcCol = new LinearLayout(this); tcCol.setOrientation(LinearLayout.VERTICAL);
+        timecodeView = new TextView(this);
+        timecodeView.setText("00:00.00"); timecodeView.setTextColor(Color.WHITE); timecodeView.setTextSize(12f);
+        timecodeView.setTypeface(KinePlotTheme.mono(this));
+        durationView = new TextView(this);
+        durationView.setText("/ 00:14.0"); durationView.setTextColor(0xFF6B768B); durationView.setTextSize(9f);
+        durationView.setTypeface(KinePlotTheme.mono(this));
+        tcCol.addView(timecodeView); tcCol.addView(durationView);
+        transRow.addView(tcCol);
+
+        transRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        ImageView stepBack = makeVecIconBtn("step_back", 0xFF151923, Color.WHITE, 30, 30);
+        stepBack.setOnClickListener(v -> { currentTimeSec = Math.max(0f, currentTimeSec - (1f / project.fps)); updateTimeUi(); });
+        transRow.addView(stepBack, lpFixed(30, 30, 0, 0, 6, 0));
 
         playBtn = new ImageView(this);
         playBtn.setImageDrawable(VectorIcons.create("play_glyph", 0xFF07080B, dp));
@@ -466,121 +402,74 @@ public class StudioActivity extends Activity {
         playBtn.setPadding(d(9), d(9), d(8), d(9));
         playBtn.setBackground(KinePlotTheme.rippleBg(Color.WHITE, 0, 99, dp));
         playBtn.setOnClickListener(v -> togglePlayback(!isPlaying));
-        transRow.addView(playBtn, lpFixed(34, 34, 0, 0, 7, 0));
+        transRow.addView(playBtn, lpFixed(36, 36, 0, 0, 6, 0));
 
-        ImageView stepBack = makeVecIconBtn("step_back", 0xFF141820, Color.WHITE, 30, 28);
-        stepBack.setOnClickListener(v -> { currentTimeSec = Math.max(0f, currentTimeSec - (1f / project.fps)); updateTimeUi(); });
-        transRow.addView(stepBack, lpFixed(30, 28, 0, 0, 4, 0));
-
-        ImageView stepFwd = makeVecIconBtn("step_fwd", 0xFF141820, Color.WHITE, 30, 28);
+        ImageView stepFwd = makeVecIconBtn("step_fwd", 0xFF151923, Color.WHITE, 30, 30);
         stepFwd.setOnClickListener(v -> { currentTimeSec = Math.min(project.durationSec, currentTimeSec + (1f / project.fps)); updateTimeUi(); });
-        transRow.addView(stepFwd, lpFixed(30, 28, 0, 0, 8, 0));
-
-        timecodeView = new TextView(this);
-        timecodeView.setText("00:00.00"); timecodeView.setTextColor(Color.WHITE); timecodeView.setTextSize(12.5f);
-        timecodeView.setTypeface(KinePlotTheme.mono(this));
-        transRow.addView(timecodeView, lpMargin(0, 0, 8, 0));
+        transRow.addView(stepFwd, lpFixed(30, 30, 0, 0, 0, 0));
 
         transRow.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
 
-        btnLoop = makeVecIconBtn("loop", Color.WHITE, 0xFF07080B, 31, 28);
+        btnSmartKf = makeVecIconBtn("keyframe_add", 0xFF142438, KinePlotTheme.CYAN, 31, 30);
+        btnSmartKf.setOnClickListener(v -> {
+            if (selectedId != null) addElementKeyframeAtCurrent();
+            else {
+                project.upsertCameraKeyframe(currentTimeSec, stageView.getCameraState(), activeCamEase);
+                pushUndoState(); repo.saveProject(project); timelineView.invalidate();
+                Toast.makeText(this, String.format(Locale.US, "Camera KF saved at %.2fs", currentTimeSec), Toast.LENGTH_SHORT).show();
+            }
+        });
+        transRow.addView(btnSmartKf, lpFixed(31, 30, 0, 0, 4, 0));
+
+        btnLoop = makeVecIconBtn("loop", 0xFF1D2434, Color.WHITE, 30, 30);
         btnLoop.setOnClickListener(v -> {
             loopEnabled = !loopEnabled;
-            btnLoop.setBackground(KinePlotTheme.rippleBg(loopEnabled ? Color.WHITE : 0xFF141820, 0x1EFFFFFF, 8, dp));
-            btnLoop.setImageDrawable(VectorIcons.create("loop", loopEnabled ? 0xFF07080B : Color.WHITE, dp));
+            btnLoop.setImageDrawable(VectorIcons.create("loop", loopEnabled ? Color.WHITE : 0xFF6B768B, dp));
+            btnLoop.setBackground(KinePlotTheme.rippleBg(loopEnabled ? 0xFF1D2434 : 0xFF12151E, 0x1CFFFFFF, 8, dp));
         });
-        transRow.addView(btnLoop, lpFixed(31, 28, 0, 0, 5, 0));
+        transRow.addView(btnLoop, lpFixed(30, 30, 0, 0, 4, 0));
 
-        btnSnap = makeVecIconBtn("snap", Color.WHITE, 0xFFE53935, 31, 28);
+        btnSnap = makeVecIconBtn("magnet", 0xFF142438, KinePlotTheme.CYAN, 30, 30);
         btnSnap.setOnClickListener(v -> {
-            snapEnabled = !snapEnabled;
-            timelineView.setSnapEnabled(snapEnabled);
-            btnSnap.setBackground(KinePlotTheme.rippleBg(snapEnabled ? Color.WHITE : 0xFF141820, 0x1EFFFFFF, 8, dp));
-            btnSnap.setImageDrawable(VectorIcons.create("snap", snapEnabled ? 0xFFE53935 : Color.WHITE, dp));
+            snapEnabled = !snapEnabled; timelineView.setSnapEnabled(snapEnabled);
+            btnSnap.setImageDrawable(VectorIcons.create("magnet", snapEnabled ? KinePlotTheme.CYAN : 0xFF6B768B, dp));
+            btnSnap.setBackground(KinePlotTheme.rippleBg(snapEnabled ? 0xFF142438 : 0xFF12151E, 0x1CFFFFFF, 8, dp));
         });
-        transRow.addView(btnSnap, lpFixed(31, 28, 0, 0, 5, 0));
+        transRow.addView(btnSnap, lpFixed(30, 30, 0, 0, 4, 0));
 
-        ImageView markerBtn = makeVecIconBtn("marker", 0xFF141820, 0xFFFF5252, 31, 28);
+        ImageView markerBtn = makeVecIconBtn("marker", 0xFF151923, 0xFFFBBF24, 30, 30);
         markerBtn.setOnClickListener(v -> {
             ProjectModel.TimelineMarker mk = new ProjectModel.TimelineMarker();
             mk.timeSec = currentTimeSec;
             mk.color = MARKER_PALETTE[project.markers.size() % MARKER_PALETTE.length];
-            project.markers.add(mk);
-            repo.saveProject(project); timelineView.invalidate();
-            Toast.makeText(this, String.format(Locale.US, "Marker added at %.2fs", currentTimeSec), Toast.LENGTH_SHORT).show();
+            project.markers.add(mk); repo.saveProject(project); timelineView.invalidate();
+            Toast.makeText(this, String.format(Locale.US, "Marker at %.2fs", currentTimeSec), Toast.LENGTH_SHORT).show();
         });
-        transRow.addView(markerBtn, lpFixed(31, 28, 0, 0, 0, 0));
+        transRow.addView(markerBtn, lpFixed(30, 30, 0, 0, 0, 0));
         timelineDeckContainer.addView(transRow);
 
-        // Full Edit Action Ribbon (Split, Cut, Copy, Paste, Group, Ungroup, Layer, Zoom +/-/Fit, Markers, +VO, +Music, Delete)
-        HorizontalScrollView ribScroll = new HorizontalScrollView(this);
-        ribScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout ribRow = new LinearLayout(this);
-        ribRow.setOrientation(LinearLayout.HORIZONTAL); ribRow.setGravity(Gravity.CENTER_VERTICAL);
-        ribRow.setPadding(d(8), d(3), d(8), d(5));
+        // Clean Pure-Icon Timeline Action Strip (Zero Clunky Boxes!)
+        HorizontalScrollView ribScroll = new HorizontalScrollView(this); ribScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout ribRow = new LinearLayout(this); ribRow.setOrientation(LinearLayout.HORIZONTAL); ribRow.setGravity(Gravity.CENTER_VERTICAL);
+        ribRow.setPadding(d(10), d(2), d(10), d(5));
 
-        ImageView splitBtn = makeVecIconBtn("split", 0xFF2B2214, 0xFFE9A84C, 34, 28);
-        splitBtn.setOnClickListener(v -> splitSelectedClip());
-        ribRow.addView(splitBtn, lpFixed(34, 28, 0, 0, 5, 0));
-
-        ImageView cutBtn = makeVecIconBtn("cut", 0xFF141820, Color.WHITE, 34, 28);
-        cutBtn.setOnClickListener(v -> { copySelected(); deleteSelected(); });
-        ribRow.addView(cutBtn, lpFixed(34, 28, 0, 0, 5, 0));
-
-        ImageView copyBtn = makeVecIconBtn("copy", 0xFF141820, Color.WHITE, 34, 28);
-        copyBtn.setOnClickListener(v -> copySelected());
-        ribRow.addView(copyBtn, lpFixed(34, 28, 0, 0, 5, 0));
-
-        ImageView pasteBtn = makeVecIconBtn("paste", 0xFF141820, Color.WHITE, 34, 28);
-        pasteBtn.setOnClickListener(v -> pasteClipboard());
-        ribRow.addView(pasteBtn, lpFixed(34, 28, 0, 0, 6, 0));
-
-        TextView grpBtn = makeChip("Group", 0xFF262014, 0xFFE9A84C);
-        grpBtn.setOnClickListener(v -> {
-            if (multiSelectedIds.size() < 2) { Toast.makeText(this, "Turn on Multi & tap 2+ elements to Group", Toast.LENGTH_SHORT).show(); return; }
-            String gid = "grp_" + System.currentTimeMillis();
-            for (ProjectModel.BoardElement e : project.elements) if (multiSelectedIds.contains(e.id)) e.groupId = gid;
-            pushUndoState(); repo.saveProject(project);
-            Toast.makeText(this, "Grouped " + multiSelectedIds.size() + " elements!", Toast.LENGTH_SHORT).show();
-        });
-        ribRow.addView(grpBtn, lpMargin(0, 0, 5, 0));
-
-        TextView ungrpBtn = makeChip("Ungroup", 0xFF141820, 0xFFD0D8E8);
-        ungrpBtn.setOnClickListener(v -> {
-            ProjectModel.BoardElement sel = findSelected();
-            if (sel != null && sel.groupId != null && !sel.groupId.isEmpty()) {
-                String gid = sel.groupId;
-                for (ProjectModel.BoardElement e : project.elements) if (gid.equals(e.groupId)) e.groupId = "";
-                pushUndoState(); repo.saveProject(project);
-                Toast.makeText(this, "Ungrouped elements", Toast.LENGTH_SHORT).show();
-            } else Toast.makeText(this, "Selected element is not in a group", Toast.LENGTH_SHORT).show();
-        });
-        ribRow.addView(ungrpBtn, lpMargin(0, 0, 6, 0));
-
-        ImageView layerUpBtn = makeVecIconBtn("layer_up", 0xFF162235, KinePlotTheme.CYAN, 34, 28);
-        layerUpBtn.setOnClickListener(v -> timelineView.shiftSelectedLayer(-1));
-        ribRow.addView(layerUpBtn, lpFixed(34, 28, 0, 0, 5, 0));
-
-        ImageView layerDownBtn = makeVecIconBtn("layer_down", 0xFF162235, KinePlotTheme.CYAN, 34, 28);
-        layerDownBtn.setOnClickListener(v -> timelineView.shiftSelectedLayer(1));
-        ribRow.addView(layerDownBtn, lpFixed(34, 28, 0, 0, 6, 0));
-
-        TextView zIn = makeChip("Z+", 0xFF141820, 0xFF9DA6B8); zIn.setOnClickListener(v -> timelineView.zoomIn());
-        TextView zOut = makeChip("Z−", 0xFF141820, 0xFF9DA6B8); zOut.setOnClickListener(v -> timelineView.zoomOut());
-        TextView zFit = makeChip("Fit", 0xFF141820, 0xFF9DA6B8); zFit.setOnClickListener(v -> timelineView.zoomFit());
-        ribRow.addView(zIn, lpMargin(0, 0, 4, 0)); ribRow.addView(zOut, lpMargin(0, 0, 4, 0)); ribRow.addView(zFit, lpMargin(0, 0, 6, 0));
-
-        TextView prevMk = makeChip("◀◆", 0xFF141820, 0xFFFBBF24); prevMk.setOnClickListener(v -> jumpMarker(-1));
-        TextView nextMk = makeChip("◆▶", 0xFF141820, 0xFFFBBF24); nextMk.setOnClickListener(v -> jumpMarker(1));
-        ribRow.addView(prevMk, lpMargin(0, 0, 4, 0)); ribRow.addView(nextMk, lpMargin(0, 0, 6, 0));
-
-        TextView addVoB = makeChip("+VO", 0xFF123528, 0xFF4ADE80); addVoB.setOnClickListener(v -> pickMedia("audio/*", REQ_PICK_AUDIO));
-        TextView addMusB = makeChip("+Music", 0xFF2D1B4E, 0xFFC084FC); addMusB.setOnClickListener(v -> pickMedia("audio/*", REQ_PICK_MUSIC));
-        ribRow.addView(addVoB, lpMargin(0, 0, 4, 0)); ribRow.addView(addMusB, lpMargin(0, 0, 6, 0));
-
-        ImageView delBtn = makeVecIconBtn("delete", 0xFF2E1418, 0xFFFF6B6B, 34, 28);
-        delBtn.setOnClickListener(v -> deleteSelected());
-        ribRow.addView(delBtn, lpFixed(34, 28, 0, 0, 0, 0));
+        addRibIcon(ribRow, "split", 0xFFE9A84C, this::splitSelectedClip);
+        addRibIcon(ribRow, "cut", 0xFFCBD5E1, () -> { copySelected(); deleteSelected(); });
+        addRibIcon(ribRow, "copy", 0xFFCBD5E1, this::copySelected);
+        addRibIcon(ribRow, "paste", 0xFFCBD5E1, this::pasteClipboard);
+        addRibDivider(ribRow);
+        addRibIcon(ribRow, "layer_up", KinePlotTheme.CYAN, () -> timelineView.shiftSelectedLayer(-1));
+        addRibIcon(ribRow, "layer_down", KinePlotTheme.CYAN, () -> timelineView.shiftSelectedLayer(1));
+        addRibIcon(ribRow, "group", 0xFFE9A84C, this::groupSelected);
+        addRibDivider(ribRow);
+        addRibIcon(ribRow, "zoom_in", 0xFF9DA6B8, () -> timelineView.zoomIn());
+        addRibIcon(ribRow, "zoom_out", 0xFF9DA6B8, () -> timelineView.zoomOut());
+        addRibIcon(ribRow, "fullscreen", 0xFF9DA6B8, () -> timelineView.zoomFit());
+        addRibDivider(ribRow);
+        addRibIcon(ribRow, "mic", 0xFF4ADE80, () -> pickMedia("audio/*", REQ_PICK_AUDIO));
+        addRibIcon(ribRow, "music", 0xFFC084FC, () -> pickMedia("audio/*", REQ_PICK_MUSIC));
+        addRibDivider(ribRow);
+        addRibIcon(ribRow, "delete", 0xFFFF6B6B, this::deleteSelected);
 
         ribScroll.addView(ribRow);
         timelineDeckContainer.addView(ribScroll);
@@ -591,50 +480,49 @@ public class StudioActivity extends Activity {
             @Override public void onElementSelected(ProjectModel.BoardElement el) {
                 selectedId = el != null ? el.id : null;
                 stageView.setSelectedId(selectedId);
-                updateContextBar();
+                updateSelectionChrome();
             }
             @Override public void onTimelineModified() { pushUndoState(); repo.saveProject(project); stageView.invalidate(); }
         });
         timelineDeckContainer.addView(timelineView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         lowerDeckHost.addView(timelineDeckContainer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // --- B. IN-PLACE SPLIT-DECK TRAY ---
+        // --- B. PRO SPLIT-DECK INSPECTOR TRAY ---
         splitTrayContainer = new LinearLayout(this);
         splitTrayContainer.setOrientation(LinearLayout.VERTICAL);
-        splitTrayContainer.setBackgroundColor(0xFF0D0F14);
+        splitTrayContainer.setBackgroundColor(0xFF0C0E14);
         splitTrayContainer.setVisibility(View.GONE);
 
-        LinearLayout grabWrap = new LinearLayout(this); grabWrap.setGravity(Gravity.CENTER); grabWrap.setPadding(0, d(6), 0, d(4));
-        View grabPill = new View(this); grabPill.setBackground(makeBg(0x38FFFFFF, 0, 99));
-        grabWrap.addView(grabPill, lpFixed(36, 4, 0, 0, 0, 0));
+        LinearLayout grabWrap = new LinearLayout(this); grabWrap.setGravity(Gravity.CENTER); grabWrap.setPadding(0, d(6), 0, d(2));
+        View grabPill = new View(this); grabPill.setBackground(KinePlotTheme.roundBg(0x36FFFFFF, 0, 99, dp));
+        grabWrap.addView(grabPill, lpFixed(34, 3, 0, 0, 0, 0));
         splitTrayContainer.addView(grabWrap);
 
         LinearLayout trayHdr = new LinearLayout(this);
         trayHdr.setOrientation(LinearLayout.HORIZONTAL); trayHdr.setGravity(Gravity.CENTER_VERTICAL);
-        trayHdr.setPadding(d(12), d(2), d(12), d(8));
+        trayHdr.setPadding(d(12), d(4), d(12), d(8));
 
         splitTrayIcon = new ImageView(this);
         splitTrayIcon.setScaleType(ImageView.ScaleType.FIT_CENTER); splitTrayIcon.setPadding(d(5), d(5), d(5), d(5));
-        splitTrayIcon.setBackground(makeBg(0xFF132638, 0xFF28557A, 7));
+        splitTrayIcon.setBackground(KinePlotTheme.roundBg(0x1E4CC2FF, 0x384CC2FF, 8, dp));
         trayHdr.addView(splitTrayIcon, lpFixed(26, 26, 0, 0, 8, 0));
 
         splitTrayTitle = new TextView(this);
         splitTrayTitle.setTextColor(Color.WHITE); splitTrayTitle.setTextSize(14f);
+        splitTrayTitle.setSingleLine(true); splitTrayTitle.setEllipsize(TextUtils.TruncateAt.END);
         splitTrayTitle.setTypeface(KinePlotTheme.display(this));
         splitTrayTitle.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         trayHdr.addView(splitTrayTitle);
 
-        trayPlayBtn = makeChip("▶ Play", 0xFF0A0C10, Color.WHITE);
-        trayPlayBtn.setOnClickListener(v -> togglePlayback(!isPlaying));
-        trayHdr.addView(trayPlayBtn, lpMargin(0, 0, 6, 0));
+        trayPlayIcon = makeVecIconBtn("play_glyph", Color.WHITE, 0xFF090A0D, 30, 30);
+        trayPlayIcon.setBackground(KinePlotTheme.rippleBg(Color.WHITE, 0, 99, dp));
+        trayPlayIcon.setPadding(d(8), d(8), d(7), d(8));
+        trayPlayIcon.setOnClickListener(v -> togglePlayback(!isPlaying));
+        trayHdr.addView(trayPlayIcon, lpFixed(30, 30, 0, 0, 6, 0));
 
-        TextView backToTl = makeChip("Timeline", 0xFF181E2B, 0xFFD0D8E8);
-        backToTl.setOnClickListener(v -> closeSplitTray());
-        trayHdr.addView(backToTl, lpMargin(0, 0, 6, 0));
-
-        TextView closeTray = makeChip("✕", 0xFF1B2232, Color.WHITE);
+        ImageView closeTray = makeVecIconBtn("close", 0xFF171C28, 0xFF9DA6B8, 30, 30);
         closeTray.setOnClickListener(v -> closeSplitTray());
-        trayHdr.addView(closeTray);
+        trayHdr.addView(closeTray, lpFixed(30, 30, 0, 0, 0, 0));
         splitTrayContainer.addView(trayHdr);
 
         View trayDivider = new View(this); trayDivider.setBackgroundColor(0x16FFFFFF);
@@ -648,19 +536,21 @@ public class StudioActivity extends Activity {
         splitTrayContainer.addView(trayScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         lowerDeckHost.addView(splitTrayContainer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        root.addView(lowerDeckHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.08f));
+        root.addView(lowerDeckHost, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.05f));
 
-        // 5. BOTTOM NAVIGATION DOCK
+        // =====================================================================
+        // 5. ALIGHT MOTION / CAPCUT PRO BOTTOM DOCK (56dp)
+        // =====================================================================
         View botDiv = new View(this); botDiv.setBackgroundColor(0x1CFFFFFF);
         root.addView(botDiv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, d(1)));
 
         LinearLayout bottomBar = new LinearLayout(this);
         bottomBar.setOrientation(LinearLayout.HORIZONTAL);
-        bottomBar.setBackgroundColor(0xFF0D0F14);
+        bottomBar.setBackgroundColor(0xFF090B0F);
         bottomBar.setPadding(d(4), d(6), d(4), d(8));
 
         String[] navTitles = {"Add", "Edit", "Board FX", "Camera", "Layers", "Project"};
-        String[] trayHeaders = {"Add Studio Assets", "Element Inspector", "Board FX & Audio", "Camera & Choreograph", "Layers & Connectors", "Project & Templates"};
+        String[] trayHeaders = {"Add Studio Assets", "Element Inspector", "Board FX & Audio", "Camera Studio", "Layers & Links", "Project & Templates"};
         for (int i = 0; i < 6; i++) {
             final int idx = i;
             bottomBar.addView(makeNavTab(idx, navKeys[i], navTitles[i], () -> {
@@ -672,16 +562,76 @@ public class StudioActivity extends Activity {
         return root;
     }
 
+    private void addRibIcon(LinearLayout parent, String icon, int color, Runnable onClick) {
+        ImageView iv = makeVecIconBtn(icon, 0xFF151923, color, 32, 28);
+        iv.setOnClickListener(v -> onClick.run());
+        parent.addView(iv, lpFixed(32, 28, 0, 0, 5, 0));
+    }
+
+    private void addRibDivider(LinearLayout parent) {
+        View v = new View(this); v.setBackgroundColor(0x1EFFFFFF);
+        parent.addView(v, lpFixed(1, 18, 2, 0, 7, 0));
+    }
+
+    private ImageView makeMiniRailBtn(String icon, int color, Runnable onClick) {
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(VectorIcons.create(icon, color, dp));
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setPadding(d(6), d(6), d(6), d(6));
+        iv.setOnClickListener(v -> onClick.run());
+        return iv;
+    }
+
+    private void createFreehandSketchElement(List<Float> worldPoints) {
+        if (worldPoints == null || worldPoints.size() < 6) return;
+        float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        for (int i = 0; i < worldPoints.size(); i += 2) {
+            minX = Math.min(minX, worldPoints.get(i)); maxX = Math.max(maxX, worldPoints.get(i));
+            minY = Math.min(minY, worldPoints.get(i + 1)); maxY = Math.max(maxY, worldPoints.get(i + 1));
+        }
+        float cx = (minX + maxX) * 0.5f, cy = (minY + maxY) * 0.5f;
+        ProjectModel.BoardElement el = new ProjectModel.BoardElement();
+        el.type = "sketch"; el.title = "SKETCH"; el.x = cx; el.y = cy;
+        el.width = Math.max(80f, (maxX - minX) + 32f); el.height = Math.max(60f, (maxY - minY) + 32f);
+        for (int i = 0; i < worldPoints.size(); i += 2) {
+            el.sketchPoints.add(worldPoints.get(i) - cx);
+            el.sketchPoints.add(worldPoints.get(i + 1) - cy);
+        }
+        el.startSec = currentTimeSec; el.endSec = Math.min(project.durationSec, currentTimeSec + 6f);
+        if (el.endSec - el.startSec < 1f) { el.startSec = 0f; el.endSec = project.durationSec; }
+        el.trackLaneId = "lane_" + System.currentTimeMillis(); el.layerOrder = project.elements.size();
+        project.elements.add(el); selectedId = el.id;
+        pushUndoState(); repo.saveProject(project);
+        stageView.setSelectedId(selectedId); timelineView.setSelectedId(selectedId);
+        timelineView.rebuildLanes(); stageView.invalidate(); timelineView.invalidate();
+        updateSelectionChrome();
+    }
+
+    private void groupSelected() {
+        if (multiSelectedIds.size() < 2) {
+            ProjectModel.BoardElement sel = findSelected();
+            if (sel != null && sel.groupId != null && !sel.groupId.isEmpty()) {
+                String gid = sel.groupId;
+                for (ProjectModel.BoardElement e : project.elements) if (gid.equals(e.groupId)) e.groupId = "";
+                pushUndoState(); repo.saveProject(project);
+                Toast.makeText(this, "Ungrouped", Toast.LENGTH_SHORT).show();
+            } else Toast.makeText(this, "Turn on Multi-Select & tap 2+ elements to Group", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String gid = "grp_" + System.currentTimeMillis();
+        for (ProjectModel.BoardElement e : project.elements) if (multiSelectedIds.contains(e.id)) e.groupId = gid;
+        pushUndoState(); repo.saveProject(project);
+        Toast.makeText(this, "Grouped " + multiSelectedIds.size() + " elements", Toast.LENGTH_SHORT).show();
+    }
+
     void openSplitTray(String key, String iconName, String title) {
         activeTrayKey = key;
         splitTrayTitle.setText(title);
-        splitTrayTitle.setTypeface(KinePlotTheme.display(this));
         splitTrayIcon.setImageDrawable(VectorIcons.create(iconName, KinePlotTheme.CYAN, dp));
         timelineDeckContainer.setVisibility(View.GONE);
         splitTrayContainer.setVisibility(View.VISIBLE);
-        splitTrayContainer.setAlpha(0f);
-        splitTrayContainer.setTranslationY(d(16));
-        splitTrayContainer.animate().alpha(1f).translationY(0f).setDuration(190).start();
+        splitTrayContainer.setAlpha(0f); splitTrayContainer.setTranslationY(d(14));
+        splitTrayContainer.animate().alpha(1f).translationY(0f).setDuration(180).start();
         updateNavHighlight();
         populateSplitTray(key);
     }
@@ -691,14 +641,14 @@ public class StudioActivity extends Activity {
         splitTrayContainer.setVisibility(View.GONE);
         timelineDeckContainer.setVisibility(View.VISIBLE);
         timelineDeckContainer.setAlpha(0f);
-        timelineDeckContainer.animate().alpha(1f).setDuration(160).start();
+        timelineDeckContainer.animate().alpha(1f).setDuration(150).start();
         updateNavHighlight();
     }
 
     private void updateNavHighlight() {
         for (int i = 0; i < 6; i++) {
             boolean act = navKeys[i].equals(activeTrayKey);
-            navIcons[i].setImageDrawable(VectorIcons.create(navKeys[i], act ? KinePlotTheme.CYAN : 0xFF9DA6B8, dp));
+            navIcons[i].setImageDrawable(VectorIcons.create(navKeys[i], act ? KinePlotTheme.CYAN : (i == 0 ? 0xFFF24C4F : 0xFF9DA6B8), dp));
             navLabels[i].setTextColor(act ? KinePlotTheme.CYAN : 0xFF7B859A);
             if (navCells[i] != null) navCells[i].setBackground(act ? KinePlotTheme.roundBg(0x1C4CC2FF, 0x384CC2FF, 11, dp) : null);
         }
@@ -721,16 +671,18 @@ public class StudioActivity extends Activity {
     private void buildDialTray(LinearLayout body) {
         ProjectModel.BoardElement sel = findSelected();
         if (sel == null) { closeSplitTray(); return; }
-        splitTrayTitle.setText("3D Dial • " + sel.title);
-        addSlider(body, "Spin Z°", -180, 180, Math.round(sel.rotation), v -> { sel.rotation = v; stageView.invalidate(); });
-        addSlider(body, "Tilt X°", -65, 65, Math.round(sel.tiltX), v -> { sel.tiltX = v; stageView.invalidate(); });
-        addSlider(body, "Tilt Y°", -65, 65, Math.round(sel.tiltY), v -> { sel.tiltY = v; stageView.invalidate(); });
-        addSlider(body, "Depth Z", -400, 500, Math.round(sel.z), v -> { sel.z = v; stageView.invalidate(); });
-        addSlider(body, "Scale %", 20, 300, Math.round(sel.scale * 100), v -> { sel.scale = v / 100f; stageView.invalidate(); });
-        addSlider(body, "Opacity%", 10, 100, Math.round(sel.opacity * 100), v -> { sel.opacity = v / 100f; stageView.invalidate(); });
+        Runnable save = () -> repo.saveProject(project);
+        LinearLayout card = ProUiWidgets.makeSectionCard(this, "3D SCRUB DIAL · " + sel.title, dp);
+        card.addView(ProUiWidgets.makeProSliderRow(this, "Rotate Z", -180, 180, Math.round(sel.rotation), 0, "°", dp, v -> { sel.rotation = v; stageView.invalidate(); }, save));
+        card.addView(ProUiWidgets.makeProSliderRow(this, "Tilt X", -65, 65, Math.round(sel.tiltX), 0, "°", dp, v -> { sel.tiltX = v; stageView.invalidate(); }, save));
+        card.addView(ProUiWidgets.makeProSliderRow(this, "Tilt Y", -65, 65, Math.round(sel.tiltY), 0, "°", dp, v -> { sel.tiltY = v; stageView.invalidate(); }, save));
+        card.addView(ProUiWidgets.makeProSliderRow(this, "Depth Z", -400, 500, Math.round(sel.z), 0, "", dp, v -> { sel.z = v; stageView.invalidate(); }, save));
+        card.addView(ProUiWidgets.makeProSliderRow(this, "Scale", 20, 300, Math.round(sel.scale * 100), 100, "%", dp, v -> { sel.scale = v / 100f; stageView.invalidate(); }, save));
+        card.addView(ProUiWidgets.makeProSliderRow(this, "Opacity", 10, 100, Math.round(sel.opacity * 100), 100, "%", dp, v -> { sel.opacity = v / 100f; stageView.invalidate(); }, save));
+        body.addView(card);
     }
 
-    // --- MULTI-SELECT / GROUP OPERATIONS (Align 6-Way, Distribute, Stagger, Sync Ends) ---
+    // --- MULTI-SELECT / GROUP OPERATIONS ---
     List<ProjectModel.BoardElement> getMultiOrGroupTargets() {
         List<ProjectModel.BoardElement> out = new ArrayList<>();
         if (multiSelectedIds.size() >= 2) {
@@ -749,10 +701,7 @@ public class StudioActivity extends Activity {
     void alignTargets(List<ProjectModel.BoardElement> targets, int mode) {
         if (targets.size() < 2) { Toast.makeText(this, "Select 2+ items (Multi mode)", Toast.LENGTH_SHORT).show(); return; }
         float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
-        for (ProjectModel.BoardElement e : targets) {
-            minX = Math.min(minX, e.x); maxX = Math.max(maxX, e.x);
-            minY = Math.min(minY, e.y); maxY = Math.max(maxY, e.y);
-        }
+        for (ProjectModel.BoardElement e : targets) { minX = Math.min(minX, e.x); maxX = Math.max(maxX, e.x); minY = Math.min(minY, e.y); maxY = Math.max(maxY, e.y); }
         float midX = (minX + maxX) * 0.5f, midY = (minY + maxY) * 0.5f;
         for (ProjectModel.BoardElement e : targets) {
             if (mode == 0) e.x = minX; else if (mode == 1) e.x = midX; else if (mode == 2) e.x = maxX;
@@ -768,9 +717,7 @@ public class StudioActivity extends Activity {
         float first = horizontal ? sorted.get(0).x : sorted.get(0).y;
         float last = horizontal ? sorted.get(sorted.size() - 1).x : sorted.get(sorted.size() - 1).y;
         float step = (last - first) / (sorted.size() - 1);
-        for (int i = 0; i < sorted.size(); i++) {
-            if (horizontal) sorted.get(i).x = first + step * i; else sorted.get(i).y = first + step * i;
-        }
+        for (int i = 0; i < sorted.size(); i++) { if (horizontal) sorted.get(i).x = first + step * i; else sorted.get(i).y = first + step * i; }
         pushUndoState(); repo.saveProject(project); stageView.invalidate();
     }
 
@@ -784,7 +731,6 @@ public class StudioActivity extends Activity {
             e.endSec = Math.min(project.durationSec, e.startSec + dur);
         }
         pushUndoState(); repo.saveProject(project); timelineView.invalidate(); stageView.invalidate();
-        Toast.makeText(this, "Staggered " + targets.size() + " items", Toast.LENGTH_SHORT).show();
     }
 
     void syncTargetEnds(List<ProjectModel.BoardElement> targets) {
@@ -793,71 +739,57 @@ public class StudioActivity extends Activity {
         for (ProjectModel.BoardElement e : targets) maxEnd = Math.max(maxEnd, e.endSec);
         for (ProjectModel.BoardElement e : targets) e.endSec = maxEnd;
         pushUndoState(); repo.saveProject(project); timelineView.invalidate();
-        Toast.makeText(this, "Synced end times to " + String.format(Locale.US, "%.1fs", maxEnd), Toast.LENGTH_SHORT).show();
     }
 
     void jumpElementKeyframe(ProjectModel.BoardElement el, int dir) {
         if (el == null || el.keyframes.isEmpty()) return;
         Collections.sort(el.keyframes, Comparator.comparingDouble(k -> k.timeSec));
-        if (dir > 0) {
-            for (ProjectModel.ElementKeyframe k : el.keyframes) if (k.timeSec > currentTimeSec + 0.08f) { currentTimeSec = k.timeSec; updateTimeUi(); return; }
-        } else {
-            for (int i = el.keyframes.size() - 1; i >= 0; i--) if (el.keyframes.get(i).timeSec < currentTimeSec - 0.08f) { currentTimeSec = el.keyframes.get(i).timeSec; updateTimeUi(); return; }
-        }
+        if (dir > 0) { for (ProjectModel.ElementKeyframe k : el.keyframes) if (k.timeSec > currentTimeSec + 0.08f) { currentTimeSec = k.timeSec; updateTimeUi(); return; } }
+        else { for (int i = el.keyframes.size() - 1; i >= 0; i--) if (el.keyframes.get(i).timeSec < currentTimeSec - 0.08f) { currentTimeSec = el.keyframes.get(i).timeSec; updateTimeUi(); return; } }
     }
 
-    private void jumpMarker(int dir) {
-        if (project.markers.isEmpty()) { Toast.makeText(this, "No timeline markers yet", Toast.LENGTH_SHORT).show(); return; }
-        Collections.sort(project.markers, Comparator.comparingDouble(m -> m.timeSec));
-        if (dir > 0) {
-            for (ProjectModel.TimelineMarker m : project.markers) if (m.timeSec > currentTimeSec + 0.08f) { currentTimeSec = m.timeSec; updateTimeUi(); return; }
-            currentTimeSec = project.markers.get(0).timeSec; updateTimeUi();
-        } else {
-            for (int i = project.markers.size() - 1; i >= 0; i--) if (project.markers.get(i).timeSec < currentTimeSec - 0.08f) { currentTimeSec = project.markers.get(i).timeSec; updateTimeUi(); return; }
-            currentTimeSec = project.markers.get(project.markers.size() - 1).timeSec; updateTimeUi();
-        }
-    }
-
-    // --- SAF PROJECT JSON EXPORT / IMPORT ---
     void exportProjectJsonFile() {
-        Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-        it.addCategory(Intent.CATEGORY_OPENABLE);
-        it.setType("application/json");
-        it.putExtra(Intent.EXTRA_TITLE, project.title.replaceAll("[^A-Za-z0-9._-]", "_") + ".kineplot.json");
+        Intent it = new Intent(Intent.ACTION_CREATE_DOCUMENT); it.addCategory(Intent.CATEGORY_OPENABLE);
+        it.setType("application/json"); it.putExtra(Intent.EXTRA_TITLE, project.title.replaceAll("[^A-Za-z0-9._-]", "_") + ".kineplot.json");
         startActivityForResult(it, REQ_SAVE_JSON);
     }
 
     void importProjectJsonFile() {
-        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        it.addCategory(Intent.CATEGORY_OPENABLE);
-        it.setType("*/*");
+        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT); it.addCategory(Intent.CATEGORY_OPENABLE); it.setType("*/*");
         startActivityForResult(it, REQ_LOAD_JSON);
     }
 
     void pickMedia(String mime, int reqCode) {
-        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        it.addCategory(Intent.CATEGORY_OPENABLE);
-        it.setType(mime);
+        Intent it = new Intent(Intent.ACTION_OPEN_DOCUMENT); it.addCategory(Intent.CATEGORY_OPENABLE); it.setType(mime);
         startActivityForResult(it, reqCode);
     }
 
-    void updateContextBar() {
+    void updateSelectionChrome() {
         ProjectModel.BoardElement sel = findSelected();
         if (sel != null) {
-            ctxNamePill.setText(sel.title.length() > 14 ? sel.title.substring(0, 14) + "…" : sel.title);
-            contextBarScroll.setVisibility(View.VISIBLE);
+            selNameLbl.setText(sel.title.toUpperCase(Locale.US));
+            selActionStrip.setVisibility(View.VISIBLE);
+            if (btnSmartKf != null) {
+                btnSmartKf.setImageDrawable(VectorIcons.create("keyframe_add", 0xFFFFD54F, dp));
+                btnSmartKf.setBackground(KinePlotTheme.rippleBg(0xFF2C2312, 0x44FFD54F, 8, dp));
+            }
         } else {
-            contextBarScroll.setVisibility(View.GONE);
+            selActionStrip.setVisibility(View.GONE);
+            if (btnSmartKf != null) {
+                btnSmartKf.setImageDrawable(VectorIcons.create("keyframe_add", KinePlotTheme.CYAN, dp));
+                btnSmartKf.setBackground(KinePlotTheme.rippleBg(0xFF142438, 0x444CC2FF, 8, dp));
+            }
         }
     }
 
     void bindProjectToViews() {
         titleView.setText(project.title);
-        subtitleView.setText(String.format(Locale.US, "%s • %dp • %s", project.aspect, project.resolution, project.is3D ? "3D" : "2D"));
+        subtitleView.setText(String.format(Locale.US, "%s · %dp · %s", project.aspect, project.resolution, project.is3D ? "3D" : "2D"));
+        durationView.setText(String.format(Locale.US, "/ %02d:%04.1f", (int) (project.durationSec / 60f), project.durationSec % 60f));
         set3DMode(project.is3D);
         stageView.setProject(project);
         timelineView.setProject(project);
-        updateContextBar();
+        updateSelectionChrome();
         updateTimeUi();
     }
 
@@ -876,8 +808,8 @@ public class StudioActivity extends Activity {
                         playedSfxIds.add(el.id);
                         if ("stamp".equals(el.type)) sfxEngine.playAsync("slam");
                         else if ("radar".equals(el.type)) sfxEngine.playAsync("ping");
-                        else if ("marker_circle".equals(el.type) || "highlighter".equals(el.type)) sfxEngine.playAsync("scribble");
-                        else if ("text".equals(el.type)) sfxEngine.playAsync("type");
+                        else if ("marker_circle".equals(el.type) || "highlighter".equals(el.type) || "sketch".equals(el.type)) sfxEngine.playAsync("scribble");
+                        else if ("text".equals(el.type) || "odometer".equals(el.type)) sfxEngine.playAsync("type");
                         else sfxEngine.playAsync("pop");
                     }
                 }
@@ -888,7 +820,7 @@ public class StudioActivity extends Activity {
     void togglePlayback(boolean play) {
         isPlaying = play;
         if (playBtn != null) playBtn.setImageDrawable(VectorIcons.create(isPlaying ? "pause_glyph" : "play_glyph", 0xFF07080B, dp));
-        if (trayPlayBtn != null) trayPlayBtn.setText(isPlaying ? "⏸ Pause" : "▶ Play");
+        if (trayPlayIcon != null) trayPlayIcon.setImageDrawable(VectorIcons.create(isPlaying ? "pause_glyph" : "play_glyph", 0xFF07080B, dp));
         lastFrameNs = 0L;
         if (isPlaying) { playedSfxIds.clear(); syncAudioPlayback(true); Choreographer.getInstance().postFrameCallback(playCallback); }
         else { syncAudioPlayback(false); Choreographer.getInstance().removeFrameCallback(playCallback); }
@@ -909,9 +841,8 @@ public class StudioActivity extends Activity {
         if (vo != null) {
             try {
                 if (voPlayer == null || !vo.uri.equals(activeVoUri)) {
-                    if (voPlayer != null) { try { voPlayer.release(); } catch (Exception ignored) {} }
-                    voPlayer = new MediaPlayer(); voPlayer.setDataSource(this, Uri.parse(vo.uri)); voPlayer.prepare();
-                    activeVoUri = vo.uri;
+                    if (voPlayer != null) try { voPlayer.release(); } catch (Exception ignored) {}
+                    voPlayer = new MediaPlayer(); voPlayer.setDataSource(this, Uri.parse(vo.uri)); voPlayer.prepare(); activeVoUri = vo.uri;
                 }
                 int seekMs = Math.max(0, Math.round((currentTimeSec - vo.startSec + vo.sourceOffset) * 1000f));
                 if (seekMs < voPlayer.getDuration()) { voPlayer.setVolume(vo.volume, vo.volume); voPlayer.seekTo(seekMs); voPlayer.start(); }
@@ -920,9 +851,8 @@ public class StudioActivity extends Activity {
         if (mus != null) {
             try {
                 if (musicPlayer == null || !mus.uri.equals(activeMusicUri)) {
-                    if (musicPlayer != null) { try { musicPlayer.release(); } catch (Exception ignored) {} }
-                    musicPlayer = new MediaPlayer(); musicPlayer.setDataSource(this, Uri.parse(mus.uri)); musicPlayer.prepare();
-                    activeMusicUri = mus.uri;
+                    if (musicPlayer != null) try { musicPlayer.release(); } catch (Exception ignored) {}
+                    musicPlayer = new MediaPlayer(); musicPlayer.setDataSource(this, Uri.parse(mus.uri)); musicPlayer.prepare(); activeMusicUri = mus.uri;
                 }
                 musicPlayer.setLooping(mus.loop);
                 int dur = Math.max(1, musicPlayer.getDuration());
@@ -935,8 +865,7 @@ public class StudioActivity extends Activity {
 
     private void updateAudioDuckingEnvelopes() {
         if (musicPlayer == null || !musicPlayer.isPlaying()) return;
-        boolean voSpeaking = false;
-        ProjectModel.AudioClip mus = null;
+        boolean voSpeaking = false; ProjectModel.AudioClip mus = null;
         for (ProjectModel.AudioClip ac : project.audioClips) {
             if (ac.muted) continue;
             if ("music".equals(ac.trackType) && mus == null) mus = ac;
@@ -956,20 +885,24 @@ public class StudioActivity extends Activity {
 
     private void set3DMode(boolean is3D) {
         project.is3D = is3D;
-        btn2D.setBackground(makeBg(!is3D ? 0xFF1F2B3E : 0x00000000, 0, 8)); btn2D.setTextColor(!is3D ? Color.WHITE : 0xFF8C97AC);
-        btn3D.setBackground(makeBg(is3D ? 0xFF332612 : 0x00000000, 0, 8)); btn3D.setTextColor(is3D ? 0xFFE9A84C : 0xFF8C97AC);
-        subtitleView.setText(String.format(Locale.US, "%s • %dp • %s", project.aspect, project.resolution, project.is3D ? "3D" : "2D"));
+        if (dimTogglePill != null) {
+            dimTogglePill.setText(is3D ? "3D" : "2D");
+            dimTogglePill.setTextColor(is3D ? 0xFFE9A84C : KinePlotTheme.CYAN);
+            dimTogglePill.setBackground(KinePlotTheme.rippleBg(is3D ? 0xFF2E2212 : 0xFF142438, is3D ? 0x44E9A84C : 0x444CC2FF, 8, dp));
+        }
+        subtitleView.setText(String.format(Locale.US, "%s · %dp · %s", project.aspect, project.resolution, project.is3D ? "3D" : "2D"));
         stageView.invalidate();
     }
 
     void setToolMode(String mode) {
         stageView.setToolMode(mode);
-        TextView[] btns = {btnToolSelect, btnToolPan, btnToolYarn, btnToolOrbit};
-        String[] keys = {"select", "pan", "yarn", "orbit"};
-        for (int i = 0; i < btns.length; i++) {
-            boolean active = keys[i].equals(mode);
-            btns[i].setBackground(makeBg(active ? 0xFF2C3548 : 0x00000000, active ? 0xFF546E7A : 0, 7));
-            btns[i].setTextColor(active ? Color.WHITE : 0xFFB0BACB);
+        String[] railIcons = {"pointer", "pan_hand", "yarn_link", "pen_sketch", "orbit_3d"};
+        for (int i = 0; i < railTools.length; i++) {
+            boolean act = railModes[i].equals(mode);
+            if (railTools[i] != null) {
+                railTools[i].setImageDrawable(VectorIcons.create(railIcons[i], act ? KinePlotTheme.CYAN : 0xFF9DA6B8, dp));
+                railTools[i].setBackground(act ? KinePlotTheme.roundBg(0x284CC2FF, 0x554CC2FF, 10, dp) : null);
+            }
         }
     }
 
@@ -978,7 +911,7 @@ public class StudioActivity extends Activity {
         if (sel == null) { Toast.makeText(this, "Select an element first", Toast.LENGTH_SHORT).show(); return; }
         sel.upsertKeyframe(currentTimeSec, activeCamEase);
         pushUndoState(); repo.saveProject(project); timelineView.invalidate(); stageView.invalidate();
-        Toast.makeText(this, String.format(Locale.US, "Element KF saved for %s at %.2fs", sel.title, currentTimeSec), Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, String.format(Locale.US, "Keyframe saved for %s at %.2fs", sel.title, currentTimeSec), Toast.LENGTH_SHORT).show();
     }
 
     private void splitSelectedClip() {
@@ -992,8 +925,7 @@ public class StudioActivity extends Activity {
         project.elements.add(rightPart); selectedId = rightPart.id;
         pushUndoState(); repo.saveProject(project);
         stageView.setSelectedId(selectedId); timelineView.setSelectedId(selectedId);
-        timelineView.rebuildLanes(); timelineView.invalidate(); updateContextBar();
-        Toast.makeText(this, "Split clip on same layer", Toast.LENGTH_SHORT).show();
+        timelineView.rebuildLanes(); timelineView.invalidate(); updateSelectionChrome();
     }
 
     private void copySelected() {
@@ -1008,7 +940,7 @@ public class StudioActivity extends Activity {
         project.elements.add(c); selectedId = c.id;
         pushUndoState(); repo.saveProject(project);
         stageView.setSelectedId(selectedId); timelineView.setSelectedId(selectedId);
-        timelineView.rebuildLanes(); stageView.invalidate(); timelineView.invalidate(); updateContextBar();
+        timelineView.rebuildLanes(); stageView.invalidate(); timelineView.invalidate(); updateSelectionChrome();
     }
 
     void deleteSelected() {
@@ -1018,7 +950,7 @@ public class StudioActivity extends Activity {
         project.connections.removeIf(c -> sel.id.equals(c.fromId) || sel.id.equals(c.toId));
         selectedId = null; pushUndoState(); repo.saveProject(project);
         stageView.setSelectedId(null); timelineView.setSelectedId(null);
-        timelineView.rebuildLanes(); stageView.invalidate(); timelineView.invalidate(); updateContextBar();
+        timelineView.rebuildLanes(); stageView.invalidate(); timelineView.invalidate(); updateSelectionChrome();
     }
 
     private void focusSelectedElement() {
@@ -1034,22 +966,32 @@ public class StudioActivity extends Activity {
     void addElementOfType(String type, String title, String mediaUri) {
         ProjectModel.BoardElement el = new ProjectModel.BoardElement();
         el.type = type; el.title = "stamp".equals(type) ? "CONFIDENTIAL" : title.toUpperCase(Locale.US);
-        el.body = "Evidence detail..."; el.x = stageView.getCameraState().posX; el.y = stageView.getCameraState().posY;
+        el.body = "timelineRail".equals(type) ? "1990, 2000, 2010, 2020, TODAY" : "Evidence detail...";
+        el.x = stageView.getCameraState().posX; el.y = stageView.getCameraState().posY;
         el.startSec = currentTimeSec; el.endSec = Math.min(project.durationSec, currentTimeSec + 5f);
         if (el.endSec - el.startSec < 1f) { el.startSec = 0f; el.endSec = project.durationSec; }
         el.trackLaneId = "lane_" + System.currentTimeMillis(); el.layerOrder = project.elements.size(); el.mediaUri = mediaUri;
         if ("video".equals(type)) { el.width = 440; el.height = 250; }
         else if ("image".equals(type)) { el.width = 320; el.height = 240; el.pinStyle = "none"; }
         else if ("suspect".equals(type)) { el.width = 255; el.height = 295; el.badgeText = "SUSPECT // ACTIVE"; }
-        else if ("shape3d".equals(type)) { el.width = 220; el.height = 220; el.accentColor = 0xFF4CC2FF; el.shape3dType = "cube"; el.shape3dStyle = "solidWire"; }
-        else if ("text".equals(type)) { el.width = 420; el.height = 96; el.textAnim = "typewriter"; el.textPreset = "netflix"; }
-        else if ("stamp".equals(type)) { el.width = 250; el.height = 84; el.rotation = -12f; el.inAnim = "slam"; }
+        else if ("shape3d".equals(type)) { el.width = 220; el.height = 220; el.accentColor = 0xFF4CC2FF; }
+        else if ("odometer".equals(type)) { el.width = 320; el.height = 105; el.odoEnd = 2026; }
+        else if ("timelineRail".equals(type)) { el.width = 460; el.height = 95; }
+        else if ("doodle".equals(type)) { el.width = 180; el.height = 180; }
+        else if ("exhibitCase".equals(type)) { el.width = 240; el.height = 290; }
+        else if ("infoCard".equals(type)) { el.width = 220; el.height = 220; }
+        else if ("dnaHelix".equals(type)) { el.width = 260; el.height = 300; el.accentColor = 0xFF38BDF8; }
+        else if ("hudCallout".equals(type)) { el.width = 280; el.height = 130; el.accentColor = 0xFF38BDF8; }
+        else if ("waveChart".equals(type)) { el.width = 340; el.height = 160; el.accentColor = 0xFF38BDF8; }
+        else if ("journalCard".equals(type)) { el.width = 300; el.height = 220; }
+        else if ("text".equals(type)) { el.width = 420; el.height = 96; el.textAnim = "letterPop"; }
+        else if ("stamp".equals(type)) { el.width = 250; el.height = 84; el.rotation = -12f; el.inAnim = "stampSlam"; }
         else if ("highlighter".equals(type)) { el.width = 260; el.height = 38; el.inAnim = "none"; }
-        else if ("connector".equals(type) || "arrow".equals(type)) { el.width = 240; el.height = 60; el.inAnim = "none"; el.connectorStyle = "arrow"; }
+        else if ("connector".equals(type) || "arrow".equals(type)) { el.width = 240; el.height = 60; el.inAnim = "none"; }
         project.elements.add(el); selectedId = el.id;
         pushUndoState(); repo.saveProject(project);
         stageView.setSelectedId(selectedId); timelineView.setSelectedId(selectedId);
-        timelineView.rebuildLanes(); stageView.invalidate(); timelineView.invalidate(); updateContextBar();
+        timelineView.rebuildLanes(); stageView.invalidate(); timelineView.invalidate(); updateSelectionChrome();
     }
 
     @Override
@@ -1059,21 +1001,20 @@ public class StudioActivity extends Activity {
         Uri uri = data.getData();
         if (requestCode == REQ_SAVE_JSON) {
             try (OutputStream os = getContentResolver().openOutputStream(uri)) {
-                if (os != null) { os.write(project.toJson().toString(2).getBytes(StandardCharsets.UTF_8)); Toast.makeText(this, "Exported .kineplot.json!", Toast.LENGTH_LONG).show(); }
+                if (os != null) { os.write(project.toJson().toString(2).getBytes(StandardCharsets.UTF_8)); Toast.makeText(this, "Saved .kineplot.json", Toast.LENGTH_LONG).show(); }
             } catch (Exception e) { Toast.makeText(this, "Save failed: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
             return;
         }
         if (requestCode == REQ_LOAD_JSON) {
             try (InputStream is = getContentResolver().openInputStream(uri)) {
                 if (is != null) {
-                    ByteArrayOutputStream bos = new ByteArrayOutputStream();
-                    byte[] buf = new byte[8192]; int n;
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream(); byte[] buf = new byte[8192]; int n;
                     while ((n = is.read(buf)) != -1) bos.write(buf, 0, n);
-                    ProjectModel.Project loaded = ProjectModel.Project.fromJson(new JSONObject(bos.toString("UTF-8")));
-                    project = loaded; repo.saveProject(project); pushUndoState(); bindProjectToViews(); closeSplitTray();
-                    Toast.makeText(this, "Loaded project: " + project.title, Toast.LENGTH_LONG).show();
+                    project = ProjectModel.Project.fromJson(new JSONObject(bos.toString("UTF-8")));
+                    repo.saveProject(project); pushUndoState(); bindProjectToViews(); closeSplitTray();
+                    Toast.makeText(this, "Loaded: " + project.title, Toast.LENGTH_LONG).show();
                 }
-            } catch (Exception e) { Toast.makeText(this, "Load failed: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
+            } catch (Exception e) { Toast.makeText(this, "Import failed: " + e.getMessage(), Toast.LENGTH_LONG).show(); }
             return;
         }
         try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
@@ -1082,11 +1023,8 @@ public class StudioActivity extends Activity {
         else if (requestCode == REQ_PICK_AUDIO || requestCode == REQ_PICK_MUSIC) {
             boolean isMus = (requestCode == REQ_PICK_MUSIC);
             ProjectModel.AudioClip ac = new ProjectModel.AudioClip();
-            ac.trackType = isMus ? "music" : "vo";
-            ac.title = isMus ? "Music Track" : "Voiceover";
-            ac.volume = isMus ? 0.55f : 1.0f;
-            ac.loop = isMus;
-            ac.uri = uri.toString(); ac.startSec = currentTimeSec;
+            ac.trackType = isMus ? "music" : "vo"; ac.title = isMus ? "Music Track" : "Voiceover";
+            ac.volume = isMus ? 0.55f : 1.0f; ac.loop = isMus; ac.uri = uri.toString(); ac.startSec = currentTimeSec;
             float dur = 10f;
             try {
                 MediaMetadataRetriever mmr = new MediaMetadataRetriever(); mmr.setDataSource(this, uri);
@@ -1096,34 +1034,18 @@ public class StudioActivity extends Activity {
             } catch (Exception ignored) {}
             ac.endSec = currentTimeSec + dur;
             if (ac.endSec > project.durationSec) project.durationSec = ac.endSec;
-            project.audioClips.add(ac);
-            pushUndoState(); repo.saveProject(project); timelineView.invalidate();
+            project.audioClips.add(ac); pushUndoState(); repo.saveProject(project); timelineView.invalidate();
             if ("fx".equals(activeTrayKey)) populateSplitTray("fx"); else closeSplitTray();
             Toast.makeText(this, String.format(Locale.US, "%s added (%.1fs)", ac.title, dur), Toast.LENGTH_SHORT).show();
         }
     }
 
-    void pushUndoState() {
-        try { undoStack.push(project.toJson().toString()); if (undoStack.size() > 30) undoStack.removeLast(); redoStack.clear(); } catch (Exception ignored) {}
-    }
+    void pushUndoState() { try { undoStack.push(project.toJson().toString()); if (undoStack.size() > 30) undoStack.removeLast(); redoStack.clear(); } catch (Exception ignored) {} }
+    private void performUndo() { if (undoStack.size() <= 1) return; try { redoStack.push(undoStack.pop()); project = ProjectModel.Project.fromJson(new JSONObject(undoStack.peek())); bindProjectToViews(); } catch (Exception ignored) {} }
+    private void performRedo() { if (redoStack.isEmpty()) return; try { String next = redoStack.pop(); undoStack.push(next); project = ProjectModel.Project.fromJson(new JSONObject(next)); bindProjectToViews(); } catch (Exception ignored) {} }
+    ProjectModel.BoardElement findSelected() { if (selectedId == null) return null; for (ProjectModel.BoardElement e : project.elements) if (selectedId.equals(e.id)) return e; return null; }
 
-    private void performUndo() {
-        if (undoStack.size() <= 1) return;
-        try { redoStack.push(undoStack.pop()); project = ProjectModel.Project.fromJson(new JSONObject(undoStack.peek())); bindProjectToViews(); } catch (Exception ignored) {}
-    }
-
-    private void performRedo() {
-        if (redoStack.isEmpty()) return;
-        try { String next = redoStack.pop(); undoStack.push(next); project = ProjectModel.Project.fromJson(new JSONObject(next)); bindProjectToViews(); } catch (Exception ignored) {}
-    }
-
-    ProjectModel.BoardElement findSelected() {
-        if (selectedId == null) return null;
-        for (ProjectModel.BoardElement e : project.elements) if (selectedId.equals(e.id)) return e;
-        return null;
-    }
-
-    // --- UI HELPERS (Shared with StudioTraysHelper) ---
+    // --- SHARED UI HELPERS ---
     View makeProAssetTile(String title, String sub, String iconName, int accentColor, Runnable onClick) {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL); card.setPadding(d(8), d(9), d(8), d(9));
@@ -1131,7 +1053,7 @@ public class StudioActivity extends Activity {
 
         ImageView ico = new ImageView(this);
         ico.setImageDrawable(VectorIcons.create(iconName, accentColor, dp));
-        ico.setScaleType(ImageView.ScaleType.FIT_CENTER); ico.setPadding(d(7), d(7), d(7), d(7));
+        ico.setScaleType(ImageView.ScaleType.FIT_CENTER); ico.setPadding(d(6), d(6), d(6), d(6));
         ico.setBackground(KinePlotTheme.roundBg((accentColor & 0x00FFFFFF) | 0x20000000, (accentColor & 0x00FFFFFF) | 0x44000000, 8, dp));
         card.addView(ico, lpFixed(28, 28, 0, 0, 0, 6));
 
@@ -1149,10 +1071,10 @@ public class StudioActivity extends Activity {
     View makeImportCard(String label, String iconName, int color, Runnable onClick) {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL); c.setGravity(Gravity.CENTER); c.setPadding(d(5), d(9), d(5), d(9));
-        c.setBackground(KinePlotTheme.rippleBg(0xFF11151E, 0x2BFFFFFF, 11, dp));
+        c.setBackground(KinePlotTheme.rippleBg(0xFF11151E, 0x22FFFFFF, 11, dp));
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(VectorIcons.create(iconName, color, dp)); iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        c.addView(iv, lpFixed(17, 17, 0, 0, 0, 4));
+        c.addView(iv, lpFixed(18, 18, 0, 0, 0, 4));
         TextView tv = new TextView(this);
         tv.setText(label); tv.setTextColor(0xFFF5F6F8); tv.setTextSize(9.5f); tv.setTypeface(KinePlotTheme.bodyBold(this));
         c.addView(tv);
@@ -1160,80 +1082,17 @@ public class StudioActivity extends Activity {
         return c;
     }
 
-    void addTraySectionLabel(LinearLayout parent, String txt) {
-        TextView tv = new TextView(this);
-        tv.setText(txt); tv.setTextColor(0xFF7B879D); tv.setTextSize(9.8f);
-        tv.setTypeface(KinePlotTheme.mono(this)); tv.setLetterSpacing(0.08f);
-        tv.setPadding(0, d(3), 0, d(6));
-        parent.addView(tv);
-    }
-
-    interface IntConsumer { void accept(int v); }
-
-    void addSlider(LinearLayout parent, String label, int min, int max, int cur, IntConsumer onChange) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(d(8), d(5), d(8), d(5));
-        row.setBackground(KinePlotTheme.roundBg(0xFF11141C, 0x12FFFFFF, 10, dp));
-        TextView lbl = new TextView(this);
-        lbl.setText(label); lbl.setTextColor(0xFF9DA6B8); lbl.setTextSize(10.5f); lbl.setTypeface(KinePlotTheme.bodyBold(this));
-        lbl.setLayoutParams(new LinearLayout.LayoutParams(d(66), ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(lbl);
-        SeekBar sb = KinePlotTheme.makeCyanSeekBar(this, max - min, Math.max(0, Math.min(max - min, cur - min)), dp);
-        sb.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(sb);
-        TextView val = new TextView(this);
-        val.setText(String.valueOf(cur)); val.setTextColor(KinePlotTheme.CYAN); val.setTextSize(10f);
-        val.setTypeface(KinePlotTheme.mono(this)); val.setGravity(Gravity.CENTER);
-        val.setPadding(d(5), d(2), d(5), d(2)); val.setBackground(KinePlotTheme.roundBg(0x184CC2FF, 0, 5, dp));
-        val.setLayoutParams(new LinearLayout.LayoutParams(d(46), ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(val);
-        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) { int v = min + p; val.setText(String.valueOf(v)); if (fromUser) onChange.accept(v); }
-            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
-            @Override public void onStopTrackingTouch(SeekBar seekBar) { repo.saveProject(project); }
-        });
-        parent.addView(row, lpRowMargin(0, 0, 0, 6));
-    }
-
-    void addChoiceRow(LinearLayout parent, String label, String[] opts, int defIdx, IntConsumer onPick) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL); row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(0, d(4), 0, d(4));
-        TextView lbl = new TextView(this);
-        lbl.setText(label); lbl.setTextColor(0xFFB0BACB); lbl.setTextSize(11f); lbl.setTypeface(KinePlotTheme.bodyBold(this));
-        lbl.setLayoutParams(new LinearLayout.LayoutParams(d(66), ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.addView(lbl);
-        HorizontalScrollView hsv = new HorizontalScrollView(this); hsv.setHorizontalScrollBarEnabled(false);
-        LinearLayout pillRow = new LinearLayout(this); pillRow.setOrientation(LinearLayout.HORIZONTAL);
-        TextView[] pills = new TextView[opts.length];
-        for (int i = 0; i < opts.length; i++) {
-            final int idx = i;
-            pills[i] = makeChip(opts[i], i == defIdx ? 0xFF1E3A5F : 0xFF141820, i == defIdx ? Color.WHITE : 0xFF9AA5B8);
-            pills[i].setOnClickListener(v -> {
-                for (int j = 0; j < pills.length; j++) {
-                    pills[j].setBackground(makeBg(j == idx ? 0xFF1E3A5F : 0xFF141820, 0x1EFFFFFF, 8));
-                    pills[j].setTextColor(j == idx ? Color.WHITE : 0xFF9AA5B8);
-                }
-                onPick.accept(idx);
-            });
-            pillRow.addView(pills[i], lpMargin(0, 0, 5, 0));
-        }
-        hsv.addView(pillRow);
-        row.addView(hsv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        parent.addView(row);
-    }
-
     private View makeNavTab(int idx, String iconName, String label, Runnable onClick) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL); col.setGravity(Gravity.CENTER); col.setPadding(d(3), d(5), d(3), d(5));
         col.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         ImageView ic = new ImageView(this);
-        ic.setImageDrawable(VectorIcons.create(iconName, 0xFF9DA6B8, dp)); ic.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        ic.setLayoutParams(new LinearLayout.LayoutParams(d(19), d(19)));
+        ic.setImageDrawable(VectorIcons.create(iconName, idx == 0 ? 0xFFF24C4F : 0xFF9DA6B8, dp));
+        ic.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        ic.setLayoutParams(new LinearLayout.LayoutParams(d(20), d(20)));
         TextView lb = new TextView(this);
-        lb.setText(label); lb.setTextColor(0xFF7B859A); lb.setTextSize(9.5f); lb.setGravity(Gravity.CENTER);
-        lb.setTypeface(KinePlotTheme.bodyBold(this)); lb.setPadding(0, d(3), 0, 0);
+        lb.setText(label); lb.setTextColor(0xFF7B859A); lb.setTextSize(9.2f); lb.setGravity(Gravity.CENTER);
+        lb.setSingleLine(true); lb.setTypeface(KinePlotTheme.bodyBold(this)); lb.setPadding(0, d(3), 0, 0);
         navIcons[idx] = ic; navLabels[idx] = lb; navCells[idx] = col;
         col.addView(ic); col.addView(lb);
         col.setOnClickListener(v -> onClick.run());
@@ -1243,8 +1102,8 @@ public class StudioActivity extends Activity {
     ImageView makeVecIconBtn(String iconName, int bg, int fg, int wDp, int hDp) {
         ImageView iv = new ImageView(this);
         iv.setImageDrawable(VectorIcons.create(iconName, fg, dp)); iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        iv.setPadding(d(6), d(5), d(6), d(5));
-        iv.setBackground(KinePlotTheme.rippleBg(bg, 0x1CFFFFFF, 8, dp));
+        iv.setPadding(d(6), d(6), d(6), d(6));
+        iv.setBackground(KinePlotTheme.rippleBg(bg, 0x1CFFFFFF, 9, dp));
         iv.setLayoutParams(new LinearLayout.LayoutParams(d(wDp), d(hDp)));
         return iv;
     }
@@ -1257,36 +1116,25 @@ public class StudioActivity extends Activity {
         return tv;
     }
 
-    GradientDrawable makeBg(int fill, int stroke, int radiusDp) {
-        GradientDrawable gd = new GradientDrawable();
-        gd.setColor(fill); gd.setCornerRadius(radiusDp * dp);
-        if (stroke != 0) gd.setStroke(Math.max(1, d(1)), stroke);
-        return gd;
-    }
-
     LinearLayout.LayoutParams lpFixed(int wDp, int hDp, int l, int t, int r, int b) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(d(wDp), d(hDp));
         lp.setMargins(d(l), d(t), d(r), d(b));
         return lp;
     }
-
     LinearLayout.LayoutParams lpMargin(int l, int t, int r, int b) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(d(l), d(t), d(r), d(b));
         return lp;
     }
-
     LinearLayout.LayoutParams lpRowMargin(int l, int t, int r, int b) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.setMargins(d(l), d(t), d(r), d(b));
         return lp;
     }
-
     LinearLayout.LayoutParams lpGrid(int l, int r) {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.setMargins(d(l), 0, d(r), 0);
         return lp;
     }
-
     int d(int v) { return Math.round(v * dp); }
 }
