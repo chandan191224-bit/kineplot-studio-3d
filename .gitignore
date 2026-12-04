@@ -1,6 +1,15 @@
 node_modules/
 *.jks
 *.keystore
+*.idsig
+tools/android-sdk/
+apk_build/
+android-native-v7/apk_build/
+figcraft-design/shots/
+figcraft-design/ref_shots/
+figcraft-design/stitch_screens/
+figcraft-design/stitch_state.json
+KinePlot-Native-*.apk
 apk_build/obj/
 apk_build/gen/
 apk_build/bin/unaligned.apk
