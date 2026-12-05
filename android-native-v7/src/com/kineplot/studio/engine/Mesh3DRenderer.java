@@ -362,9 +362,14 @@ public final class Mesh3DRenderer {
                 fillP.setColor(Color.argb(alpha, sr, sg, sb));
                 canvas.drawPath(path, fillP);
             }
-            if ("wireframe".equals(style) || "solidWire".equals(style) || "hologram".equals(style) || "glass".equals(style) || el.shape3dWireframe) {
-                int wAlpha = "wireframe".equals(style) ? 240 : ("hologram".equals(style) ? 220 : 120);
-                wireP.setColor("hologram".equals(style) ? Color.argb(wAlpha, 76, 194, 255) : Color.argb(wAlpha, 255, 255, 255));
+            boolean drawWire = "wireframe".equals(style) || "hologram".equals(style) || "glass".equals(style)
+                    || ("solidWire".equals(style) && el.shape3dWireframe);
+            if (drawWire) {
+                int wAlpha = "wireframe".equals(style) ? 240 : ("hologram".equals(style) ? 220 : 140);
+                int wireTint = (el.badgeColor != 0 && el.badgeColor != 0xFFE5383B)
+                        ? el.badgeColor
+                        : ("hologram".equals(style) ? 0xFF4CC2FF : 0xFFFFFFFF);
+                wireP.setColor((wAlpha << 24) | (wireTint & 0x00FFFFFF));
                 canvas.drawPath(path, wireP);
             }
         }

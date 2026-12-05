@@ -155,7 +155,9 @@ public final class DetectiveV7Elements {
                 p.setColor(0xFF111520); c.drawRoundRect(cell, 5, 5, p);
                 p.setColor(0x33FFFFFF); c.drawLine(cell.left, cell.centerY(), cell.right, cell.centerY(), p);
                 tp.setColor(Color.WHITE);
-                c.drawText(String.valueOf(full.charAt(i)), cell.centerX(), cell.centerY() + tp.getTextSize() * 0.35f, tp);
+                int chIdx = i - (slots - full.length());
+                String ch = (chIdx >= 0 && chIdx < full.length()) ? String.valueOf(full.charAt(chIdx)) : "0";
+                c.drawText(ch, cell.centerX(), cell.centerY() + tp.getTextSize() * 0.35f, tp);
             }
         }
     }
@@ -183,10 +185,10 @@ public final class DetectiveV7Elements {
             lp.setPathEffect(null); c.drawPath(hd, lp);
         }
 
-        // Ticks & Milestone labels (comma-separated in el.body)
+        // Ticks & Milestone labels (comma-, pipe-, or newline-separated in el.body)
         int ticks = Math.max(3, Math.min(16, el.railTicks));
         String[] labels = (el.body != null && !el.body.trim().isEmpty())
-                ? el.body.split("[,\\n]+") : new String[]{"1990", "2000", "2010", "2020", "TODAY"};
+                ? el.body.split("[,|\\n]+") : new String[]{"1990", "2000", "2010", "2020", "TODAY"};
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         tp.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         tp.setTextSize(13f); tp.setTextAlign(Paint.Align.CENTER); tp.setColor(Color.WHITE);
@@ -341,13 +343,15 @@ public final class DetectiveV7Elements {
         Path cone = new Path();
         cone.moveTo(glass.centerX() - 20, glass.top); cone.lineTo(glass.centerX() + 20, glass.top);
         cone.lineTo(glass.right - 8, glass.bottom); cone.lineTo(glass.left + 8, glass.bottom); cone.close();
-        p.setShader(new LinearGradient(0, glass.top, 0, glass.bottom, 0x55FEF08A, 0x05FEF08A, Shader.TileMode.CLAMP));
-        c.drawPath(cone, p); p.setShader(null);
+        if (el.caseSpotlight) {
+            p.setShader(new LinearGradient(0, glass.top, 0, glass.bottom, 0x55FEF08A, 0x05FEF08A, Shader.TileMode.CLAMP));
+            c.drawPath(cone, p); p.setShader(null);
+        }
 
         // Phantom relic
         String ph = el.phantomKind != null ? el.phantomKind : "crown";
         if (!"none".equals(ph)) {
-            int alpha = Math.round((0.55f + 0.35f * (float) Math.sin(timeSec * 2.2f)) * 255);
+            int alpha = Math.round((0.55f + 0.35f * (float) Math.sin(timeSec * 2.2f)) * 255 * Math.max(0f, 1f - Math.min(1f, el.caseDissolve)));
             p.setColor((alpha << 24) | ((el.accentColor != 0 ? el.accentColor : 0xFFE9A84C) & 0x00FFFFFF));
             float cx = glass.centerX(), cy = glass.centerY() + 8;
             if ("orb".equals(ph)) c.drawCircle(cx, cy, Math.min(glass.width(), glass.height()) * 0.26f, p);
@@ -369,7 +373,9 @@ public final class DetectiveV7Elements {
         Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
         tp.setColor(0xFFFF5252); tp.setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
         tp.setTextSize(12f); tp.setTextAlign(Paint.Align.CENTER);
-        c.drawText(el.title.isEmpty() ? "EXHIBIT #01 // MISSING" : el.title, r.centerX(), r.bottom - 16, tp);
+        float ledU = MotionEngine.ease("easeOutExpo", Math.min(1f, Math.max(0f, (timeSec - el.startSec) / 2f)));
+        String ledTxt = (el.caseLedEnd != el.caseLedStart) ? ("  " + Math.round(el.caseLedStart + (el.caseLedEnd - el.caseLedStart) * ledU)) : "";
+        c.drawText((el.title.isEmpty() ? "EXHIBIT #01 // MISSING" : el.title) + ledTxt, r.centerX(), r.bottom - 16, tp);
     }
 
     // =========================================================================
@@ -403,45 +409,105 @@ public final class DetectiveV7Elements {
             lp.setColor(acc);
             float sweep = 240f * Math.max(0.05f, Math.min(1f, el.infoVal / 100f));
             c.drawArc(new RectF(cx - rad, cy - rad, cx + rad, cy + rad), 150, sweep, false, lp);
-            tp.setTextSize(18f); c.drawText(Math.round(el.infoVal) + "%", cx, cy + 8, tp);
+            tp.setTextSize(18f); c.drawText(Math.round(el.infoVal) + (el.infoSymbol != null && !el.infoSymbol.isEmpty() ? el.infoSymbol : "%"), cx, cy + 8, tp);
         } else {
             lp.setColor(0x33FFFFFF); lp.setStrokeWidth(9f); c.drawCircle(cx, cy, rad, lp);
             lp.setColor(0xFF22C55E);
             c.drawArc(new RectF(cx - rad, cy - rad, cx + rad, cy + rad), -90, 360f * Math.max(0.05f, Math.min(1f, el.infoVal / 100f)), false, lp);
-            tp.setTextSize(18f); c.drawText(Math.round(el.infoVal) + "%", cx, cy + 6, tp);
+            tp.setTextSize(18f); c.drawText(Math.round(el.infoVal) + (el.infoSymbol != null && !el.infoSymbol.isEmpty() ? el.infoSymbol : "%"), cx, cy + 6, tp);
         }
         tp.setTextSize(12.5f); tp.setColor(0xFFE2E8F0);
         c.drawText(el.title, r.centerX(), r.bottom - 16, tp);
     }
 
     // =========================================================================
-    // 6. FREEHAND ANIMATED SKETCH (5 BRUSH STYLES)
+    // 6. FREEHAND ANIMATED SKETCH (5 BRUSH STYLES + AUTO ARROW + RESIZE SCALE)
     // =========================================================================
     public static void drawSketch(Canvas c, RectF r, ProjectModel.BoardElement el, float timeSec) {
-        float prog = Math.max(0.04f, Math.min(1f, (timeSec - el.startSec) / 0.9f));
+        float prog = Math.max(0.04f, Math.min(1f, (timeSec - el.startSec) / Math.max(0.25f, el.animDur > 0.1f ? el.animDur * 1.8f : 0.9f)));
         int col = el.accentColor != 0 ? el.accentColor : 0xFFE5383B;
         String st = el.sketchStyle != null ? el.sketchStyle : "dryBrush";
+        float baseW = el.markerWidth > 0.5f ? el.markerWidth : 6.5f;
+        float strokeW = "highlighter".equals(st) ? Math.max(14f, baseW * 2.5f)
+                : ("dryBrush".equals(st) ? Math.max(4f, baseW * 1.15f) : Math.max(2.5f, baseW));
         Paint lp = new Paint(Paint.ANTI_ALIAS_FLAG);
         lp.setStyle(Paint.Style.STROKE); lp.setStrokeCap(Paint.Cap.ROUND); lp.setStrokeJoin(Paint.Join.ROUND);
         lp.setColor("highlighter".equals(st) ? ((col & 0x00FFFFFF) | 0x88000000) : col);
-        lp.setStrokeWidth("highlighter".equals(st) ? 18f : ("dryBrush".equals(st) ? 7.5f : 5f));
+        lp.setStrokeWidth(strokeW);
         if ("dashed".equals(st)) lp.setPathEffect(new DashPathEffect(new float[]{12, 9}, 0));
 
+        float lastX = r.right - 12f, lastY = r.top + 22f, prevX = r.centerX(), prevY = r.centerY();
+        Path path = new Path();
         if (el.sketchPoints != null && el.sketchPoints.size() >= 4) {
             int totalPts = el.sketchPoints.size() / 2;
-            int drawPts = Math.max(2, Math.round(totalPts * prog));
-            Path path = new Path();
-            path.moveTo(el.sketchPoints.get(0), el.sketchPoints.get(1));
-            for (int i = 1; i < drawPts; i++) path.lineTo(el.sketchPoints.get(i * 2), el.sketchPoints.get(i * 2 + 1));
-            c.drawPath(path, lp);
+            float minX = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, minY = Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+            for (int i = 0; i < totalPts; i++) {
+                float px = el.sketchPoints.get(i * 2), py = el.sketchPoints.get(i * 2 + 1);
+                if (px < minX) minX = px; if (px > maxX) maxX = px;
+                if (py < minY) minY = py; if (py > maxY) maxY = py;
+            }
+            float pW = maxX - minX, pH = maxY - minY;
+            float pCx = (minX + maxX) * 0.5f, pCy = (minY + maxY) * 0.5f;
+            float sx = pW > 4f ? Math.max(0.05f, (r.width() - 32f) / pW) : 1f;
+            float sy = pH > 4f ? Math.max(0.05f, (r.height() - 32f) / pH) : 1f;
+
+            int drawPts = Math.max(2, Math.min(totalPts, Math.round(totalPts * prog)));
+            float[] xs = new float[drawPts], ys = new float[drawPts];
+            for (int i = 0; i < drawPts; i++) {
+                xs[i] = r.centerX() + (el.sketchPoints.get(i * 2) - pCx) * sx;
+                ys[i] = r.centerY() + (el.sketchPoints.get(i * 2 + 1) - pCy) * sy;
+                if (i == 0) path.moveTo(xs[i], ys[i]); else path.lineTo(xs[i], ys[i]);
+            }
+            lastX = xs[drawPts - 1]; lastY = ys[drawPts - 1];
+            prevX = xs[0]; prevY = ys[0];
+            for (int i = drawPts - 2; i >= 0; i--) {
+                if (Math.hypot(lastX - xs[i], lastY - ys[i]) >= 6f || i == 0) {
+                    prevX = xs[i]; prevY = ys[i]; break;
+                }
+            }
         } else {
-            // Default expressive animated swoosh curve
-            Path path = new Path();
-            path.moveTo(r.left + 12, r.bottom - 18);
-            path.cubicTo(r.left + r.width() * 0.35f, r.top + 8, r.left + r.width() * 0.65f, r.bottom - 8,
-                    r.left + 12 + (r.width() - 24) * prog, r.top + 22);
-            c.drawPath(path, lp);
+            // Default expressive animated swoosh curve sampled along cubic bezier
+            float x0 = r.left + 12f, y0 = r.bottom - 18f;
+            float c1x = r.left + r.width() * 0.35f, c1y = r.top + 8f;
+            float c2x = r.left + r.width() * 0.65f, c2y = r.bottom - 8f;
+            float x3 = r.right - 12f, y3 = r.top + 22f;
+            int steps = 28;
+            int maxI = Math.max(1, Math.round(steps * prog));
+            for (int i = 0; i <= maxI; i++) {
+                float u = i / (float) steps, m = 1f - u;
+                float px = m * m * m * x0 + 3 * m * m * u * c1x + 3 * m * u * u * c2x + u * u * u * x3;
+                float py = m * m * m * y0 + 3 * m * m * u * c1y + 3 * m * u * u * c2y + u * u * u * y3;
+                if (i == 0) path.moveTo(px, py); else path.lineTo(px, py);
+                if (i == maxI - 1) { prevX = px; prevY = py; }
+                lastX = px; lastY = py;
+            }
         }
+        c.drawPath(path, lp);
+        if ("dryBrush".equals(st) || "chalk".equals(st)) {
+            Paint bp = new Paint(lp);
+            bp.setPathEffect(null);
+            bp.setStrokeWidth(Math.max(1.5f, strokeW * 0.42f));
+            int ba = "chalk".equals(st) ? 88 : 120;
+            bp.setColor((ba << 24) | (col & 0x00FFFFFF));
+            c.save(); c.translate(strokeW * 0.32f, -strokeW * 0.25f); c.drawPath(path, bp); c.restore();
+            c.save(); c.translate(-strokeW * 0.28f, strokeW * 0.26f); c.drawPath(path, bp); c.restore();
+        }
+        if (el.sketchAutoArrow && prog > 0.65f) {
+            lp.setPathEffect(null);
+            lp.setColor(col);
+            lp.setStrokeWidth(Math.max(3f, baseW));
+            drawInkArrowHead(c, lastX, lastY, prevX, prevY, baseW, lp);
+        }
+    }
+
+    private static void drawInkArrowHead(Canvas c, float lx, float ly, float px, float py, float lw, Paint lp) {
+        double ang = Math.atan2(ly - py, lx - px);
+        float hs = Math.max(14f, lw * 2.8f);
+        Path hd = new Path();
+        hd.moveTo(lx - (float) Math.cos(ang - 0.52) * hs, ly - (float) Math.sin(ang - 0.52) * hs);
+        hd.lineTo(lx, ly);
+        hd.lineTo(lx - (float) Math.cos(ang + 0.52) * hs, ly - (float) Math.sin(ang + 0.52) * hs);
+        c.drawPath(hd, lp);
     }
 
     // =========================================================================
@@ -491,6 +557,9 @@ public final class DetectiveV7Elements {
     public static void drawHudCallout(Canvas c, RectF r, ProjectModel.BoardElement el, float timeSec) {
         String kind = el.hudKind != null ? el.hudKind : "hudReticle";
         int acc = el.accentColor != 0 ? el.accentColor : 0xFF38BDF8;
+        String ttl = el.title != null ? el.title : "";
+        String sub = (el.coords != null && !el.coords.trim().isEmpty()) ? el.coords.trim()
+                : ((el.subtitle != null && !el.subtitle.trim().isEmpty()) ? el.subtitle.trim() : "");
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         Paint lp = new Paint(Paint.ANTI_ALIAS_FLAG);
         lp.setStyle(Paint.Style.STROKE); lp.setStrokeWidth(3f); lp.setColor(acc);
@@ -506,7 +575,10 @@ public final class DetectiveV7Elements {
                     c.drawCircle(cx, cy, pr * Math.min(r.width(), r.height()) * 0.48f, lp);
                 }
                 p.setColor(acc); c.drawCircle(cx, cy, 6, p);
-                tp.setTextAlign(Paint.Align.CENTER); c.drawText(el.title, cx, r.bottom - 10, tp);
+                tp.setTextAlign(Paint.Align.CENTER); c.drawText(ttl, cx, r.bottom - (sub.isEmpty() ? 10 : 20), tp);
+                if (!sub.isEmpty()) {
+                    tp.setTextSize(10f); tp.setColor(0xBBBAE6FD); c.drawText(sub, cx, r.bottom - 7, tp);
+                }
                 break;
             }
             case "pillLeader":
@@ -514,26 +586,35 @@ public final class DetectiveV7Elements {
                 c.drawRoundRect(new RectF(r.left + 44, r.top + 8, r.right - 8, r.top + 48), 20, 20, lp);
                 c.drawLine(r.left + 8, r.bottom - 12, r.left + 44, r.top + 28, lp);
                 p.setColor(acc); c.drawCircle(r.left + 8, r.bottom - 12, 6, p);
-                tp.setTextAlign(Paint.Align.LEFT); c.drawText(el.title, r.left + 58, r.top + 33, tp);
+                tp.setTextAlign(Paint.Align.LEFT); c.drawText(ttl, r.left + 58, r.top + 33, tp);
+                if (!sub.isEmpty()) {
+                    tp.setTextSize(10.5f); tp.setColor(0xCC94A3B8); c.drawText(sub, r.left + 58, r.top + 64, tp);
+                }
                 break;
             case "numberedHeader":
                 p.setColor(acc); c.drawRoundRect(new RectF(r.left + 6, r.centerY() - 18, r.left + 52, r.centerY() + 18), 6, 6, p);
                 tp.setTextAlign(Paint.Align.CENTER); tp.setColor(0xFF090A0D); c.drawText("01", r.left + 29, r.centerY() + 5, tp);
                 tp.setTextAlign(Paint.Align.LEFT); tp.setColor(Color.WHITE); tp.setTextSize(17f);
-                c.drawText(el.title, r.left + 64, r.centerY() + 6, tp);
+                c.drawText(ttl, r.left + 64, r.centerY() + (sub.isEmpty() ? 6 : 0), tp);
+                if (!sub.isEmpty()) {
+                    tp.setTextSize(10.5f); tp.setColor(0xCCBAE6FD); c.drawText(sub, r.left + 64, r.centerY() + 16, tp);
+                }
                 break;
             case "speechBubble":
                 p.setColor(0xFFFDF2F8); c.drawRoundRect(new RectF(r.left + 8, r.top + 8, r.right - 8, r.bottom - 24), 22, 22, p);
                 c.drawRoundRect(new RectF(r.left + 8, r.top + 8, r.right - 8, r.bottom - 24), 22, 22, lp);
                 p.setColor(0xFFFDF2F8); c.drawCircle(r.left + 38, r.bottom - 12, 8, p);
                 tp.setColor(0xFF1E293B); tp.setTextAlign(Paint.Align.CENTER);
-                c.drawText(el.title, r.centerX(), r.centerY() - 4, tp);
+                c.drawText(ttl, r.centerX(), r.centerY() - (sub.isEmpty() ? 4 : 10), tp);
+                if (!sub.isEmpty()) {
+                    tp.setTextSize(10.5f); tp.setColor(0xFF475569); c.drawText(sub, r.centerX(), r.centerY() + 10, tp);
+                }
                 break;
             case "markerBanner":
                 p.setColor((acc & 0x00FFFFFF) | 0xDD000000);
                 c.drawRoundRect(new RectF(r.left + 8, r.centerY() - 22, r.right - 8, r.centerY() + 22), 8, 8, p);
                 tp.setColor(Color.WHITE); tp.setTextAlign(Paint.Align.CENTER); tp.setTextSize(17f);
-                c.drawText(el.title, r.centerX(), r.centerY() + 6, tp);
+                c.drawText(ttl, r.centerX(), r.centerY() + 6, tp);
                 break;
             case "hudReticle":
             default: {
@@ -542,7 +623,10 @@ public final class DetectiveV7Elements {
                 c.drawLine(r.right - 8, r.top + 8, r.right - 8 - arm, r.top + 8, lp); c.drawLine(r.right - 8, r.top + 8, r.right - 8, r.top + 8 + arm, lp);
                 c.drawLine(r.left + 8, r.bottom - 8, r.left + 8 + arm, r.bottom - 8, lp); c.drawLine(r.left + 8, r.bottom - 8, r.left + 8, r.bottom - 8 - arm, lp);
                 c.drawLine(r.right - 8, r.bottom - 8, r.right - 8 - arm, r.bottom - 8, lp); c.drawLine(r.right - 8, r.bottom - 8, r.right - 8, r.bottom - 8 - arm, lp);
-                tp.setTextAlign(Paint.Align.CENTER); c.drawText(el.title, r.centerX(), r.top + 28, tp);
+                tp.setTextAlign(Paint.Align.CENTER); c.drawText(ttl, r.centerX(), r.top + 28, tp);
+                if (!sub.isEmpty()) {
+                    tp.setTextSize(10.5f); tp.setColor(0xCCBAE6FD); c.drawText(sub, r.centerX(), r.bottom - 14, tp);
+                }
                 break;
             }
         }
@@ -629,41 +713,93 @@ public final class DetectiveV7Elements {
     }
 
     // =========================================================================
-    // ALL 21 EDITORIAL MARKER SHAPES + PEN TIP
+    // ALL 21 EDITORIAL MARKER SHAPES + MARKER BEND + MOVING FELT-TIP PEN NIB
     // =========================================================================
     public static void drawEditorialMarker(Canvas c, RectF r, ProjectModel.BoardElement el, float timeSec) {
-        float prog = Math.max(0.02f, Math.min(1f, (timeSec - el.startSec) / 0.65f));
+        drawEditorialMarker(c, r, el, timeSec, false);
+    }
+
+    public static void drawEditorialMarker(Canvas c, RectF r, ProjectModel.BoardElement el, float timeSec, boolean isExport) {
+        float dur = Math.max(0.2f, el.animDur > 0.05f ? el.animDur * 1.4f : 0.65f);
+        float prog = Math.max(0.02f, Math.min(1f, (timeSec - el.startSec) / dur));
         int col = el.accentColor != 0 ? el.accentColor : 0xFFE5383B;
         String sh = el.markerShape != null ? el.markerShape : "circle";
+        float lw = Math.max(3f, el.markerWidth > 0.5f ? el.markerWidth : 6.5f);
 
         Paint lp = new Paint(Paint.ANTI_ALIAS_FLAG);
         lp.setStyle(Paint.Style.STROKE); lp.setStrokeCap(Paint.Cap.ROUND); lp.setStrokeJoin(Paint.Join.ROUND);
-        lp.setStrokeWidth(Math.max(4f, el.markerWidth)); lp.setColor(col);
+        lp.setStrokeWidth(lw); lp.setColor(col);
+
+        float tipX = r.left + r.width() * prog;
+        float tipY = r.centerY();
+        boolean hasTip = true;
 
         switch (sh) {
             case "highlighter": {
                 Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG);
-                hp.setColor((col & 0x00FFFFFF) | 0x99000000);
-                c.drawRoundRect(new RectF(r.left, r.top, r.left + r.width() * prog, r.bottom), 6, 6, hp);
+                hp.setColor((col & 0x00FFFFFF) | 0xA8000000);
+                float curW = Math.max(4f, r.width() * prog);
+                float barH = Math.max(18f, r.height() * 0.78f);
+                Path bar = new Path();
+                bar.moveTo(r.left + 4f, r.centerY() - barH * 0.46f);
+                bar.lineTo(r.left + curW, r.centerY() - barH * 0.52f);
+                bar.lineTo(r.left + curW - 5f, r.centerY() + barH * 0.48f);
+                bar.lineTo(r.left - 2f, r.centerY() + barH * 0.52f);
+                bar.close();
+                c.drawPath(bar, hp);
+                tipX = r.left + curW; tipY = r.centerY();
                 break;
             }
             case "checkmark":
             case "checkCircle": {
-                if ("checkCircle".equals(sh)) c.drawArc(r, -90, 360 * prog, false, lp);
-                Path ck = new Path();
-                ck.moveTo(r.left + r.width() * 0.24f, r.centerY());
-                ck.lineTo(r.left + r.width() * 0.44f, r.bottom - r.height() * 0.26f);
-                if (prog > 0.45f) ck.lineTo(r.right - r.width() * 0.22f, r.top + r.height() * 0.28f);
-                c.drawPath(ck, lp);
+                if ("checkCircle".equals(sh)) {
+                    float cp = Math.min(1f, prog * 1.4f);
+                    c.drawArc(r, -125f, 375f * cp, false, lp);
+                }
+                float kp = "checkCircle".equals(sh) ? Math.max(0f, (prog - 0.25f) / 0.75f) : prog;
+                float x0 = r.left + r.width() * 0.24f, y0 = r.centerY();
+                float x1 = r.left + r.width() * 0.44f, y1 = r.bottom - r.height() * 0.26f;
+                float x2 = r.right - r.width() * 0.22f, y2 = r.top + r.height() * 0.28f;
+                if (kp > 0f) {
+                    float p1 = Math.min(1f, kp * 2.3f);
+                    float p2 = Math.max(0f, (kp - 0.43f) / 0.57f);
+                    Path ck = new Path();
+                    ck.moveTo(x0, y0);
+                    float mx = x0 + (x1 - x0) * p1, my = y0 + (y1 - y0) * p1;
+                    ck.lineTo(mx, my);
+                    tipX = mx; tipY = my;
+                    if (p2 > 0f) {
+                        float ex = x1 + (x2 - x1) * p2, ey = y1 + (y2 - y1) * p2;
+                        ck.lineTo(ex, ey);
+                        tipX = ex; tipY = ey;
+                    }
+                    c.drawPath(ck, lp);
+                } else {
+                    tipX = x0; tipY = y0;
+                }
                 break;
             }
-            case "underline":
-                c.drawLine(r.left + 8, r.centerY(), r.left + 8 + (r.width() - 16) * prog, r.centerY() - 3 * prog, lp);
+            case "underline": {
+                float sx = r.left + 8f, sy = r.centerY() + 2f;
+                float ex = r.right - 8f, ey = r.centerY() - 2f;
+                float cy = r.centerY() + r.height() * 0.5f * el.markerBend;
+                float[] tip = drawQuadStrokeProgress(c, sx, sy, r.centerX(), cy, ex, ey, prog, lp);
+                tipX = tip[0]; tipY = tip[1];
                 break;
-            case "doubleUnderline":
-                c.drawLine(r.left + 8, r.centerY() - 6, r.left + 8 + (r.width() - 16) * prog, r.centerY() - 8, lp);
-                c.drawLine(r.left + 8, r.centerY() + 7, r.left + 8 + (r.width() - 16) * prog, r.centerY() + 5, lp);
+            }
+            case "doubleUnderline": {
+                float p1 = Math.min(1f, prog * 1.55f);
+                float p2 = Math.max(0f, Math.min(1f, (prog - 0.35f) / 0.65f));
+                float x1 = r.left + 8f + (r.width() - 16f) * p1;
+                c.drawLine(r.left + 8f, r.centerY() - 6f, x1, r.centerY() - 8f, lp);
+                tipX = x1; tipY = r.centerY() - 8f;
+                if (p2 > 0f) {
+                    float x2 = r.left + 12f + (r.width() - 20f) * p2;
+                    c.drawLine(r.left + 12f, r.centerY() + 7f, x2, r.centerY() + 5f, lp);
+                    tipX = x2; tipY = r.centerY() + 5f;
+                }
                 break;
+            }
             case "zigzagUnderline": {
                 Path z = new Path();
                 int steps = Math.max(2, Math.round(14 * prog));
@@ -671,86 +807,295 @@ public final class DetectiveV7Elements {
                     float x = r.left + 8 + (r.width() - 16) * (i / 14f);
                     float y = r.centerY() + ((i % 2 == 0) ? -9 : 9);
                     if (i == 0) z.moveTo(x, y); else z.lineTo(x, y);
+                    tipX = x; tipY = y;
                 }
                 c.drawPath(z, lp);
                 break;
             }
             case "cross": {
                 float p1 = Math.min(1f, prog * 2f);
-                c.drawLine(r.left + 12, r.top + 12, r.left + 12 + (r.width() - 24) * p1, r.top + 12 + (r.height() - 24) * p1, lp);
+                float ex1 = r.left + 12 + (r.width() - 24) * p1, ey1 = r.top + 12 + (r.height() - 24) * p1;
+                c.drawLine(r.left + 12, r.top + 12, ex1, ey1, lp);
+                tipX = ex1; tipY = ey1;
                 if (prog > 0.5f) {
                     float p2 = (prog - 0.5f) * 2f;
-                    c.drawLine(r.right - 12, r.top + 12, r.right - 12 - (r.width() - 24) * p2, r.top + 12 + (r.height() - 24) * p2, lp);
+                    float ex2 = r.right - 12 - (r.width() - 24) * p2, ey2 = r.top + 12 + (r.height() - 24) * p2;
+                    c.drawLine(r.right - 12, r.top + 12, ex2, ey2, lp);
+                    tipX = ex2; tipY = ey2;
                 }
                 break;
             }
             case "arrow":
-            case "dryBrushArrow":
-            case "blockArrow":
             case "doubleHeadArrow": {
-                float xEnd = r.left + r.width() * prog;
-                c.drawLine(r.left + 8, r.centerY(), xEnd, r.centerY(), lp);
+                float sx = r.left + 8f, sy = r.centerY();
+                float ex = r.right - 8f, ey = r.centerY();
+                float cy = r.centerY() + r.height() * 0.5f * el.markerBend * 1.35f;
+                float[] tip = drawQuadStrokeProgress(c, sx, sy, r.centerX(), cy, ex, ey, prog, lp);
+                tipX = tip[0]; tipY = tip[1];
                 if (prog > 0.65f) {
-                    Path hd = new Path(); hd.moveTo(xEnd - 22, r.centerY() - 16); hd.lineTo(xEnd, r.centerY()); hd.lineTo(xEnd - 22, r.centerY() + 16);
-                    c.drawPath(hd, lp);
+                    drawInkArrowHead(c, tip[0], tip[1], tip[2], tip[3], lw, lp);
                 }
-                if ("doubleHeadArrow".equals(sh)) {
-                    Path h0 = new Path(); h0.moveTo(r.left + 30, r.centerY() - 16); h0.lineTo(r.left + 8, r.centerY()); h0.lineTo(r.left + 30, r.centerY() + 16);
-                    c.drawPath(h0, lp);
+                if ("doubleHeadArrow".equals(sh) && prog > 0.3f) {
+                    drawInkArrowHead(c, sx, sy, r.centerX(), cy, lw, lp);
                 }
                 break;
             }
             case "curvedArrow": {
-                Path q = new Path(); q.moveTo(r.left + 10, r.bottom - 14);
-                q.quadTo(r.centerX(), r.top - 10, r.left + 10 + (r.width() - 20) * prog, r.centerY());
-                c.drawPath(q, lp);
+                float bend = -0.85f + el.markerBend;
+                float sx = r.left + r.width() * 0.06f, sy = r.centerY() + r.height() * 0.14f;
+                float ex = r.right - r.width() * 0.06f, ey = r.centerY() + r.height() * 0.05f;
+                float cx = r.centerX(), cy = r.centerY() + r.height() * 0.5f * bend * 1.45f;
+                float[] tip = drawQuadStrokeProgress(c, sx, sy, cx, cy, ex, ey, prog, lp);
+                tipX = tip[0]; tipY = tip[1];
+                if (prog > 0.62f) {
+                    drawInkArrowHead(c, tip[0], tip[1], tip[2], tip[3], lw, lp);
+                }
+                break;
+            }
+            case "dryBrushArrow": {
+                float bend = -0.55f + el.markerBend;
+                float sx = r.left + r.width() * 0.05f, sy = r.centerY() + r.height() * 0.14f;
+                float ex = r.right - r.width() * 0.06f, ey = r.centerY() + r.height() * 0.03f;
+                float cx = r.centerX(), cy = r.centerY() + r.height() * 0.5f * bend * 1.4f;
+                lp.setStrokeWidth(Math.max(7f, lw * 1.35f));
+                float[] tip = drawQuadStrokeProgress(c, sx, sy, cx, cy, ex, ey, prog, lp);
+                tipX = tip[0]; tipY = tip[1];
+                Paint br = new Paint(lp);
+                br.setStrokeWidth(Math.max(2f, lw * 0.42f));
+                br.setColor((120 << 24) | (col & 0x00FFFFFF));
+                drawQuadStrokeProgress(c, sx, sy - 2.6f, cx, cy - 2.6f, ex, ey - 2.6f, prog, br);
+                drawQuadStrokeProgress(c, sx, sy + 2.6f, cx, cy + 2.6f, ex, ey + 2.6f, prog, br);
+                if (prog > 0.62f) {
+                    lp.setStrokeWidth(Math.max(5.5f, lw * 1.15f));
+                    drawInkArrowHead(c, tip[0], tip[1], tip[2], tip[3], lw * 1.2f, lp);
+                }
+                break;
+            }
+            case "blockArrow": {
+                float hw = r.width() * 0.5f, hh = r.height() * 0.5f;
+                c.save();
+                c.translate(r.centerX(), r.centerY());
+                c.scale(Math.max(0.05f, prog), 1f);
+                Path ba = new Path();
+                ba.moveTo(-hw * 0.9f, -hh * 0.32f);
+                ba.lineTo(hw * 0.18f, -hh * 0.32f);
+                ba.lineTo(hw * 0.18f, -hh * 0.78f);
+                ba.lineTo(hw * 0.92f, 0f);
+                ba.lineTo(hw * 0.18f, hh * 0.78f);
+                ba.lineTo(hw * 0.18f, hh * 0.32f);
+                ba.lineTo(-hw * 0.9f, hh * 0.32f);
+                ba.close();
+                Paint fp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                fp.setColor(0xFFFAF8F3);
+                c.drawPath(ba, fp);
+                lp.setStrokeWidth(Math.max(2.6f, lw * 0.6f));
+                c.drawPath(ba, lp);
+                Paint hatch = new Paint(lp);
+                hatch.setStrokeWidth(1.4f);
+                hatch.setColor((115 << 24) | (col & 0x00FFFFFF));
+                for (float hx = -hw * 0.72f; hx < hw * 0.12f; hx += 12f) {
+                    c.drawLine(hx, hh * 0.3f, hx + 7f, hh * 0.02f, hatch);
+                }
+                c.restore();
+                tipX = r.centerX() + hw * 0.92f * prog; tipY = r.centerY();
                 break;
             }
             case "topBracket":
-                c.drawLine(r.left + 10, r.bottom - 12, r.left + 10, r.top + 12, lp);
-                c.drawLine(r.left + 10, r.top + 12, r.right - 10, r.top + 12, lp);
-                c.drawLine(r.right - 10, r.top + 12, r.right - 10, r.bottom - 12, lp);
+            case "bottomBracket": {
+                float flip = "bottomBracket".equals(sh) ? -1f : 1f;
+                float hh = r.height() * 0.5f, hw = r.width() * 0.5f;
+                float barY = r.centerY() + flip * (-hh * 0.15f);
+                float tipBy = r.centerY() + flip * (hh * 0.78f);
+                float stemY = r.centerY() + flip * (-hh * 0.85f);
+                float halfSpan = (hw - 8f) * prog;
+                c.drawLine(r.centerX(), stemY, r.centerX(), barY, lp);
+                c.drawLine(r.centerX() - halfSpan, barY, r.centerX() + halfSpan, barY, lp);
+                c.drawLine(r.centerX() - halfSpan, barY, r.centerX() - halfSpan, tipBy, lp);
+                c.drawLine(r.centerX() + halfSpan, barY, r.centerX() + halfSpan, tipBy, lp);
+                tipX = r.centerX() + halfSpan; tipY = tipBy;
                 break;
-            case "bottomBracket":
-                c.drawLine(r.left + 10, r.top + 12, r.left + 10, r.bottom - 12, lp);
-                c.drawLine(r.left + 10, r.bottom - 12, r.right - 10, r.bottom - 12, lp);
-                c.drawLine(r.right - 10, r.bottom - 12, r.right - 10, r.top + 12, lp);
+            }
+            case "sideBrackets": {
+                float lip = Math.min(28f, r.width() * 0.14f);
+                float curH = (r.height() * 0.46f) * prog;
+                c.drawLine(r.left + lip, r.centerY() - curH, r.left + 6, r.centerY() - curH, lp);
+                c.drawLine(r.left + 6, r.centerY() - curH, r.left + 6, r.centerY() + curH, lp);
+                c.drawLine(r.left + 6, r.centerY() + curH, r.left + lip, r.centerY() + curH, lp);
+                c.drawLine(r.right - lip, r.centerY() - curH, r.right - 6, r.centerY() - curH, lp);
+                c.drawLine(r.right - 6, r.centerY() - curH, r.right - 6, r.centerY() + curH, lp);
+                c.drawLine(r.right - 6, r.centerY() + curH, r.right - lip, r.centerY() + curH, lp);
+                tipX = r.right - lip; tipY = r.centerY() + curH;
                 break;
-            case "sideBrackets":
-                c.drawLine(r.left + 22, r.top + 8, r.left + 8, r.top + 8, lp); c.drawLine(r.left + 8, r.top + 8, r.left + 8, r.bottom - 8, lp); c.drawLine(r.left + 8, r.bottom - 8, r.left + 22, r.bottom - 8, lp);
-                c.drawLine(r.right - 22, r.top + 8, r.right - 8, r.top + 8, lp); c.drawLine(r.right - 8, r.top + 8, r.right - 8, r.bottom - 8, lp); c.drawLine(r.right - 8, r.bottom - 8, r.right - 22, r.bottom - 8, lp);
+            }
+            case "curlyBrace": {
+                float hh = r.height() * 0.5f, hw = r.width() * 0.5f;
+                float barY = r.centerY() - hh * 0.15f;
+                float tipBy = r.centerY() + hh * 0.78f;
+                float stemY = r.centerY() - hh * 0.85f;
+                float halfSpan = (hw - 8f) * prog;
+                float mid = Math.min(24f, halfSpan * 0.18f);
+                Path cb = new Path();
+                cb.moveTo(r.centerX() - halfSpan, tipBy);
+                cb.quadTo(r.centerX() - halfSpan, barY, r.centerX() - halfSpan * 0.82f, barY);
+                cb.lineTo(r.centerX() - mid, barY);
+                cb.quadTo(r.centerX(), barY, r.centerX(), stemY);
+                cb.quadTo(r.centerX(), barY, r.centerX() + mid, barY);
+                cb.lineTo(r.centerX() + halfSpan * 0.82f, barY);
+                cb.quadTo(r.centerX() + halfSpan, barY, r.centerX() + halfSpan, tipBy);
+                c.drawPath(cb, lp);
+                tipX = r.centerX() + halfSpan; tipY = tipBy;
                 break;
-            case "curlyBrace":
+            }
             case "sideCurlyBraces": {
-                Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG); tp.setColor(col); tp.setTextSize(r.height() * 0.85f); tp.setTextAlign(Paint.Align.CENTER);
-                c.drawText("{", r.left + 18, r.centerY() + r.height() * 0.28f, tp);
-                c.drawText("}", r.right - 18, r.centerY() + r.height() * 0.28f, tp);
+                float bh = (r.height() * 0.46f) * prog;
+                float cy = r.centerY();
+                for (int side = -1; side <= 1; side += 2) {
+                    float x = (side < 0) ? (r.left + 22f) : (r.right - 22f);
+                    Path sb = new Path();
+                    sb.moveTo(x - side * 14f, cy - bh);
+                    sb.quadTo(x, cy - bh, x, cy - bh * 0.78f);
+                    sb.lineTo(x, cy - Math.min(18f, bh * 0.35f));
+                    sb.quadTo(x, cy, x + side * 18f, cy);
+                    sb.quadTo(x, cy, x, cy + Math.min(18f, bh * 0.35f));
+                    sb.lineTo(x, cy + bh * 0.78f);
+                    sb.quadTo(x, cy + bh, x - side * 14f, cy + bh);
+                    c.drawPath(sb, lp);
+                }
+                tipX = r.right - 8f; tipY = cy + bh;
                 break;
             }
             case "lightningSpike": {
-                Path lt = new Path(); lt.moveTo(r.left + 8, r.centerY());
-                lt.lineTo(r.left + r.width() * 0.35f, r.top + 10);
-                lt.lineTo(r.left + r.width() * 0.55f, r.bottom - 10);
-                lt.lineTo(r.right - 8, r.centerY());
+                float[][] pts = {
+                        {r.left + r.width() * 0.08f, r.centerY() + r.height() * 0.25f},
+                        {r.left + r.width() * 0.32f, r.top + r.height() * 0.12f},
+                        {r.centerX(), r.centerY() + r.height() * 0.18f},
+                        {r.left + r.width() * 0.68f, r.top + r.height() * 0.20f},
+                        {r.right - r.width() * 0.08f, r.centerY() + r.height() * 0.24f}
+                };
+                int segs = pts.length - 1;
+                float drawSeg = segs * prog;
+                Path lt = new Path();
+                lt.moveTo(pts[0][0], pts[0][1]);
+                tipX = pts[0][0]; tipY = pts[0][1];
+                for (int i = 0; i < segs; i++) {
+                    float sp = Math.max(0f, Math.min(1f, drawSeg - i));
+                    if (sp <= 0f) break;
+                    tipX = pts[i][0] + (pts[i + 1][0] - pts[i][0]) * sp;
+                    tipY = pts[i][1] + (pts[i + 1][1] - pts[i][1]) * sp;
+                    lt.lineTo(tipX, tipY);
+                }
                 c.drawPath(lt, lp);
                 break;
             }
-            case "splitForkArrow":
-                c.drawLine(r.centerX(), r.top + 10, r.centerX(), r.centerY(), lp);
-                c.drawLine(r.centerX(), r.centerY(), r.left + 20, r.bottom - 12, lp);
-                c.drawLine(r.centerX(), r.centerY(), r.right - 20, r.bottom - 12, lp);
+            case "splitForkArrow": {
+                float ax = r.centerX(), ay = r.top + r.height() * 0.08f;
+                float[][] targets = {{r.left + r.width() * 0.08f, r.bottom - r.height() * 0.14f},
+                        {r.right - r.width() * 0.08f, r.bottom - r.height() * 0.14f}};
+                for (float[] tgt : targets) {
+                    float cx = r.centerX() + (tgt[0] - r.centerX()) * 0.18f;
+                    float cy = r.centerY() + r.height() * 0.18f;
+                    float[] tip = drawQuadStrokeProgress(c, ax, ay, cx, cy, tgt[0], tgt[1], prog, lp);
+                    if (prog > 0.72f) drawInkArrowHead(c, tip[0], tip[1], tip[2], tip[3], lw * 0.85f, lp);
+                    tipX = tip[0]; tipY = tip[1];
+                }
                 break;
+            }
             case "comboHighlightInk": {
-                Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG); hp.setColor(0x99FDE047);
-                c.drawRoundRect(new RectF(r.left, r.centerY() - 14, r.left + r.width() * prog, r.centerY() + 14), 5, 5, hp);
-                c.drawLine(r.left + 4, r.centerY() + 16, r.left + r.width() * prog, r.centerY() + 14, lp);
+                float curW = Math.max(4f, r.width() * prog);
+                float bh = Math.max(18f, r.height() * 0.72f);
+                Paint hp = new Paint(Paint.ANTI_ALIAS_FLAG);
+                hp.setColor((col & 0x00FFFFFF) | 0xC6000000);
+                Path bar = new Path();
+                bar.moveTo(r.left + 4f, r.centerY() - bh * 0.44f);
+                bar.lineTo(r.left + curW, r.centerY() - bh * 0.52f);
+                bar.lineTo(r.left + curW - 5f, r.centerY() + bh * 0.48f);
+                bar.lineTo(r.left - 2f, r.centerY() + bh * 0.52f);
+                bar.close();
+                c.drawPath(bar, hp);
+                Paint inkP = new Paint(lp);
+                inkP.setColor(0xF0111827);
+                inkP.setStrokeWidth(Math.max(3.8f, lw * 0.85f));
+                drawQuadStrokeProgress(c, r.left + 8f, r.centerY() + 2f, r.centerX(), r.centerY() - 4f,
+                        r.right - 6f, r.centerY() - 1f, prog, inkP);
+                tipX = r.left + curW; tipY = r.centerY();
                 break;
             }
             case "circle":
-            default:
-                c.drawArc(r, -110f, 380f * prog, false, lp);
+            default: {
+                float sweep = 380f * prog;
+                c.drawArc(r, -110f, sweep, false, lp);
+                double endRad = Math.toRadians(-110f + sweep);
+                tipX = r.centerX() + (float) Math.cos(endRad) * (r.width() * 0.5f);
+                tipY = r.centerY() + (float) Math.sin(endRad) * (r.height() * 0.5f);
                 break;
+            }
         }
+
+        if (el.markerPenTip && hasTip && (!isExport || (prog > 0.01f && prog < 0.99f))) {
+            drawPenTip(c, tipX, tipY, col);
+        }
+    }
+
+    /** Samples & draws a quadratic bezier up to progress p (0..1); returns {lastX, lastY, prevX, prevY}. */
+    private static float[] drawQuadStrokeProgress(Canvas c, float sx, float sy, float cx, float cy,
+                                                  float ex, float ey, float prog, Paint lp) {
+        int steps = 28;
+        int maxI = Math.max(1, Math.round(steps * prog));
+        Path p = new Path();
+        float lx = sx, ly = sy, px = sx, py = sy;
+        for (int i = 0; i <= maxI; i++) {
+            float u = i / (float) steps, m = 1f - u;
+            float x = m * m * sx + 2f * m * u * cx + u * u * ex;
+            float y = m * m * sy + 2f * m * u * cy + u * u * ey;
+            if (i == 0) p.moveTo(x, y); else p.lineTo(x, y);
+            if (i == maxI - 1) { px = x; py = y; }
+            lx = x; ly = y;
+        }
+        c.drawPath(p, lp);
+        return new float[]{lx, ly, px, py};
+    }
+
+    /** Realistic angled felt-tip marker/highlighter nib gliding at drawing tip (V7 HTML parity). */
+    public static void drawPenTip(Canvas c, float tipX, float tipY, int color) {
+        int nibCol = color != 0 ? color : 0xFFFACC15;
+        c.save();
+        c.translate(tipX, tipY);
+        c.rotate(-24f);
+
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        // Subtle drop shadow
+        p.setColor(0x44000000);
+        c.drawRoundRect(new RectF(44f, -12f, 166f, 20f), 6f, 6f, p);
+
+        // Felt chisel nib
+        p.setColor(nibCol);
+        Path nib = new Path();
+        nib.moveTo(0f, 0f); nib.lineTo(14f, -7f); nib.lineTo(18f, 5f); nib.lineTo(2f, 10f); nib.close();
+        c.drawPath(nib, p);
+
+        // Dark collar grip
+        p.setColor(0xFF1F2937);
+        Path collar = new Path();
+        collar.moveTo(14f, -9f); collar.lineTo(42f, -14f); collar.lineTo(44f, 14f); collar.lineTo(16f, 11f); collar.close();
+        c.drawPath(collar, p);
+
+        // Shaded barrel
+        int lighter = Color.rgb(Math.min(255, Color.red(nibCol) + 55), Math.min(255, Color.green(nibCol) + 55), Math.min(255, Color.blue(nibCol) + 55));
+        int darker = Color.rgb(Math.max(0, Color.red(nibCol) - 55), Math.max(0, Color.green(nibCol) - 55), Math.max(0, Color.blue(nibCol) - 55));
+        p.setShader(new LinearGradient(40f, -17f, 40f, 17f, new int[]{lighter, nibCol, darker}, new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+        c.drawRoundRect(new RectF(40f, -17f, 164f, 17f), 6f, 6f, p);
+        p.setShader(null);
+
+        // Specular plastic shine
+        p.setColor(0x66FFFFFF);
+        c.drawRect(48f, -12f, 154f, -7f, p);
+
+        // Crisp barrel outline
+        p.setStyle(Paint.Style.STROKE);
+        p.setStrokeWidth(1.2f);
+        p.setColor(0x33000000);
+        c.drawRoundRect(new RectF(40f, -17f, 164f, 17f), 6f, 6f, p);
+        c.restore();
     }
 
     // =========================================================================
@@ -809,18 +1154,27 @@ public final class DetectiveV7Elements {
     }
 
     public static void drawTextDecoration(Canvas c, RectF r, ProjectModel.BoardElement el, float timeSec) {
+        drawTextDecoration(c, r, el, timeSec, false);
+    }
+
+    public static void drawTextDecoration(Canvas c, RectF r, ProjectModel.BoardElement el, float timeSec, boolean isExport) {
         String deco = el.textDeco != null ? el.textDeco : "none";
         if ("none".equals(deco)) return;
         float prog = MotionEngine.ease("easeOutExpo", Math.min(1f, Math.max(0f, (timeSec - el.startSec) / 0.65f)));
         int col = el.textDecoColor != 0 ? el.textDecoColor : 0xFFFDE047;
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         if ("highlighter".equals(deco) || "comboHighlightInk".equals(deco)) {
+            float curEnd = r.left + 8 + (r.width() - 16) * prog;
             p.setColor((col & 0x00FFFFFF) | 0x88000000);
-            c.drawRoundRect(new RectF(r.left + 8, r.centerY() - 18, r.left + 8 + (r.width() - 16) * prog, r.centerY() + 18), 6, 6, p);
+            c.drawRoundRect(new RectF(r.left + 8, r.centerY() - 18, curEnd, r.centerY() + 18), 6, 6, p);
+            if (el.markerPenTip && (!isExport || (prog > 0.02f && prog < 0.98f))) {
+                drawPenTip(c, curEnd, r.centerY(), col);
+            }
         }
         if ("brushUnderline".equals(deco) || "doubleBrush".equals(deco) || "comboHighlightInk".equals(deco)) {
             p.setStyle(Paint.Style.STROKE); p.setStrokeWidth(5f); p.setStrokeCap(Paint.Cap.ROUND); p.setColor(col);
-            c.drawLine(r.left + 12, r.bottom - 10, r.left + 12 + (r.width() - 24) * prog, r.bottom - 12, p);
+            float curEnd = r.left + 12 + (r.width() - 24) * prog;
+            c.drawLine(r.left + 12, r.bottom - 10, curEnd, r.bottom - 12, p);
             if ("doubleBrush".equals(deco)) c.drawLine(r.left + 16, r.bottom - 3, r.left + 16 + (r.width() - 32) * prog, r.bottom - 5, p);
         }
         if ("brackets".equals(deco)) {

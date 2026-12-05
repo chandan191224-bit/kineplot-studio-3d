@@ -151,19 +151,27 @@ public final class MotionEngine {
         float wipeR = 1f, wipeD = 1f;
 
         if (!el.keyframes.isEmpty()) {
-            Collections.sort(el.keyframes, Comparator.comparingDouble(k -> k.timeSec));
-            if (t <= el.keyframes.get(0).timeSec) {
-                ProjectModel.ElementKeyframe k = el.keyframes.get(0);
+            List<ProjectModel.ElementKeyframe> kfs = el.keyframes;
+            boolean sorted = true;
+            for (int i = 1; i < kfs.size(); i++) {
+                if (kfs.get(i).timeSec < kfs.get(i - 1).timeSec) { sorted = false; break; }
+            }
+            if (!sorted) {
+                kfs = new ArrayList<>(el.keyframes);
+                Collections.sort(kfs, Comparator.comparingDouble(k -> k.timeSec));
+            }
+            if (t <= kfs.get(0).timeSec) {
+                ProjectModel.ElementKeyframe k = kfs.get(0);
                 rx = k.x; ry = k.y; rz = k.z; rrot = k.rotation; rscale = k.scale; rop = k.opacity;
                 rtx = k.tiltX; rty = k.tiltY;
-            } else if (t >= el.keyframes.get(el.keyframes.size() - 1).timeSec) {
-                ProjectModel.ElementKeyframe k = el.keyframes.get(el.keyframes.size() - 1);
+            } else if (t >= kfs.get(kfs.size() - 1).timeSec) {
+                ProjectModel.ElementKeyframe k = kfs.get(kfs.size() - 1);
                 rx = k.x; ry = k.y; rz = k.z; rrot = k.rotation; rscale = k.scale; rop = k.opacity;
                 rtx = k.tiltX; rty = k.tiltY;
             } else {
-                for (int i = 0; i < el.keyframes.size() - 1; i++) {
-                    ProjectModel.ElementKeyframe a = el.keyframes.get(i);
-                    ProjectModel.ElementKeyframe b = el.keyframes.get(i + 1);
+                for (int i = 0; i < kfs.size() - 1; i++) {
+                    ProjectModel.ElementKeyframe a = kfs.get(i);
+                    ProjectModel.ElementKeyframe b = kfs.get(i + 1);
                     if (t >= a.timeSec && t <= b.timeSec) {
                         float u = (t - a.timeSec) / Math.max(0.0001f, b.timeSec - a.timeSec);
                         float e = ease(b.easing, u);

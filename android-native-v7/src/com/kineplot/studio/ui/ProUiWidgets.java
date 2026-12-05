@@ -8,19 +8,25 @@ import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.drawable.GradientDrawable;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import com.kineplot.studio.engine.MotionEngine;
 
@@ -38,6 +44,7 @@ public final class ProUiWidgets {
 
     public interface OnPick { void onPicked(int index); }
     public interface OnIntChange { void onChanged(int value); }
+    public interface OnFloatChange { void onChanged(float value); }
 
     private ProUiWidgets() {}
 
@@ -281,9 +288,13 @@ public final class ProUiWidgets {
         };
     }
 
-    /** Precision Slider with tap-to-reset monospace badge */
+    /**
+     * Precision Slider with Manual Exact Numeric Entry on Tap (allows ANY exact value, even beyond slider bounds!)
+     * and Long-Press to Reset to Default!
+     */
     public static LinearLayout makeProSliderRow(Context ctx, String label, int min, int max, int cur, int defVal,
                                                 String unit, float dp, OnIntChange onChange, Runnable onStopSave) {
+        final int[] liveVal = {cur};
         LinearLayout wrap = new LinearLayout(ctx);
         wrap.setOrientation(LinearLayout.VERTICAL);
         wrap.setPadding(0, d(3, dp), 0, d(3, dp));
@@ -297,31 +308,431 @@ public final class ProUiWidgets {
 
         TextView val = new TextView(ctx);
         val.setText(cur + unit); val.setTextColor(KinePlotTheme.CYAN); val.setTextSize(10.5f);
-        val.setTypeface(KinePlotTheme.mono(ctx)); val.setPadding(d(7, dp), d(2, dp), d(7, dp), d(2, dp));
-        val.setBackground(KinePlotTheme.roundBg(0x184CC2FF, 0x2E4CC2FF, 6, dp));
+        val.setTypeface(KinePlotTheme.mono(ctx)); val.setPadding(d(8, dp), d(3, dp), d(8, dp), d(3, dp));
+        val.setBackground(KinePlotTheme.rippleBg(0x1C4CC2FF, 0x444CC2FF, 6, dp));
         top.addView(val);
         wrap.addView(top);
 
-        SeekBar sb = KinePlotTheme.makeCyanSeekBar(ctx, max - min, Math.max(0, Math.min(max - min, cur - min)), dp);
+        SeekBar sb = KinePlotTheme.makeCyanSeekBar(ctx, Math.max(1, max - min), Math.max(0, Math.min(Math.max(1, max - min), cur - min)), dp);
         sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
+                if (!fromUser) return;
                 int v = min + p;
+                liveVal[0] = v;
                 val.setText(v + unit);
-                if (fromUser && onChange != null) onChange.onChanged(v);
+                if (onChange != null) onChange.onChanged(v);
             }
             @Override public void onStartTrackingTouch(SeekBar seekBar) {}
             @Override public void onStopTrackingTouch(SeekBar seekBar) { if (onStopSave != null) onStopSave.run(); }
         });
-        // Tap readout pill to snap cleanly back to default value!
-        val.setOnClickListener(v -> {
-            int p = Math.max(0, Math.min(max - min, defVal - min));
+        // Tap readout pill -> Open Manual Numeric Input Modal (type ANY exact number with live preview!)
+        val.setOnClickListener(v -> showNumberInputDialog(ctx, label, liveVal[0], defVal, unit, false, dp,
+                liveTyped -> {
+                    int iv = Math.round(liveTyped);
+                    liveVal[0] = iv;
+                    int p = Math.max(0, Math.min(Math.max(1, max - min), iv - min));
+                    sb.setProgress(p);
+                    val.setText(iv + unit);
+                    if (onChange != null) onChange.onChanged(iv);
+                },
+                typed -> {
+                    int iv = Math.round(typed);
+                    liveVal[0] = iv;
+                    int p = Math.max(0, Math.min(Math.max(1, max - min), iv - min));
+                    sb.setProgress(p);
+                    val.setText(iv + unit);
+                    if (onChange != null) onChange.onChanged(iv);
+                    if (onStopSave != null) onStopSave.run();
+                }));
+        // Long-press pill -> Instant Reset to Default
+        val.setOnLongClickListener(v -> {
+            liveVal[0] = defVal;
+            int p = Math.max(0, Math.min(Math.max(1, max - min), defVal - min));
             sb.setProgress(p);
             val.setText(defVal + unit);
             if (onChange != null) onChange.onChanged(defVal);
             if (onStopSave != null) onStopSave.run();
+            Toast.makeText(ctx, label + " reset to " + defVal + unit, Toast.LENGTH_SHORT).show();
+            return true;
         });
         wrap.addView(sb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         return wrap;
+    }
+
+    /** Decimal-Precision Slider with Manual Exact Float Input Modal on Tap & Long-Press Reset */
+    public static LinearLayout makeProFloatSliderRow(Context ctx, String label, float min, float max, float cur, float defVal,
+                                                     float step, String unit, float dp, OnFloatChange onChange, Runnable onStopSave) {
+        final float[] liveVal = {cur};
+        int steps = Math.max(1, Math.round((max - min) / Math.max(0.001f, step)));
+        int curPos = Math.max(0, Math.min(steps, Math.round((cur - min) / Math.max(0.001f, step))));
+        LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, d(3, dp), 0, d(3, dp));
+
+        LinearLayout top = new LinearLayout(ctx);
+        top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lbl = new TextView(ctx);
+        lbl.setText(label); lbl.setTextColor(0xFF9DA6B8); lbl.setTextSize(11f); lbl.setTypeface(KinePlotTheme.bodyBold(ctx));
+        lbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(lbl);
+
+        TextView val = new TextView(ctx);
+        val.setText(formatFloat(cur, unit)); val.setTextColor(KinePlotTheme.CYAN); val.setTextSize(10.5f);
+        val.setTypeface(KinePlotTheme.mono(ctx)); val.setPadding(d(8, dp), d(3, dp), d(8, dp), d(3, dp));
+        val.setBackground(KinePlotTheme.rippleBg(0x1C4CC2FF, 0x444CC2FF, 6, dp));
+        top.addView(val);
+        wrap.addView(top);
+
+        SeekBar sb = KinePlotTheme.makeCyanSeekBar(ctx, steps, curPos, dp);
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
+                if (!fromUser) return;
+                float fv = min + p * step;
+                liveVal[0] = fv;
+                val.setText(formatFloat(fv, unit));
+                if (onChange != null) onChange.onChanged(fv);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) { if (onStopSave != null) onStopSave.run(); }
+        });
+        val.setOnClickListener(v -> showNumberInputDialog(ctx, label, liveVal[0], defVal, unit, true, dp,
+                liveTyped -> {
+                    liveVal[0] = liveTyped;
+                    int p = Math.max(0, Math.min(steps, Math.round((liveTyped - min) / Math.max(0.001f, step))));
+                    sb.setProgress(p);
+                    val.setText(formatFloat(liveTyped, unit));
+                    if (onChange != null) onChange.onChanged(liveTyped);
+                },
+                typed -> {
+                    liveVal[0] = typed;
+                    int p = Math.max(0, Math.min(steps, Math.round((typed - min) / Math.max(0.001f, step))));
+                    sb.setProgress(p);
+                    val.setText(formatFloat(typed, unit));
+                    if (onChange != null) onChange.onChanged(typed);
+                    if (onStopSave != null) onStopSave.run();
+                }));
+        val.setOnLongClickListener(v -> {
+            liveVal[0] = defVal;
+            int p = Math.max(0, Math.min(steps, Math.round((defVal - min) / Math.max(0.001f, step))));
+            sb.setProgress(p);
+            val.setText(formatFloat(defVal, unit));
+            if (onChange != null) onChange.onChanged(defVal);
+            if (onStopSave != null) onStopSave.run();
+            return true;
+        });
+        wrap.addView(sb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return wrap;
+    }
+
+    /** True Logarithmic Infinite-Zoom Slider (smooth across orders of magnitude, e.g. 0.001x to 10,000x!) + Manual Input */
+    public static LinearLayout makeLogZoomSliderRow(Context ctx, String label, float minZ, float maxZ, float curZ,
+                                                    float dp, OnFloatChange onChange, Runnable onStopSave) {
+        final float[] liveZ = {Math.max(0.0005f, curZ)};
+        final double logMin = Math.log(Math.max(0.0005f, minZ));
+        final double logMax = Math.log(Math.max(minZ * 2f, maxZ));
+        final int steps = 1000;
+        int initPos = (int) Math.round(Math.max(0.0, Math.min(1.0, (Math.log(liveZ[0]) - logMin) / Math.max(0.001, logMax - logMin))) * steps);
+
+        LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setPadding(0, d(3, dp), 0, d(3, dp));
+
+        LinearLayout top = new LinearLayout(ctx);
+        top.setOrientation(LinearLayout.HORIZONTAL); top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView lbl = new TextView(ctx);
+        lbl.setText(label); lbl.setTextColor(0xFF9DA6B8); lbl.setTextSize(11f); lbl.setTypeface(KinePlotTheme.bodyBold(ctx));
+        lbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        top.addView(lbl);
+
+        TextView val = new TextView(ctx);
+        val.setText(formatZoom(liveZ[0])); val.setTextColor(KinePlotTheme.CYAN); val.setTextSize(10.5f);
+        val.setTypeface(KinePlotTheme.mono(ctx)); val.setPadding(d(8, dp), d(3, dp), d(8, dp), d(3, dp));
+        val.setBackground(KinePlotTheme.rippleBg(0x1C4CC2FF, 0x444CC2FF, 6, dp));
+        top.addView(val);
+        wrap.addView(top);
+
+        SeekBar sb = KinePlotTheme.makeCyanSeekBar(ctx, steps, initPos, dp);
+        sb.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int p, boolean fromUser) {
+                if (!fromUser) return;
+                float z = (float) Math.exp(logMin + (logMax - logMin) * (p / (double) steps));
+                liveZ[0] = z;
+                val.setText(formatZoom(z));
+                if (onChange != null) onChange.onChanged(z);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) { if (onStopSave != null) onStopSave.run(); }
+        });
+        val.setOnClickListener(v -> showNumberInputDialog(ctx, "Exact Zoom Multiplier (0.001 to 50000)", liveZ[0], 1.0f, "×", true, dp,
+                liveTyped -> {
+                    float z = Math.max(0.0005f, Math.min(100000f, liveTyped));
+                    liveZ[0] = z;
+                    int p = (int) Math.round(Math.max(0.0, Math.min(1.0, (Math.log(z) - logMin) / Math.max(0.001, logMax - logMin))) * steps);
+                    sb.setProgress(p);
+                    val.setText(formatZoom(z));
+                    if (onChange != null) onChange.onChanged(z);
+                },
+                typed -> {
+                    float z = Math.max(0.0005f, Math.min(100000f, typed));
+                    liveZ[0] = z;
+                    int p = (int) Math.round(Math.max(0.0, Math.min(1.0, (Math.log(z) - logMin) / Math.max(0.001, logMax - logMin))) * steps);
+                    sb.setProgress(p);
+                    val.setText(formatZoom(z));
+                    if (onChange != null) onChange.onChanged(z);
+                    if (onStopSave != null) onStopSave.run();
+                }));
+        val.setOnLongClickListener(v -> {
+            liveZ[0] = 1.0f;
+            int p = (int) Math.round(Math.max(0.0, Math.min(1.0, (Math.log(1.0) - logMin) / Math.max(0.001, logMax - logMin))) * steps);
+            sb.setProgress(p);
+            val.setText(formatZoom(1.0f));
+            if (onChange != null) onChange.onChanged(1.0f);
+            if (onStopSave != null) onStopSave.run();
+            return true;
+        });
+        wrap.addView(sb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return wrap;
+    }
+
+    /** Compact Tappable Manual Numeric Field Box (for X | Y | Z, In | Out | Dur, Start | End | Digits rows!) */
+    public static LinearLayout makeNumberBox(Context ctx, String label, int accentColor, float curVal, float defVal,
+                                             String unit, boolean allowDecimal, float dp, OnFloatChange onChange, Runnable onStopSave) {
+        final float[] live = {curVal};
+        LinearLayout box = new LinearLayout(ctx);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(d(8, dp), d(6, dp), d(8, dp), d(6, dp));
+        box.setBackground(KinePlotTheme.rippleBg(0xFF171B26, 0x24FFFFFF, 9, dp));
+
+        TextView lbl = new TextView(ctx);
+        lbl.setText(label); lbl.setTextColor(accentColor); lbl.setTextSize(9.2f);
+        lbl.setTypeface(KinePlotTheme.mono(ctx)); lbl.setSingleLine(true);
+        box.addView(lbl);
+
+        TextView val = new TextView(ctx);
+        val.setText(allowDecimal ? formatFloat(curVal, unit) : (Math.round(curVal) + unit));
+        val.setTextColor(Color.WHITE); val.setTextSize(12.5f);
+        val.setTypeface(KinePlotTheme.mono(ctx)); val.setSingleLine(true);
+        val.setPadding(0, d(2, dp), 0, 0);
+        box.addView(val);
+
+        box.setOnClickListener(v -> showNumberInputDialog(ctx, label, live[0], defVal, unit, allowDecimal, dp,
+                liveTyped -> {
+                    live[0] = liveTyped;
+                    val.setText(allowDecimal ? formatFloat(liveTyped, unit) : (Math.round(liveTyped) + unit));
+                    if (onChange != null) onChange.onChanged(liveTyped);
+                },
+                typed -> {
+                    live[0] = typed;
+                    val.setText(allowDecimal ? formatFloat(typed, unit) : (Math.round(typed) + unit));
+                    if (onChange != null) onChange.onChanged(typed);
+                    if (onStopSave != null) onStopSave.run();
+                }));
+        box.setOnLongClickListener(v -> {
+            live[0] = defVal;
+            val.setText(allowDecimal ? formatFloat(defVal, unit) : (Math.round(defVal) + unit));
+            if (onChange != null) onChange.onChanged(defVal);
+            if (onStopSave != null) onStopSave.run();
+            return true;
+        });
+        return box;
+    }
+
+    /** Sleek Pro Numeric Input Dialog — Manual exact number typing + Quick Nudge Steppers + Live Preview + Reset! */
+    public static void showNumberInputDialog(Context ctx, String title, float curVal, float defVal,
+                                             String unit, boolean allowDecimal, float dp, OnFloatChange onApply) {
+        showNumberInputDialog(ctx, title, curVal, defVal, unit, allowDecimal, dp, null, onApply);
+    }
+
+    public static void showNumberInputDialog(Context ctx, String title, float curVal, float defVal,
+                                             String unit, boolean allowDecimal, float dp,
+                                             OnFloatChange onLive, OnFloatChange onCommit) {
+        Dialog dlg = new Dialog(ctx, android.R.style.Theme_DeviceDefault_Dialog_NoActionBar);
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setGravity(Gravity.CENTER);
+            w.setBackgroundDrawableResource(android.R.color.transparent);
+            w.clearFlags(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
+            w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        }
+
+        final boolean[] committed = {false};
+        final float origVal = curVal;
+        final String uStr = unit == null ? "" : unit;
+        final String defStr = (allowDecimal ? trimZeros(defVal) : String.valueOf(Math.round(defVal))) + uStr;
+
+        LinearLayout card = new LinearLayout(ctx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setMinimumWidth(d(296, dp));
+        card.setPadding(d(16, dp), d(14, dp), d(16, dp), d(14, dp));
+        card.setBackground(KinePlotTheme.roundBg(0xFF10131C, 0x334CC2FF, 18, dp));
+
+        TextView ttl = new TextView(ctx);
+        ttl.setText(title + (!uStr.isEmpty() ? (" (" + uStr + ")") : ""));
+        ttl.setTextColor(Color.WHITE); ttl.setTextSize(13.5f); ttl.setTypeface(KinePlotTheme.display(ctx));
+        ttl.setPadding(0, 0, 0, d(2, dp));
+        card.addView(ttl);
+
+        TextView hintSub = new TextView(ctx);
+        hintSub.setText("Default: " + defStr + " · Any exact value supported");
+        hintSub.setTextColor(0xFF7B859A); hintSub.setTextSize(10f); hintSub.setTypeface(KinePlotTheme.mono(ctx));
+        hintSub.setPadding(0, 0, 0, d(8, dp));
+        card.addView(hintSub);
+
+        EditText et = new EditText(ctx);
+        et.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED
+                | (allowDecimal ? InputType.TYPE_NUMBER_FLAG_DECIMAL : 0));
+        et.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        String initStr = allowDecimal ? trimZeros(curVal) : String.valueOf(Math.round(curVal));
+        et.setText(initStr);
+        et.setHint("Default " + defStr);
+        et.setHintTextColor(0xFF556075);
+        et.setTextColor(KinePlotTheme.CYAN); et.setTextSize(18f);
+        et.setTypeface(KinePlotTheme.mono(ctx)); et.setGravity(Gravity.CENTER);
+        et.setSingleLine(true); et.setSelectAllOnFocus(true);
+        et.setPadding(d(12, dp), d(10, dp), d(12, dp), d(10, dp));
+        et.setBackground(KinePlotTheme.roundBg(0xFF080A0F, 0x444CC2FF, 11, dp));
+        LinearLayout.LayoutParams etLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        etLp.bottomMargin = d(10, dp);
+        card.addView(et, etLp);
+
+        et.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int af) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {}
+            @Override public void afterTextChanged(Editable s) {
+                if (onLive == null) return;
+                Float parsed = tryParseFloat(s.toString());
+                if (parsed != null) onLive.onChanged(parsed);
+            }
+        });
+
+        Runnable commitAction = () -> {
+            committed[0] = true;
+            float parsed = parseSafeFloat(et.getText().toString(), origVal);
+            dlg.dismiss();
+            if (onCommit != null) onCommit.onChanged(parsed);
+        };
+        et.setOnEditorActionListener((tv, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO) {
+                commitAction.run();
+                return true;
+            }
+            return false;
+        });
+
+        // Quick Nudge Stepper Row (-10, -1, +1, +10 or -1, -0.1, +0.1, +1)
+        float[] deltas = allowDecimal ? new float[]{-1f, -0.1f, 0.1f, 1f} : new float[]{-10f, -1f, 1f, 10f};
+        String[] dLbls = allowDecimal ? new String[]{"-1", "-0.1", "+0.1", "+1"} : new String[]{"-10", "-1", "+1", "+10"};
+        LinearLayout nudgeRow = new LinearLayout(ctx); nudgeRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 4; i++) {
+            final float delta = deltas[i];
+            TextView nb = new TextView(ctx);
+            nb.setText(dLbls[i]); nb.setTextColor(0xFFCBD5E1); nb.setTextSize(11.5f);
+            nb.setTypeface(KinePlotTheme.mono(ctx)); nb.setGravity(Gravity.CENTER);
+            nb.setPadding(d(6, dp), d(7, dp), d(6, dp), d(7, dp));
+            nb.setBackground(KinePlotTheme.rippleBg(0xFF1A202E, 0x1FFFFFFF, 8, dp));
+            nb.setOnClickListener(v -> {
+                float cur = parseSafeFloat(et.getText().toString(), origVal) + delta;
+                if (Math.abs(cur) < 0.00005f) cur = 0f;
+                et.setText(allowDecimal ? trimZeros(cur) : String.valueOf(Math.round(cur)));
+                et.setSelection(et.getText().length());
+            });
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < 3) nlp.rightMargin = d(5, dp);
+            nudgeRow.addView(nb, nlp);
+        }
+        LinearLayout.LayoutParams nrlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nrlp.bottomMargin = d(12, dp);
+        card.addView(nudgeRow, nrlp);
+
+        // Action Buttons (Reset | Cancel | Apply)
+        LinearLayout actRow = new LinearLayout(ctx); actRow.setOrientation(LinearLayout.HORIZONTAL);
+        TextView rstBtn = new TextView(ctx);
+        rstBtn.setText("Reset"); rstBtn.setTextColor(0xFFE9A84C); rstBtn.setTextSize(11.5f);
+        rstBtn.setTypeface(KinePlotTheme.bodyBold(ctx)); rstBtn.setGravity(Gravity.CENTER);
+        rstBtn.setPadding(d(10, dp), d(9, dp), d(10, dp), d(9, dp));
+        rstBtn.setBackground(KinePlotTheme.rippleBg(0xFF282012, 0x38E9A84C, 9, dp));
+        rstBtn.setOnClickListener(v -> {
+            committed[0] = true;
+            dlg.dismiss();
+            if (onCommit != null) onCommit.onChanged(defVal);
+        });
+
+        TextView cnlBtn = new TextView(ctx);
+        cnlBtn.setText("Cancel"); cnlBtn.setTextColor(0xFF9DA6B8); cnlBtn.setTextSize(11.5f);
+        cnlBtn.setTypeface(KinePlotTheme.bodyBold(ctx)); cnlBtn.setGravity(Gravity.CENTER);
+        cnlBtn.setPadding(d(10, dp), d(9, dp), d(10, dp), d(9, dp));
+        cnlBtn.setBackground(KinePlotTheme.rippleBg(0xFF171B26, 0x1AFFFFFF, 9, dp));
+        cnlBtn.setOnClickListener(v -> dlg.dismiss());
+
+        TextView okBtn = new TextView(ctx);
+        okBtn.setText("Apply"); okBtn.setTextColor(0xFF07090E); okBtn.setTextSize(12f);
+        okBtn.setTypeface(KinePlotTheme.display(ctx)); okBtn.setGravity(Gravity.CENTER);
+        okBtn.setPadding(d(12, dp), d(9, dp), d(12, dp), d(9, dp));
+        okBtn.setBackground(KinePlotTheme.rippleBg(KinePlotTheme.CYAN, 0, 9, dp));
+        okBtn.setOnClickListener(v -> commitAction.run());
+
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f); lp1.rightMargin = d(6, dp);
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 0.9f); lp2.rightMargin = d(6, dp);
+        LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.2f);
+        actRow.addView(rstBtn, lp1); actRow.addView(cnlBtn, lp2); actRow.addView(okBtn, lp3);
+        card.addView(actRow);
+
+        dlg.setOnDismissListener(di -> {
+            if (!committed[0] && onLive != null) onLive.onChanged(origVal);
+        });
+
+        dlg.setContentView(card);
+        dlg.show();
+        et.post(() -> {
+            et.requestFocus();
+            et.selectAll();
+            InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT);
+        });
+    }
+
+    public static String formatZoom(float z) {
+        if (z >= 100f) return String.format(Locale.US, "%.0f×", z);
+        if (z >= 10f) return String.format(Locale.US, "%.1f×", z);
+        if (z >= 0.1f) return String.format(Locale.US, "%.2f×", z);
+        if (z >= 0.01f) return String.format(Locale.US, "%.3f×", z);
+        return String.format(Locale.US, "%.4f×", z);
+    }
+
+    private static String formatFloat(float v, String unit) {
+        if (Math.abs(v) < 0.00001f) v = 0f;
+        if (Math.abs(v) >= 100f) {
+            if (Math.abs(v - Math.round(v)) < 0.005f) return Math.round(v) + unit;
+            return String.format(Locale.US, "%.1f%s", v, unit);
+        }
+        if (Math.abs(v) > 0f && Math.abs(v) < 0.01f) return String.format(Locale.US, "%.4f%s", v, unit);
+        return String.format(Locale.US, "%.2f%s", v, unit);
+    }
+
+    private static String trimZeros(float v) {
+        if (Math.abs(v) < 0.00001f) return "0";
+        String fmt = Math.abs(v) < 0.1f ? "%.4f" : "%.3f";
+        String s = String.format(Locale.US, fmt, v);
+        while (s.contains(".") && (s.endsWith("0") || s.endsWith("."))) s = s.substring(0, s.length() - 1);
+        return "-0".equals(s) ? "0" : s;
+    }
+
+    private static Float tryParseFloat(String s) {
+        if (s == null) return null;
+        String clean = s.trim().replace(",", "");
+        if (clean.isEmpty() || "-".equals(clean) || ".".equals(clean) || "-.".equals(clean) || "+".equals(clean)) return null;
+        try {
+            float f = Float.parseFloat(clean);
+            if (Float.isNaN(f) || Float.isInfinite(f)) return null;
+            return f;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static float parseSafeFloat(String s, float fallback) {
+        Float parsed = tryParseFloat(s);
+        return parsed != null ? parsed : fallback;
     }
 
     /** Animated Switch Row (Alight Motion / iOS Studio style) */
@@ -353,6 +764,8 @@ public final class ProUiWidgets {
             l.setPadding(0, 0, 0, d(6, dp));
             wrap.addView(l);
         }
+        HorizontalScrollView hsv = new HorizontalScrollView(ctx);
+        hsv.setHorizontalScrollBarEnabled(false);
         LinearLayout row = new LinearLayout(ctx); row.setOrientation(LinearLayout.HORIZONTAL);
         int[] cols = {0xFFE5383B, 0xFFF59E0B, 0xFFFDE047, 0xFF22C55E, 0xFF4CC2FF, 0xFF818CF8, 0xFFC084FC, 0xFFF472B6, 0xFFFFFFFF, 0xFF18181B};
         View[] dots = new View[cols.length];
@@ -367,10 +780,11 @@ public final class ProUiWidgets {
                 if (onPick != null) onPick.onChanged(col);
             });
             LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(d(24, dp), d(24, dp));
-            dlp.rightMargin = d(7, dp);
+            if (i < cols.length - 1) dlp.rightMargin = d(7, dp);
             row.addView(dot, dlp);
         }
-        wrap.addView(row);
+        hsv.addView(row);
+        wrap.addView(hsv);
         return wrap;
     }
 

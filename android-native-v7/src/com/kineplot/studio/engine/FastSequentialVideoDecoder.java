@@ -28,6 +28,7 @@ public class FastSequentialVideoDecoder {
     private boolean useFallback = false;
     private boolean inputEos = false;
     private int rotationDeg = 0;
+    private long durationUs = 0L;
 
     private long lastFrameUs = -1_000_000L;
     private Bitmap reusedRawBitmap;
@@ -63,6 +64,9 @@ public class FastSequentialVideoDecoder {
             if (fmt.containsKey(MediaFormat.KEY_ROTATION)) {
                 rotationDeg = fmt.getInteger(MediaFormat.KEY_ROTATION);
             }
+            if (fmt.containsKey(MediaFormat.KEY_DURATION)) {
+                durationUs = Math.max(0L, fmt.getLong(MediaFormat.KEY_DURATION));
+            }
             fmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible);
             String mime = fmt.getString(MediaFormat.KEY_MIME);
             decoder = MediaCodec.createDecoderByType(mime);
@@ -80,7 +84,15 @@ public class FastSequentialVideoDecoder {
         try {
             fallbackMmr = new MediaMetadataRetriever();
             fallbackMmr.setDataSource(ctx, uri);
+            if (durationUs <= 0L) {
+                String ds = fallbackMmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+                if (ds != null) durationUs = Math.max(0L, Long.parseLong(ds) * 1000L);
+            }
         } catch (Exception ignored) {}
+    }
+
+    public float getDurationSec() {
+        return durationUs > 0L ? (durationUs / 1_000_000f) : 0f;
     }
 
     public synchronized Bitmap getFrameAtUs(long targetUs, boolean isExport) {

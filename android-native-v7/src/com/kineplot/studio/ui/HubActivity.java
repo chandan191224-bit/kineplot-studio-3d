@@ -853,7 +853,7 @@ public class HubActivity extends Activity {
         idCard.addView(bm, lpFixed(40, 40, 0, 0, 12, 0));
         LinearLayout idMeta = new LinearLayout(this);
         idMeta.setOrientation(LinearLayout.VERTICAL);
-        TextView it = new TextView(this); it.setText("KinePlot Native v7.0"); it.setTextColor(P.txt0); it.setTextSize(15f); it.setTypeface(KinePlotTheme.display(this));
+        TextView it = new TextView(this); it.setText("KinePlot Native v7.4.0"); it.setTextColor(P.txt0); it.setTextSize(15f); it.setTypeface(KinePlotTheme.display(this));
         TextView is = new TextView(this); is.setText("100% Pure Native Android · Offline Engine"); is.setTextColor(P.txt1); is.setTextSize(11f); is.setTypeface(KinePlotTheme.body(this));
         idMeta.addView(it); idMeta.addView(is);
         idCard.addView(idMeta);
@@ -910,7 +910,7 @@ public class HubActivity extends Activity {
         LinearLayout hwCard = new LinearLayout(this);
         hwCard.setOrientation(LinearLayout.VERTICAL); hwCard.setPadding(d(14), d(12), d(14), d(12));
         hwCard.setBackground(KinePlotTheme.roundBg(P.surf1, P.border, 14, dp));
-        TextView hwK = new TextView(this); hwK.setText("NATIVE HARDWARE ENGINE · v7.3.0"); hwK.setTextColor(KinePlotTheme.CYAN); hwK.setTextSize(10f); hwK.setTypeface(KinePlotTheme.mono(this));
+        TextView hwK = new TextView(this); hwK.setText("NATIVE HARDWARE ENGINE · v7.4.0"); hwK.setTextColor(KinePlotTheme.CYAN); hwK.setTextSize(10f); hwK.setTypeface(KinePlotTheme.mono(this));
         TextView hwV = new TextView(this);
         hwV.setText(totalRamMB + " MB RAM · " + Runtime.getRuntime().availableProcessors() + " Cores · GPU Skia 3D + MediaCodec H.264/AAC");
         hwV.setTextColor(P.txt1); hwV.setTextSize(11.5f); hwV.setTypeface(KinePlotTheme.body(this)); hwV.setPadding(0, d(4), 0, 0);
@@ -1127,7 +1127,7 @@ public class HubActivity extends Activity {
         addSheetGrabAndHeader(sheet, "How KinePlot Works", dlg::dismiss);
 
         String[][] steps = {
-                {"1. Choose Engine or Template", "Pick 3D Cinema, 2D Canvas, or any of the 12 documentary, birthday & explainer templates."},
+                {"1. Choose Engine or Template", "Pick 3D Cinema, 2D Canvas, or any of the 24 documentary, birthday & explainer templates."},
                 {"2. Build Your Investigation", "Pin evidence photos, dossiers, sticky notes, red yarn & 3D camera moves inside the native 60fps studio."},
                 {"3. Export in up to 4K", "Render smooth hardware-accelerated H.264 MP4 videos directly to Downloads/KinePlot."}
         };
@@ -1177,8 +1177,11 @@ public class HubActivity extends Activity {
         hdr.setOrientation(LinearLayout.HORIZONTAL); hdr.setGravity(Gravity.CENTER_VERTICAL);
         TextView tv = new TextView(this); tv.setText(title); tv.setTextColor(Color.WHITE); tv.setTextSize(17f); tv.setTypeface(KinePlotTheme.display(this));
         tv.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView x = new TextView(this); x.setText("✕"); x.setTextColor(0xFF969EAD); x.setTextSize(13f); x.setGravity(Gravity.CENTER);
-        x.setBackground(KinePlotTheme.roundBg(0xFF1C212C, 0x1EFFFFFF, 99, dp));
+        ImageView x = new ImageView(this);
+        x.setImageDrawable(VectorIcons.create("close", 0xFF969EAD, dp));
+        x.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        x.setPadding(d(7), d(7), d(7), d(7));
+        x.setBackground(KinePlotTheme.rippleBg(0xFF1C212C, 0x1EFFFFFF, 99, dp));
         x.setOnClickListener(v -> onClose.run());
         hdr.addView(tv); hdr.addView(x, lpFixed(28, 28, 8, 0, 0, 0));
         sheet.addView(hdr, lpFullBottom(14));
@@ -1403,7 +1406,17 @@ public class HubActivity extends Activity {
             info.addView(t); info.addView(m);
             card.addView(info);
 
-            TextView playBtn = makeSmallPill("▶ Play", P.surf3, P.txt0, 8);
+            LinearLayout playBtn = new LinearLayout(this);
+            playBtn.setOrientation(LinearLayout.HORIZONTAL); playBtn.setGravity(Gravity.CENTER_VERTICAL);
+            playBtn.setPadding(d(9), d(5), d(10), d(5));
+            playBtn.setBackground(KinePlotTheme.rippleBg(P.surf3, 0, 8, dp));
+            ImageView playIc = new ImageView(this);
+            playIc.setImageDrawable(VectorIcons.create("play_glyph", P.txt0, dp));
+            playIc.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            playBtn.addView(playIc, lpFixed(11, 11, 0, 0, 5, 0));
+            TextView playLbl = new TextView(this);
+            playLbl.setText("Play"); playLbl.setTextColor(P.txt0); playLbl.setTextSize(10.5f); playLbl.setTypeface(KinePlotTheme.bodyBold(this));
+            playBtn.addView(playLbl);
             playBtn.setOnClickListener(v -> {
                 try {
                     Intent view = new Intent(Intent.ACTION_VIEW);

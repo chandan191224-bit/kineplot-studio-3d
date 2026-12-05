@@ -28,7 +28,11 @@ public class StageView extends View {
     private boolean showGuides = false;
     private boolean lock2D = false;
     private boolean camViewMode = true;
+    private boolean isPlayingPreview = false;
     private Listener listener;
+    private final android.graphics.Paint hudBgPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.Paint hudTxtPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+    private final android.graphics.RectF hudRect = new android.graphics.RectF();
 
     private float lastX, lastY, downX, downY;
     private boolean isDraggingElement = false;
@@ -52,7 +56,18 @@ public class StageView extends View {
             public boolean onScale(ScaleGestureDetector detector) {
                 if (project == null) return false;
                 float f = detector.getScaleFactor();
-                activeCam.zoom = Math.max(0.22f, Math.min(10.0f, activeCam.zoom * f));
+                if (Float.isNaN(f) || Float.isInfinite(f) || f <= 0.05f || f > 10f) return false;
+                float fx = detector.getFocusX();
+                float fy = detector.getFocusY();
+                // Focal-centered TRUE INFINITE ZOOM (0.001x to 50,000x!)
+                float[] before = renderer.screenToBoard(fx, fy, getWidth(), getHeight(), project, activeCam);
+                activeCam.zoom = Math.max(0.001f, Math.min(50000f, activeCam.zoom * f));
+                float[] after = renderer.screenToBoard(fx, fy, getWidth(), getHeight(), project, activeCam);
+                if (Float.isFinite(before[0]) && Float.isFinite(after[0])) {
+                    activeCam.posX += (before[0] - after[0]);
+                    activeCam.posY += (before[1] - after[1]);
+                }
+                if (project.cameraKeyframes.isEmpty()) project.baseCamera = activeCam.copy();
                 if (listener != null) listener.onCameraModified(activeCam);
                 invalidate();
                 return true;
@@ -63,17 +78,29 @@ public class StageView extends View {
     public void setListener(Listener l) { this.listener = l; }
     public void setProject(ProjectModel.Project p) {
         this.project = p;
-        if (p != null) this.activeCam = p.evaluateCamera(currentTimeSec);
+        if (p != null) {
+            this.activeCam = p.evaluateCamera(currentTimeSec, isPlayingPreview);
+            this.lock2D = p.lock2D;
+        }
+        invalidate();
+    }
+    public void setPlaying(boolean playing) {
+        this.isPlayingPreview = playing;
+        if (project != null && camViewMode) this.activeCam = project.evaluateCamera(currentTimeSec, playing);
         invalidate();
     }
     public void setCurrentTime(float t) {
         this.currentTimeSec = t;
         if (project != null && camViewMode) {
-            this.activeCam = project.evaluateCamera(t);
+            this.activeCam = project.evaluateCamera(t, isPlayingPreview);
         }
         invalidate();
     }
-    public void setCameraState(ProjectModel.CameraState cam) { this.activeCam = cam.copy(); invalidate(); }
+    public void setCameraState(ProjectModel.CameraState cam) {
+        this.activeCam = cam.copy();
+        if (project != null && project.cameraKeyframes.isEmpty()) project.baseCamera = this.activeCam.copy();
+        invalidate();
+    }
     public ProjectModel.CameraState getCameraState() { return activeCam; }
     public void setSelectedId(String id) { this.selectedId = id; invalidate(); }
     public void setToolMode(String mode) { this.toolMode = mode; yarnSource = null; invalidate(); }
@@ -81,20 +108,23 @@ public class StageView extends View {
     public void setLock2D(boolean l) { this.lock2D = l; }
     public void setCamViewMode(boolean c) {
         this.camViewMode = c;
-        if (c && project != null) activeCam = project.evaluateCamera(currentTimeSec);
+        if (c && project != null) activeCam = project.evaluateCamera(currentTimeSec, isPlayingPreview);
         invalidate();
     }
     public void releaseCaches() { renderer.releaseMediaCaches(); }
+    public void invalidateVideoCache(String uri) { renderer.invalidateVideoCache(uri); }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
         if (project == null || getWidth() <= 0 || getHeight() <= 0) return;
-        renderer.renderFrame(canvas, getWidth(), getHeight(), project, activeCam, currentTimeSec, selectedId, showGuides, false);
+        renderer.renderFrame(canvas, getWidth(), getHeight(), project, activeCam, currentTimeSec, selectedId, showGuides, false, isPlayingPreview && camViewMode);
+        float dp = getResources().getDisplayMetrics().density;
         if ("sketch".equals(toolMode) && liveSketchPts.size() >= 4) {
+            float effScale = renderer.getEffectiveScale(getWidth(), getHeight(), project, activeCam);
             sketchPreviewPaint.setStyle(android.graphics.Paint.Style.STROKE);
             sketchPreviewPaint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            sketchPreviewPaint.setStrokeWidth(6f);
+            sketchPreviewPaint.setStrokeWidth(3.5f * dp / Math.max(1e-5f, effScale));
             sketchPreviewPaint.setColor(0xFFE5383B);
             android.graphics.Path p = new android.graphics.Path();
             p.moveTo(liveSketchPts.get(0), liveSketchPts.get(1));
@@ -104,6 +134,19 @@ public class StageView extends View {
             canvas.drawPath(p, sketchPreviewPaint);
             canvas.restore();
         }
+        // Subtle Live Infinite-Zoom & 3D Camera Telemetry Badge (Bottom-Left)
+        String hud = project.is3D
+                ? String.format(java.util.Locale.US, "%s · Z:%d", ProUiWidgets.formatZoom(activeCam.zoom), Math.round(activeCam.depthZ))
+                : ProUiWidgets.formatZoom(activeCam.zoom);
+        hudTxtPaint.setColor(0xCCBAE6FD);
+        hudTxtPaint.setTextSize(9.5f * dp);
+        hudTxtPaint.setTypeface(android.graphics.Typeface.MONOSPACE);
+        float tw = hudTxtPaint.measureText(hud);
+        float px = 8f * dp, py = getHeight() - 8f * dp;
+        hudBgPaint.setColor(0xA807090F);
+        hudRect.set(px, py - 18f * dp, px + tw + 14f * dp, py);
+        canvas.drawRoundRect(hudRect, 6f * dp, 6f * dp, hudBgPaint);
+        canvas.drawText(hud, px + 7f * dp, py - 5.5f * dp, hudTxtPaint);
     }
 
     @Override
@@ -140,7 +183,8 @@ public class StageView extends View {
                 }
 
                 // Check on-stage resize/rotate gizmo handles on currently selected element first!
-                if ("select".equals(toolMode) && selectedId != null) {
+                boolean locked2DIn3D = (lock2D || project.lock2D) && project.is3D;
+                if ("select".equals(toolMode) && selectedId != null && !locked2DIn3D) {
                     ProjectModel.BoardElement curSel = findById(selectedId);
                     if (curSel != null && !curSel.locked) {
                         int h = renderer.hitTestHandle(x, y, getWidth(), getHeight(), project, activeCam, curSel, currentTimeSec);
@@ -150,7 +194,8 @@ public class StageView extends View {
                             origH = curSel.height;
                             origRot = curSel.rotation;
                             float[] bp = renderer.screenToBoard(x, y, getWidth(), getHeight(), project, activeCam);
-                            origAngle = (float) Math.toDegrees(Math.atan2(bp[1] - curSel.y, bp[0] - curSel.x));
+                            float[] tr = curSel.evaluateTransform(currentTimeSec);
+                            origAngle = (float) Math.toDegrees(Math.atan2(bp[1] - tr[1], bp[0] - tr[0]));
                             return true;
                         }
                     }
@@ -196,50 +241,70 @@ public class StageView extends View {
                     invalidate();
                     return true;
                 }
-                if (activeHandle != BoardRenderer.HANDLE_NONE && selectedId != null) {
+                boolean locked2DIn3DMove = (lock2D || project.lock2D) && project.is3D;
+                if (activeHandle != BoardRenderer.HANDLE_NONE && selectedId != null && !locked2DIn3DMove) {
                     ProjectModel.BoardElement sel = findById(selectedId);
-                    if (sel != null) {
+                    if (sel != null && !sel.locked) {
                         float[] bp = renderer.screenToBoard(x, y, getWidth(), getHeight(), project, activeCam);
+                        float[] tr = sel.evaluateTransform(currentTimeSec);
                         if (activeHandle == BoardRenderer.HANDLE_ROTATE) {
-                            float ang = (float) Math.toDegrees(Math.atan2(bp[1] - sel.y, bp[0] - sel.x));
+                            float ang = (float) Math.toDegrees(Math.atan2(bp[1] - tr[1], bp[0] - tr[0]));
                             sel.rotation = origRot + (ang - origAngle);
                         } else {
-                            float dW = Math.abs(bp[0] - sel.x) * 2f;
-                            float dH = Math.abs(bp[1] - sel.y) * 2f;
-                            sel.width = Math.max(80f, Math.min(1200f, dW));
-                            sel.height = Math.max(60f, Math.min(900f, dH));
+                            // Infinite-scale unrotated local resize accounting for scale & 3D zScale!
+                            float rdx = bp[0] - tr[0], rdy = bp[1] - tr[1];
+                            double rad = Math.toRadians(-tr[3]);
+                            float lx = (float) (rdx * Math.cos(rad) - rdy * Math.sin(rad));
+                            float ly = (float) (rdx * Math.sin(rad) + rdy * Math.cos(rad));
+                            float zScale = project.is3D ? Math.max(0.4f, 1f + (tr[2] / 800f)) : 1f;
+                            float scDen = Math.max(0.02f, tr[4] * zScale);
+                            float dW = Math.abs(lx) * 2f / scDen;
+                            float dH = Math.abs(ly) * 2f / scDen;
+                            if (Float.isFinite(dW)) sel.width = Math.max(4f, Math.min(1_000_000f, dW));
+                            if (Float.isFinite(dH)) sel.height = Math.max(4f, Math.min(1_000_000f, dH));
                         }
                         invalidate();
                     }
                 } else if (isDraggingElement && selectedId != null) {
                     ProjectModel.BoardElement sel = findById(selectedId);
-                    if (sel != null && !sel.locked) {
+                    if (sel != null && !sel.locked && !locked2DIn3DMove) {
                         float[] p0 = renderer.screenToBoard(x - dx, y - dy, getWidth(), getHeight(), project, activeCam);
                         float[] p1 = renderer.screenToBoard(x, y, getWidth(), getHeight(), project, activeCam);
                         float mdx = p1[0] - p0[0];
                         float mdy = p1[1] - p0[1];
-                        if (sel.groupId != null && !sel.groupId.isEmpty()) {
-                            for (ProjectModel.BoardElement ge : project.elements) {
-                                if (sel.groupId.equals(ge.groupId) && !ge.locked) {
-                                    ge.x += mdx;
-                                    ge.y += mdy;
+                        if (Float.isFinite(mdx) && Float.isFinite(mdy)) {
+                            if (sel.groupId != null && !sel.groupId.isEmpty()) {
+                                for (ProjectModel.BoardElement ge : project.elements) {
+                                    if (sel.groupId.equals(ge.groupId) && !ge.locked) {
+                                        ge.x += mdx;
+                                        ge.y += mdy;
+                                    }
+                                }
+                            } else {
+                                sel.x += mdx;
+                                sel.y += mdy;
+                                if (project.snapToGrid) {
+                                    sel.x = Math.round(sel.x / 20f) * 20f;
+                                    sel.y = Math.round(sel.y / 20f) * 20f;
                                 }
                             }
-                        } else {
-                            sel.x += mdx;
-                            sel.y += mdy;
                         }
                         invalidate();
                     }
                 } else if (isPanningCam) {
-                    if ("orbit".equals(toolMode) && !lock2D && project.is3D) {
-                        activeCam.yawY = Math.max(-45f, Math.min(45f, activeCam.yawY + dx * 0.22f));
-                        activeCam.pitchX = Math.max(-35f, Math.min(35f, activeCam.pitchX - dy * 0.22f));
+                    if ("orbit".equals(toolMode) && !locked2DIn3DMove && project.is3D) {
+                        activeCam.yawY = Math.max(-60f, Math.min(60f, activeCam.yawY + dx * 0.22f));
+                        activeCam.pitchX = Math.max(-60f, Math.min(60f, activeCam.pitchX - dy * 0.22f));
                     } else {
-                        float scale = Math.max(0.2f, activeCam.zoom * (getWidth() / 1280f));
-                        activeCam.posX -= dx / scale;
-                        activeCam.posY -= dy / scale;
+                        // True 1:1 Infinite-Zoom World Panning using exact inverse screenToBoard delta!
+                        float[] p0 = renderer.screenToBoard(x - dx, y - dy, getWidth(), getHeight(), project, activeCam);
+                        float[] p1 = renderer.screenToBoard(x, y, getWidth(), getHeight(), project, activeCam);
+                        if (Float.isFinite(p0[0]) && Float.isFinite(p1[0])) {
+                            activeCam.posX -= (p1[0] - p0[0]);
+                            activeCam.posY -= (p1[1] - p0[1]);
+                        }
                     }
+                    if (project.cameraKeyframes.isEmpty()) project.baseCamera = activeCam.copy();
                     if (listener != null) listener.onCameraModified(activeCam);
                     invalidate();
                 }

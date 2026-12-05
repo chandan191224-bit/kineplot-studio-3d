@@ -82,7 +82,7 @@ public class NativeVideoExporter {
                 Uri uri = publishToDownloads(ctx.getApplicationContext(), tmp, outName, "image/png");
                 tmp.delete();
                 if (uri != null) {
-                    cb.onProgress(100, "✅ Saved PNG (" + Math.max(1, sz / 1024) + " KB) • Downloads/KinePlot/" + outName);
+                    cb.onProgress(100, "Saved PNG (" + Math.max(1, sz / 1024) + " KB) • Downloads/KinePlot/" + outName);
                     cb.onComplete(uri, outName, sz);
                 } else cb.onError("Could not save PNG snapshot.");
             } catch (Exception e) {
@@ -93,20 +93,27 @@ public class NativeVideoExporter {
         }, "KinePlot-PngExporter").start();
     }
 
-    private void runExport(Context ctx, ProjectModel.Project project, int resHeight, int fps,
+    private void runExport(Context ctx, ProjectModel.Project srcProject, int resHeight, int fps,
                            int bitrate, String thermalMode, float rangeStartSec, float rangeEndSec,
                            boolean includeAudio, boolean render3D, Callback cb) {
+        ProjectModel.Project project;
+        try {
+            project = ProjectModel.Project.fromJson(srcProject.toJson());
+        } catch (Exception e) {
+            project = srcProject;
+        }
+        project.is3D = render3D;
+
         int[] dims = project.getExportDimensions(resHeight);
         int width = dims[0];
         int height = dims[1];
-        float startS = Math.max(0f, Math.min(project.durationSec - 0.2f, rangeStartSec));
-        float endS = Math.max(startS + 0.2f, Math.min(project.durationSec, rangeEndSec));
+        float projDur = Math.max(0.25f, project.durationSec);
+        float startS = Math.max(0f, Math.min(projDur - 0.2f, rangeStartSec));
+        float endS = Math.max(startS + 0.2f, Math.min(projDur, rangeEndSec));
         float spanS = endS - startS;
         int totalFrames = Math.max(1, Math.round(spanS * fps));
         long frameDurUs = 1_000_000L / Math.max(1, fps);
         long maxDurUs = (long) (spanS * 1_000_000L);
-        boolean orig3D = project.is3D;
-        project.is3D = render3D;
 
         String safeTitle = project.title.replaceAll("[^A-Za-z0-9._-]", "_");
         String outName = safeTitle + "-" + width + "x" + height + "-" + fps + "fps.mp4";
@@ -117,7 +124,11 @@ public class NativeVideoExporter {
         MediaMuxer muxer = null;
         MediaExtractor audioExtractor = null;
         int audioMuxTrack = -1;
-        long audioOffsetUs = 0L;
+        long audioOutStartUs = 0L;
+        long audioOutEndUs = maxDurUs;
+        long audioSeekUs = 0L;
+        long audioLoopResetUs = 0L;
+        boolean audioLoop = false;
 
         BoardRenderer renderer = new BoardRenderer(ctx);
         boolean muxerStarted = false;
@@ -140,27 +151,63 @@ public class NativeVideoExporter {
 
             muxer = new MediaMuxer(tempFile.getAbsolutePath(), MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4);
 
-            // Optional native AAC/M4A audio track passthrough (zero CPU re-encode overhead!)
+            // Optional native AAC/M4A audio track passthrough with exact Section Range, trim, solo, volume & loop!
             MediaFormat audioFmt = null;
-            if (includeAudio) for (ProjectModel.AudioClip ac : project.audioClips) {
-                if (!ac.muted && ac.uri != null && !ac.uri.isEmpty()) {
-                    try {
-                        MediaExtractor ex = new MediaExtractor();
-                        ex.setDataSource(ctx, Uri.parse(ac.uri), null);
-                        for (int ti = 0; ti < ex.getTrackCount(); ti++) {
-                            MediaFormat tf = ex.getTrackFormat(ti);
-                            String m = tf.getString(MediaFormat.KEY_MIME);
-                            if (m != null && (m.equals("audio/mp4a-latm") || m.startsWith("audio/mp4"))) {
-                                ex.selectTrack(ti);
-                                audioExtractor = ex;
-                                audioFmt = tf;
-                                audioOffsetUs = Math.max(0L, (long) (ac.startSec * 1_000_000L));
-                                break;
-                            }
+            if (includeAudio) {
+                boolean anySolo = false;
+                for (ProjectModel.AudioClip ac : project.audioClips) {
+                    if (ac.solo && !ac.muted && ac.volume > 0.001f) { anySolo = true; break; }
+                }
+                // Pass 1: prioritize audible VO clips, Pass 2: audible Music clips overlapping [startS, endS]
+                for (int pass = 0; pass < 2 && audioExtractor == null; pass++) {
+                    for (ProjectModel.AudioClip ac : project.audioClips) {
+                        boolean isMus = "music".equals(ac.trackType);
+                        if ((pass == 0 && isMus) || (pass == 1 && !isMus)) continue;
+                        if (ac.muted || ac.volume <= 0.001f || (anySolo && !ac.solo)) continue;
+                        if (ac.uri == null || ac.uri.isEmpty()) continue;
+                        if (ac.endSec <= startS + 0.05f || ac.startSec >= endS - 0.05f) continue;
+                        MediaExtractor ex = openAacExtractor(ctx, ac.uri);
+                        if (ex != null) {
+                            audioExtractor = ex;
+                            audioFmt = ex.getTrackFormat(findAacTrackIndex(ex));
+                            float clipStartOut = Math.max(0f, ac.startSec - startS);
+                            float clipEndOut = Math.min(spanS, ac.endSec - startS);
+                            float skipIntoClip = Math.max(0f, startS - ac.startSec);
+                            float spd = Math.max(0.25f, ac.speed > 0.05f ? ac.speed : 1f);
+                            audioLoopResetUs = Math.max(0L, (long) (ac.sourceOffset * 1_000_000L));
+                            audioSeekUs = Math.max(0L, (long) ((ac.sourceOffset + skipIntoClip * spd) * 1_000_000L));
+                            audioOutStartUs = Math.max(0L, (long) (clipStartOut * 1_000_000L));
+                            audioOutEndUs = Math.min(maxDurUs, Math.max(audioOutStartUs, (long) (clipEndOut * 1_000_000L)));
+                            audioLoop = ac.loop;
+                            break;
                         }
-                        if (audioExtractor == null) ex.release();
-                    } catch (Exception ignored) {}
-                    if (audioExtractor != null) break;
+                    }
+                }
+                // Pass 3: Fallback to unmuted video element AAC audio overlapping [startS, endS]
+                if (audioExtractor == null) {
+                    for (ProjectModel.BoardElement el : project.elements) {
+                        if (!el.visible || !(el.mediaIsVideo || "video".equals(el.type))) continue;
+                        if (el.videoMuted || el.videoVolume <= 0.001f) continue;
+                        if (el.mediaUri == null || el.mediaUri.isEmpty()) continue;
+                        if (el.endSec <= startS + 0.05f || el.startSec >= endS - 0.05f) continue;
+                        MediaExtractor ex = openAacExtractor(ctx, el.mediaUri);
+                        if (ex != null) {
+                            audioExtractor = ex;
+                            audioFmt = ex.getTrackFormat(findAacTrackIndex(ex));
+                            float clipStartOut = Math.max(0f, el.startSec - startS);
+                            float clipEndOut = Math.min(spanS, el.endSec - startS);
+                            float skipIntoClip = Math.max(0f, startS - el.startSec);
+                            audioLoopResetUs = Math.max(0L, (long) (el.mediaTrimStart * 1_000_000L));
+                            audioSeekUs = Math.max(0L, (long) ((el.mediaTrimStart + skipIntoClip) * 1_000_000L));
+                            audioOutStartUs = Math.max(0L, (long) (clipStartOut * 1_000_000L));
+                            audioOutEndUs = Math.min(maxDurUs, Math.max(audioOutStartUs, (long) (clipEndOut * 1_000_000L)));
+                            audioLoop = el.videoLoop;
+                            break;
+                        }
+                    }
+                }
+                if (audioExtractor != null && audioSeekUs > 0L) {
+                    audioExtractor.seekTo(audioSeekUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
                 }
             }
 
@@ -195,7 +242,7 @@ public class NativeVideoExporter {
                     int pct = Math.min(97, Math.round(((i + 1) * 100f) / totalFrames));
                     float elapsed = Math.max(0.1f, (System.currentTimeMillis() - startWall) / 1000f);
                     float speedX = ((i + 1) / elapsed) / fps;
-                    cb.onProgress(pct, String.format("⚡ Native HW H.264 • %d%% • %.1f× (%d/%d)", pct, speedX, i + 1, totalFrames));
+                    cb.onProgress(pct, String.format(java.util.Locale.US, "Native HW H.264 • %d%% • %.1f× (%d/%d)", pct, speedX, i + 1, totalFrames));
                 }
 
                 long fMs = System.currentTimeMillis() - f0;
@@ -212,21 +259,39 @@ public class NativeVideoExporter {
             muxerStarted = endSt[0] == 1;
             if (endSt[3] >= 0) audioMuxTrack = endSt[3];
 
-            // Mux AAC audio samples cleanly before stopping muxer
+            // Mux AAC audio samples cleanly aligned to Section Range [startS..endS] & clip window
             if (muxerStarted && audioExtractor != null && audioMuxTrack >= 0) {
                 ByteBuffer abuf = ByteBuffer.allocate(256 * 1024);
                 MediaCodec.BufferInfo ainfo = new MediaCodec.BufferInfo();
-                while (true) {
+                long baseSrcUs = -1L;
+                long loopOffsetUs = 0L;
+                long lastOutPtsUs = -1L;
+                int loopGuard = 0;
+                while (loopGuard < 64) {
                     int sz = audioExtractor.readSampleData(abuf, 0);
-                    if (sz < 0) break;
-                    long pts = audioExtractor.getSampleTime() + audioOffsetUs;
-                    if (pts > maxDurUs) break;
+                    if (sz < 0) {
+                        if (audioLoop && lastOutPtsUs >= 0L && lastOutPtsUs + 23_000L < audioOutEndUs) {
+                            loopOffsetUs = (lastOutPtsUs - audioOutStartUs) + 23_220L;
+                            baseSrcUs = -1L;
+                            audioExtractor.seekTo(audioLoopResetUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC);
+                            loopGuard++;
+                            continue;
+                        }
+                        break;
+                    }
+                    long sampleUs = audioExtractor.getSampleTime();
+                    if (sampleUs < 0L) { audioExtractor.advance(); continue; }
+                    if (baseSrcUs < 0L) baseSrcUs = sampleUs;
+                    long outPtsUs = audioOutStartUs + loopOffsetUs + Math.max(0L, sampleUs - baseSrcUs);
+                    if (outPtsUs > audioOutEndUs) break;
+                    if (outPtsUs <= lastOutPtsUs) outPtsUs = lastOutPtsUs + 1_000L;
                     ainfo.offset = 0;
                     ainfo.size = sz;
-                    ainfo.presentationTimeUs = pts;
+                    ainfo.presentationTimeUs = outPtsUs;
                     ainfo.flags = (audioExtractor.getSampleFlags() & MediaExtractor.SAMPLE_FLAG_SYNC) != 0
                             ? MediaCodec.BUFFER_FLAG_KEY_FRAME : 0;
                     muxer.writeSampleData(audioMuxTrack, abuf, ainfo);
+                    lastOutPtsUs = outPtsUs;
                     audioExtractor.advance();
                 }
             }
@@ -244,7 +309,7 @@ public class NativeVideoExporter {
             tempFile.delete();
 
             if (savedUri != null) {
-                cb.onProgress(100, String.format("✅ Saved MP4 (%.1f MB) • Downloads/KinePlot/%s", finalBytes / (1024f * 1024f), outName));
+                cb.onProgress(100, String.format(java.util.Locale.US, "Saved MP4 (%.1f MB) • Downloads/KinePlot/%s", finalBytes / (1024f * 1024f), outName));
                 cb.onComplete(savedUri, outName, finalBytes);
             } else {
                 cb.onError("Could not save MP4 to Downloads/KinePlot.");
@@ -252,7 +317,6 @@ public class NativeVideoExporter {
         } catch (Exception e) {
             cb.onError("Native export error: " + e.getMessage());
         } finally {
-            project.is3D = orig3D;
             renderer.releaseMediaCaches();
             if (audioExtractor != null) { try { audioExtractor.release(); } catch (Exception ignored) {} }
             if (encoder != null) { try { encoder.stop(); } catch (Exception ignored) {} try { encoder.release(); } catch (Exception ignored) {} }
@@ -260,6 +324,32 @@ public class NativeVideoExporter {
             if (muxer != null) { try { muxer.release(); } catch (Exception ignored) {} }
             if (tempFile.exists()) tempFile.delete();
         }
+    }
+
+    private int findAacTrackIndex(MediaExtractor ex) {
+        for (int ti = 0; ti < ex.getTrackCount(); ti++) {
+            MediaFormat tf = ex.getTrackFormat(ti);
+            String m = tf.getString(MediaFormat.KEY_MIME);
+            if (m != null && (m.equals("audio/mp4a-latm") || m.startsWith("audio/mp4"))) return ti;
+        }
+        return -1;
+    }
+
+    private MediaExtractor openAacExtractor(Context ctx, String uriStr) {
+        MediaExtractor ex = null;
+        try {
+            ex = new MediaExtractor();
+            ex.setDataSource(ctx, Uri.parse(uriStr), null);
+            int ti = findAacTrackIndex(ex);
+            if (ti >= 0) {
+                ex.selectTrack(ti);
+                return ex;
+            }
+            ex.release();
+        } catch (Exception ignored) {
+            if (ex != null) try { ex.release(); } catch (Exception ignored2) {}
+        }
+        return null;
     }
 
     private int[] drainEncoder(MediaCodec encoder, MediaMuxer muxer, MediaCodec.BufferInfo info,

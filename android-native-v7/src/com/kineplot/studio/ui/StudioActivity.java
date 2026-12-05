@@ -60,6 +60,9 @@ public class StudioActivity extends Activity {
     static final int REQ_PICK_MUSIC = 204;
     static final int REQ_SAVE_JSON  = 205;
     static final int REQ_LOAD_JSON  = 206;
+    static final int REQ_REPLACE_IMAGE = 207;
+    static final int REQ_REPLACE_VIDEO = 208;
+    static final int REQ_REPLACE_AUDIO = 209;
 
     ProjectRepository repo;
     ProjectModel.Project project;
@@ -67,8 +70,9 @@ public class StudioActivity extends Activity {
 
     StageView stageView;
     TimelineView timelineView;
-    private MediaPlayer voPlayer, musicPlayer;
-    private String activeVoUri = null, activeMusicUri = null;
+    private MediaPlayer voPlayer, musicPlayer, videoAudioPlayer;
+    private String activeVoUri = null, activeMusicUri = null, activeVideoAudioUri = null;
+    private String activeVoId = null, activeMusicId = null, activeVideoElId = null;
 
     private LinearLayout timelineDeckContainer;
     private LinearLayout splitTrayContainer;
@@ -89,7 +93,7 @@ public class StudioActivity extends Activity {
     private final String[] railModes = {"select", "pan", "yarn", "sketch", "orbit"};
 
     private LinearLayout selActionStrip;
-    private TextView selNameLbl;
+    private TextView selNameLbl, selEditBtn, selDialBtn, selSplitBtn, selDupBtn;
 
     float currentTimeSec = 0f;
     private boolean isPlaying = false;
@@ -99,6 +103,7 @@ public class StudioActivity extends Activity {
     private boolean camViewMode = true;
     private boolean showGuides = false;
     String selectedId = null;
+    String selectedAudioId = null;
     String activeCamEase = "easeInOutCubic";
     private ProjectModel.BoardElement clipboardElement = null;
     NativeSfxEngine sfxEngine;
@@ -235,6 +240,7 @@ public class StudioActivity extends Activity {
         stageView.setListener(new StageView.Listener() {
             @Override public void onElementSelected(ProjectModel.BoardElement el) {
                 selectedId = el != null ? el.id : null;
+                selectedAudioId = null;
                 if (multiSelectMode && el != null) {
                     if (multiSelectedIds.contains(el.id)) multiSelectedIds.remove(el.id);
                     else multiSelectedIds.add(el.id);
@@ -246,6 +252,7 @@ public class StudioActivity extends Activity {
             }
             @Override public void onBoardModified() { pushUndoState(); repo.saveProject(project); }
             @Override public void onCameraModified(ProjectModel.CameraState cam) {
+                project.baseCamera = cam.copy();
                 if (autoKfEnabled) { project.upsertCameraKeyframe(currentTimeSec, cam, activeCamEase); timelineView.invalidate(); }
             }
             @Override public void onYarnConnected(ProjectModel.BoardElement from, ProjectModel.BoardElement to) {
@@ -352,14 +359,23 @@ public class StudioActivity extends Activity {
         selNameLbl.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         selActionStrip.addView(selNameLbl);
 
-        TextView sEdit = makeChip("Inspect", 0xFF1A2538, Color.WHITE); sEdit.setOnClickListener(v -> openSplitTray("edit", "edit", "Element Inspector"));
-        TextView sDial = makeChip("3D Dial", 0xFF171C28, 0xFFCBD5E1); sDial.setOnClickListener(v -> openSplitTray("dial", "orbit_3d", "3D Transform Dial"));
-        TextView sSplit = makeChip("Split", 0xFF2B2214, 0xFFE9A84C); sSplit.setOnClickListener(v -> splitSelectedClip());
-        TextView sDup = makeChip("Dup", 0xFF171C28, 0xFFCBD5E1); sDup.setOnClickListener(v -> { copySelected(); pasteClipboard(); });
-        selActionStrip.addView(sEdit, lpMargin(4, 0, 4, 0));
-        selActionStrip.addView(sDial, lpMargin(0, 0, 4, 0));
-        selActionStrip.addView(sSplit, lpMargin(0, 0, 4, 0));
-        selActionStrip.addView(sDup);
+        selEditBtn = makeChip("Inspect", 0xFF1A2538, Color.WHITE); selEditBtn.setOnClickListener(v -> {
+            if (selectedAudioId != null && selectedId == null) openSplitTray("fx_audio", "music", "Audio & SFX Mixer");
+            else openSplitTray("edit", "edit", "Element Inspector");
+        });
+        selDialBtn = makeChip("3D Dial", 0xFF171C28, 0xFFCBD5E1); selDialBtn.setOnClickListener(v -> openSplitTray("dial", "orbit_3d", "3D Transform Dial"));
+        selSplitBtn = makeChip("Split", 0xFF2B2214, 0xFFE9A84C); selSplitBtn.setOnClickListener(v -> {
+            if (selectedAudioId != null && selectedId == null) splitSelectedAudioClip();
+            else splitSelectedClip();
+        });
+        selDupBtn = makeChip("Dup", 0xFF171C28, 0xFFCBD5E1); selDupBtn.setOnClickListener(v -> {
+            if (selectedAudioId != null && selectedId == null) duplicateSelectedAudioClip();
+            else { copySelected(); pasteClipboard(); }
+        });
+        selActionStrip.addView(selEditBtn, lpMargin(4, 0, 4, 0));
+        selActionStrip.addView(selDialBtn, lpMargin(0, 0, 4, 0));
+        selActionStrip.addView(selSplitBtn, lpMargin(0, 0, 4, 0));
+        selActionStrip.addView(selDupBtn);
         root.addView(selActionStrip);
 
         // =====================================================================
@@ -479,10 +495,22 @@ public class StudioActivity extends Activity {
             @Override public void onTimeScrubbed(float timeSec) { currentTimeSec = timeSec; updateTimeUi(); }
             @Override public void onElementSelected(ProjectModel.BoardElement el) {
                 selectedId = el != null ? el.id : null;
+                selectedAudioId = null;
                 stageView.setSelectedId(selectedId);
                 updateSelectionChrome();
             }
-            @Override public void onTimelineModified() { pushUndoState(); repo.saveProject(project); stageView.invalidate(); }
+            @Override public void onAudioClipSelected(ProjectModel.AudioClip ac) {
+                selectedId = null;
+                selectedAudioId = ac != null ? ac.id : null;
+                stageView.setSelectedId(null);
+                updateSelectionChrome();
+                if ("fx".equals(activeTrayKey) || "fx_audio".equals(activeTrayKey)) populateSplitTray(activeTrayKey);
+            }
+            @Override public void onTrackRailTapped(String track) {
+                if ("audio".equals(track)) openSplitTray("fx_audio", "music", "Audio & SFX Mixer");
+                else if ("camera".equals(track)) openSplitTray("camera", "camera", "Camera Studio");
+            }
+            @Override public void onTimelineModified() { pushUndoState(); repo.saveProject(project); stageView.invalidate(); refreshLiveAudio(); }
         });
         timelineDeckContainer.addView(timelineView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         lowerDeckHost.addView(timelineDeckContainer, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -647,7 +675,7 @@ public class StudioActivity extends Activity {
 
     private void updateNavHighlight() {
         for (int i = 0; i < 6; i++) {
-            boolean act = navKeys[i].equals(activeTrayKey);
+            boolean act = navKeys[i].equals(activeTrayKey) || ("fx".equals(navKeys[i]) && "fx_audio".equals(activeTrayKey));
             navIcons[i].setImageDrawable(VectorIcons.create(navKeys[i], act ? KinePlotTheme.CYAN : (i == 0 ? 0xFFF24C4F : 0xFF9DA6B8), dp));
             navLabels[i].setTextColor(act ? KinePlotTheme.CYAN : 0xFF7B859A);
             if (navCells[i] != null) navCells[i].setBackground(act ? KinePlotTheme.roundBg(0x1C4CC2FF, 0x384CC2FF, 11, dp) : null);
@@ -660,7 +688,8 @@ public class StudioActivity extends Activity {
             case "add": StudioTraysHelper.buildAddTray(this, splitTrayBody); break;
             case "edit": StudioTraysHelper.buildEditTray(this, splitTrayBody); break;
             case "dial": buildDialTray(splitTrayBody); break;
-            case "fx": StudioTraysHelper.buildBoardFxTray(this, splitTrayBody); break;
+            case "fx": StudioTraysHelper.buildBoardFxTray(this, splitTrayBody, 0); break;
+            case "fx_audio": StudioTraysHelper.buildBoardFxTray(this, splitTrayBody, 3); break;
             case "camera": StudioTraysHelper.buildCameraTray(this, splitTrayBody); break;
             case "layers": StudioTraysHelper.buildLayersTray(this, splitTrayBody); break;
             case "project": StudioTraysHelper.buildProjectTray(this, splitTrayBody); break;
@@ -767,19 +796,72 @@ public class StudioActivity extends Activity {
     void updateSelectionChrome() {
         ProjectModel.BoardElement sel = findSelected();
         if (sel != null) {
-            selNameLbl.setText(sel.title.toUpperCase(Locale.US));
+            selNameLbl.setText((sel.title != null ? sel.title : sel.type).toUpperCase(Locale.US));
+            if (selEditBtn != null) selEditBtn.setText("Inspect");
+            if (selDialBtn != null) selDialBtn.setVisibility(View.VISIBLE);
             selActionStrip.setVisibility(View.VISIBLE);
             if (btnSmartKf != null) {
                 btnSmartKf.setImageDrawable(VectorIcons.create("keyframe_add", 0xFFFFD54F, dp));
                 btnSmartKf.setBackground(KinePlotTheme.rippleBg(0xFF2C2312, 0x44FFD54F, 8, dp));
             }
-        } else {
-            selActionStrip.setVisibility(View.GONE);
+            return;
+        }
+        ProjectModel.AudioClip selAud = findSelectedAudio();
+        if (selAud != null) {
+            boolean isMus = "music".equals(selAud.trackType);
+            selNameLbl.setText((isMus ? "MUSIC · " : "VO · ") + (selAud.title != null ? selAud.title : "AUDIO").toUpperCase(Locale.US));
+            if (selEditBtn != null) selEditBtn.setText("Audio Mixer");
+            if (selDialBtn != null) selDialBtn.setVisibility(View.GONE);
+            selActionStrip.setVisibility(View.VISIBLE);
             if (btnSmartKf != null) {
                 btnSmartKf.setImageDrawable(VectorIcons.create("keyframe_add", KinePlotTheme.CYAN, dp));
                 btnSmartKf.setBackground(KinePlotTheme.rippleBg(0xFF142438, 0x444CC2FF, 8, dp));
             }
+            return;
         }
+        selActionStrip.setVisibility(View.GONE);
+        if (btnSmartKf != null) {
+            btnSmartKf.setImageDrawable(VectorIcons.create("keyframe_add", KinePlotTheme.CYAN, dp));
+            btnSmartKf.setBackground(KinePlotTheme.rippleBg(0xFF142438, 0x444CC2FF, 8, dp));
+        }
+    }
+
+    ProjectModel.AudioClip findSelectedAudio() {
+        if (selectedAudioId == null || project == null) return null;
+        for (ProjectModel.AudioClip ac : project.audioClips) if (selectedAudioId.equals(ac.id)) return ac;
+        return null;
+    }
+
+    void splitSelectedAudioClip() {
+        ProjectModel.AudioClip ac = findSelectedAudio();
+        if (ac == null) return;
+        if (currentTimeSec <= ac.startSec + 0.2f || currentTimeSec >= ac.endSec - 0.2f) {
+            Toast.makeText(this, "Move playhead inside the audio clip to split", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ProjectModel.AudioClip right = ac.copy();
+        right.startSec = currentTimeSec;
+        right.sourceOffset = ac.sourceOffset + (currentTimeSec - ac.startSec) * Math.max(0.5f, ac.speed);
+        right.fadeInSec = 0f;
+        ac.endSec = currentTimeSec;
+        ac.fadeOutSec = 0f;
+        project.audioClips.add(right);
+        selectedAudioId = right.id;
+        timelineView.setSelectedAudioId(selectedAudioId);
+        pushUndoState(); repo.saveProject(project); timelineView.invalidate(); updateSelectionChrome(); refreshLiveAudio();
+    }
+
+    void duplicateSelectedAudioClip() {
+        ProjectModel.AudioClip ac = findSelectedAudio();
+        if (ac == null) return;
+        ProjectModel.AudioClip dup = ac.copy();
+        float len = Math.max(0.5f, ac.endSec - ac.startSec);
+        dup.startSec = ac.endSec; dup.endSec = ac.endSec + len;
+        if (dup.endSec > project.durationSec) project.durationSec = dup.endSec;
+        project.audioClips.add(dup);
+        selectedAudioId = dup.id;
+        timelineView.setSelectedAudioId(selectedAudioId);
+        pushUndoState(); repo.saveProject(project); timelineView.invalidate(); updateSelectionChrome();
     }
 
     void bindProjectToViews() {
@@ -822,65 +904,213 @@ public class StudioActivity extends Activity {
         if (playBtn != null) playBtn.setImageDrawable(VectorIcons.create(isPlaying ? "pause_glyph" : "play_glyph", 0xFF07080B, dp));
         if (trayPlayIcon != null) trayPlayIcon.setImageDrawable(VectorIcons.create(isPlaying ? "pause_glyph" : "play_glyph", 0xFF07080B, dp));
         lastFrameNs = 0L;
+        if (stageView != null) stageView.setPlaying(isPlaying);
         if (isPlaying) { playedSfxIds.clear(); syncAudioPlayback(true); Choreographer.getInstance().postFrameCallback(playCallback); }
         else { syncAudioPlayback(false); Choreographer.getInstance().removeFrameCallback(playCallback); }
+    }
+
+    private boolean anySolo() {
+        for (ProjectModel.AudioClip ac : project.audioClips) if (ac.solo && !ac.muted) return true;
+        return false;
+    }
+
+    private boolean clipAudible(ProjectModel.AudioClip ac, boolean soloMode) {
+        if (ac.muted || ac.uri == null || ac.uri.isEmpty()) return false;
+        return !soloMode || ac.solo;
+    }
+
+    private float fadeCurve(String curve, float u) {
+        u = Math.max(0f, Math.min(1f, u));
+        if ("exp".equals(curve)) return u * u;
+        if ("linear".equals(curve)) return u;
+        return u * u * (3f - 2f * u);
+    }
+
+    private float clipEnvelope(ProjectModel.AudioClip ac) {
+        float t = currentTimeSec;
+        if (t < ac.startSec - 0.01f || t > ac.endSec + 0.01f) return 0f;
+        float v = 1f;
+        if (ac.fadeInSec > 0.02f && t < ac.startSec + ac.fadeInSec) v *= fadeCurve(ac.fadeCurve, (t - ac.startSec) / ac.fadeInSec);
+        if (ac.fadeOutSec > 0.02f && t > ac.endSec - ac.fadeOutSec) v *= fadeCurve(ac.fadeCurve, (ac.endSec - t) / ac.fadeOutSec);
+        return v;
+    }
+
+    private void applyClipVolume(MediaPlayer mp, ProjectModel.AudioClip ac, float extraMul) {
+        float base = Math.max(0f, ac.volume * clipEnvelope(ac) * extraMul);
+        float l = base * (ac.pan > 0f ? 1f - ac.pan : 1f);
+        float r = base * (ac.pan < 0f ? 1f + ac.pan : 1f);
+        try { mp.setVolume(Math.min(1f, l), Math.min(1f, r)); } catch (Exception ignored) {}
+    }
+
+    private void applyClipSpeed(MediaPlayer mp, ProjectModel.AudioClip ac) {
+        try {
+            if (Math.abs(ac.speed - 1f) > 0.01f) mp.setPlaybackParams(new android.media.PlaybackParams().setSpeed(Math.max(0.5f, Math.min(2f, ac.speed))));
+        } catch (Exception ignored) {}
+    }
+
+    void refreshLiveAudio() {
+        if (isPlaying) syncAudioPlayback(true);
+    }
+
+    private ProjectModel.AudioClip findActiveAudioClip(String trackType, boolean soloMode) {
+        if (project == null) return null;
+        for (ProjectModel.AudioClip ac : project.audioClips) {
+            if (!clipAudible(ac, soloMode)) continue;
+            boolean isMus = "music".equals(ac.trackType);
+            if (("music".equals(trackType) && isMus) || (!"music".equals(trackType) && !isMus)) {
+                if (currentTimeSec >= ac.startSec - 0.02f && currentTimeSec <= ac.endSec + 0.02f) return ac;
+            }
+        }
+        return null;
+    }
+
+    private ProjectModel.BoardElement findActiveVideoAudioElement() {
+        if (project == null) return null;
+        for (int i = project.elements.size() - 1; i >= 0; i--) {
+            ProjectModel.BoardElement el = project.elements.get(i);
+            if (!el.visible || el.videoMuted || el.videoVolume <= 0.01f) continue;
+            if (!(el.mediaIsVideo || "video".equals(el.type))) continue;
+            if (el.mediaUri == null || el.mediaUri.isEmpty()) continue;
+            if (currentTimeSec >= el.startSec - 0.02f && currentTimeSec <= el.endSec + 0.02f) return el;
+        }
+        return null;
+    }
+
+    private float videoElementLocalSec(ProjectModel.BoardElement el) {
+        float elapsed = Math.max(0f, currentTimeSec - el.startSec);
+        float full = el.mediaSourceDur > 0.05f ? el.mediaSourceDur : 0f;
+        float outPt = el.mediaTrimEnd > el.mediaTrimStart + 0.05f ? el.mediaTrimEnd : full;
+        float span = outPt > 0f ? Math.max(0.1f, outPt - el.mediaTrimStart) : 0f;
+        if (span > 0f) elapsed = el.videoLoop ? (elapsed % span) : Math.min(elapsed, span - 0.04f);
+        return el.mediaTrimStart + elapsed;
     }
 
     private void syncAudioPlayback(boolean shouldPlay) {
         if (!shouldPlay) {
             if (voPlayer != null && voPlayer.isPlaying()) try { voPlayer.pause(); } catch (Exception ignored) {}
             if (musicPlayer != null && musicPlayer.isPlaying()) try { musicPlayer.pause(); } catch (Exception ignored) {}
+            if (videoAudioPlayer != null && videoAudioPlayer.isPlaying()) try { videoAudioPlayer.pause(); } catch (Exception ignored) {}
             return;
         }
-        ProjectModel.AudioClip vo = null, mus = null;
-        for (ProjectModel.AudioClip ac : project.audioClips) {
-            if (ac.muted || ac.uri == null || ac.uri.isEmpty()) continue;
-            if ("music".equals(ac.trackType)) { if (mus == null) mus = ac; }
-            else { if (vo == null) vo = ac; }
-        }
+        boolean solo = anySolo();
+        ProjectModel.AudioClip vo = findActiveAudioClip("vo", solo);
+        ProjectModel.AudioClip mus = findActiveAudioClip("music", solo);
+        ProjectModel.BoardElement vidEl = solo ? null : findActiveVideoAudioElement();
+
         if (vo != null) {
             try {
+                boolean reloaded = false;
                 if (voPlayer == null || !vo.uri.equals(activeVoUri)) {
                     if (voPlayer != null) try { voPlayer.release(); } catch (Exception ignored) {}
                     voPlayer = new MediaPlayer(); voPlayer.setDataSource(this, Uri.parse(vo.uri)); voPlayer.prepare(); activeVoUri = vo.uri;
+                    reloaded = true;
                 }
-                int seekMs = Math.max(0, Math.round((currentTimeSec - vo.startSec + vo.sourceOffset) * 1000f));
-                if (seekMs < voPlayer.getDuration()) { voPlayer.setVolume(vo.volume, vo.volume); voPlayer.seekTo(seekMs); voPlayer.start(); }
+                voPlayer.setLooping(vo.loop);
+                int dur = Math.max(1, voPlayer.getDuration());
+                int rawSeekMs = Math.max(0, Math.round(((currentTimeSec - vo.startSec) * Math.max(0.5f, vo.speed) + vo.sourceOffset) * 1000f));
+                int seekMs = vo.loop ? (rawSeekMs % dur) : rawSeekMs;
+                if (seekMs < dur) {
+                    applyClipVolume(voPlayer, vo, 1f);
+                    if (reloaded || !vo.id.equals(activeVoId) || !voPlayer.isPlaying() || Math.abs(voPlayer.getCurrentPosition() - seekMs) > 350) {
+                        voPlayer.seekTo(seekMs);
+                    }
+                    activeVoId = vo.id;
+                    if (!voPlayer.isPlaying()) voPlayer.start();
+                    applyClipSpeed(voPlayer, vo);
+                } else if (voPlayer.isPlaying()) {
+                    voPlayer.pause();
+                }
             } catch (Exception ignored) {}
+        } else {
+            activeVoId = null;
+            if (voPlayer != null && voPlayer.isPlaying()) try { voPlayer.pause(); } catch (Exception ignored) {}
         }
+
         if (mus != null) {
             try {
+                boolean reloaded = false;
                 if (musicPlayer == null || !mus.uri.equals(activeMusicUri)) {
                     if (musicPlayer != null) try { musicPlayer.release(); } catch (Exception ignored) {}
                     musicPlayer = new MediaPlayer(); musicPlayer.setDataSource(this, Uri.parse(mus.uri)); musicPlayer.prepare(); activeMusicUri = mus.uri;
+                    reloaded = true;
                 }
                 musicPlayer.setLooping(mus.loop);
                 int dur = Math.max(1, musicPlayer.getDuration());
-                int seekMs = Math.max(0, Math.round((currentTimeSec - mus.startSec + mus.sourceOffset) * 1000f)) % dur;
-                musicPlayer.seekTo(seekMs); musicPlayer.start();
-                updateAudioDuckingEnvelopes();
+                int rawSeekMs = Math.max(0, Math.round(((currentTimeSec - mus.startSec) * Math.max(0.5f, mus.speed) + mus.sourceOffset) * 1000f));
+                int seekMs = mus.loop ? (rawSeekMs % dur) : rawSeekMs;
+                if (seekMs < dur) {
+                    if (reloaded || !mus.id.equals(activeMusicId) || !musicPlayer.isPlaying() || Math.abs(musicPlayer.getCurrentPosition() - seekMs) > 350) {
+                        musicPlayer.seekTo(seekMs);
+                    }
+                    activeMusicId = mus.id;
+                    if (!musicPlayer.isPlaying()) musicPlayer.start();
+                    applyClipSpeed(musicPlayer, mus);
+                } else if (musicPlayer.isPlaying()) {
+                    musicPlayer.pause();
+                }
             } catch (Exception ignored) {}
+        } else {
+            activeMusicId = null;
+            if (musicPlayer != null && musicPlayer.isPlaying()) try { musicPlayer.pause(); } catch (Exception ignored) {}
         }
+
+        if (vidEl != null) {
+            try {
+                boolean reloaded = false;
+                if (videoAudioPlayer == null || !vidEl.mediaUri.equals(activeVideoAudioUri)) {
+                    if (videoAudioPlayer != null) try { videoAudioPlayer.release(); } catch (Exception ignored) {}
+                    videoAudioPlayer = new MediaPlayer(); videoAudioPlayer.setDataSource(this, Uri.parse(vidEl.mediaUri)); videoAudioPlayer.prepare();
+                    activeVideoAudioUri = vidEl.mediaUri;
+                    reloaded = true;
+                }
+                int dur = Math.max(1, videoAudioPlayer.getDuration());
+                int seekMs = Math.max(0, Math.min(dur - 20, Math.round(videoElementLocalSec(vidEl) * 1000f)));
+                float vol = Math.max(0f, Math.min(1f, vidEl.videoVolume));
+                videoAudioPlayer.setVolume(vol, vol);
+                if (reloaded || !vidEl.id.equals(activeVideoElId) || !videoAudioPlayer.isPlaying() || Math.abs(videoAudioPlayer.getCurrentPosition() - seekMs) > 400) {
+                    videoAudioPlayer.seekTo(seekMs);
+                }
+                activeVideoElId = vidEl.id;
+                if (!videoAudioPlayer.isPlaying()) videoAudioPlayer.start();
+            } catch (Exception ignored) {}
+        } else {
+            activeVideoElId = null;
+            if (videoAudioPlayer != null && videoAudioPlayer.isPlaying()) try { videoAudioPlayer.pause(); } catch (Exception ignored) {}
+        }
+        updateAudioDuckingEnvelopes();
     }
 
     private void updateAudioDuckingEnvelopes() {
-        if (musicPlayer == null || !musicPlayer.isPlaying()) return;
-        boolean voSpeaking = false; ProjectModel.AudioClip mus = null;
-        for (ProjectModel.AudioClip ac : project.audioClips) {
-            if (ac.muted) continue;
-            if ("music".equals(ac.trackType) && mus == null) mus = ac;
-            else if (!"music".equals(ac.trackType) && currentTimeSec >= ac.startSec && currentTimeSec <= ac.endSec) voSpeaking = true;
+        boolean solo = anySolo();
+        ProjectModel.AudioClip vo = findActiveAudioClip("vo", solo);
+        ProjectModel.AudioClip mus = findActiveAudioClip("music", solo);
+        ProjectModel.BoardElement vidEl = solo ? null : findActiveVideoAudioElement();
+
+        // Trigger seamless audio clip enter/exit switches as playhead crosses clip boundaries
+        boolean voChanged = (vo == null) != (activeVoId == null) || (vo != null && !vo.id.equals(activeVoId));
+        boolean musChanged = (mus == null) != (activeMusicId == null) || (mus != null && !mus.id.equals(activeMusicId));
+        boolean vidChanged = (vidEl == null) != (activeVideoElId == null) || (vidEl != null && !vidEl.id.equals(activeVideoElId));
+        if (isPlaying && (voChanged || musChanged || vidChanged)) {
+            syncAudioPlayback(true);
+            return;
         }
-        if (mus != null) {
-            float v = Math.max(0f, Math.min(1f, mus.volume));
-            if (mus.autoDuck && voSpeaking) v *= Math.max(0.12f, 1f - mus.duckAmount);
-            try { musicPlayer.setVolume(v, v); } catch (Exception ignored) {}
+
+        boolean voSpeaking = (vo != null);
+        if (voPlayer != null && vo != null && voPlayer.isPlaying()) applyClipVolume(voPlayer, vo, 1f);
+        if (musicPlayer != null && mus != null && musicPlayer.isPlaying()) {
+            float mul = (mus.autoDuck && voSpeaking) ? Math.max(0.05f, 1f - mus.duckAmount) : 1f;
+            applyClipVolume(musicPlayer, mus, mul);
+        }
+        if (videoAudioPlayer != null && vidEl != null && videoAudioPlayer.isPlaying()) {
+            float v = Math.max(0f, Math.min(1f, vidEl.videoVolume));
+            try { videoAudioPlayer.setVolume(v, v); } catch (Exception ignored) {}
         }
     }
 
     private void releaseAudioPlayers() {
-        if (voPlayer != null) { try { voPlayer.stop(); } catch (Exception ignored) {} try { voPlayer.release(); } catch (Exception ignored) {} voPlayer = null; activeVoUri = null; }
-        if (musicPlayer != null) { try { musicPlayer.stop(); } catch (Exception ignored) {} try { musicPlayer.release(); } catch (Exception ignored) {} musicPlayer = null; activeMusicUri = null; }
+        if (voPlayer != null) { try { voPlayer.stop(); } catch (Exception ignored) {} try { voPlayer.release(); } catch (Exception ignored) {} voPlayer = null; activeVoUri = null; activeVoId = null; }
+        if (musicPlayer != null) { try { musicPlayer.stop(); } catch (Exception ignored) {} try { musicPlayer.release(); } catch (Exception ignored) {} musicPlayer = null; activeMusicUri = null; activeMusicId = null; }
+        if (videoAudioPlayer != null) { try { videoAudioPlayer.stop(); } catch (Exception ignored) {} try { videoAudioPlayer.release(); } catch (Exception ignored) {} videoAudioPlayer = null; activeVideoAudioUri = null; activeVideoElId = null; }
     }
 
     private void set3DMode(boolean is3D) {
@@ -914,7 +1144,7 @@ public class StudioActivity extends Activity {
         Toast.makeText(this, String.format(Locale.US, "Keyframe saved for %s at %.2fs", sel.title, currentTimeSec), Toast.LENGTH_SHORT).show();
     }
 
-    private void splitSelectedClip() {
+    void splitSelectedClip() {
         ProjectModel.BoardElement sel = findSelected();
         if (sel == null) { Toast.makeText(this, "Select a clip first", Toast.LENGTH_SHORT).show(); return; }
         if (currentTimeSec <= sel.startSec + 0.25f || currentTimeSec >= sel.endSec - 0.25f) { Toast.makeText(this, "Move playhead inside the clip to split", Toast.LENGTH_SHORT).show(); return; }
@@ -945,12 +1175,23 @@ public class StudioActivity extends Activity {
 
     void deleteSelected() {
         ProjectModel.BoardElement sel = findSelected();
-        if (sel == null) return;
-        project.elements.remove(sel);
-        project.connections.removeIf(c -> sel.id.equals(c.fromId) || sel.id.equals(c.toId));
-        selectedId = null; pushUndoState(); repo.saveProject(project);
-        stageView.setSelectedId(null); timelineView.setSelectedId(null);
-        timelineView.rebuildLanes(); stageView.invalidate(); timelineView.invalidate(); updateSelectionChrome();
+        if (sel != null) {
+            project.elements.remove(sel);
+            project.connections.removeIf(c -> sel.id.equals(c.fromId) || sel.id.equals(c.toId));
+            selectedId = null; pushUndoState(); repo.saveProject(project);
+            stageView.setSelectedId(null); timelineView.setSelectedId(null);
+            timelineView.rebuildLanes(); stageView.invalidate(); timelineView.invalidate(); updateSelectionChrome();
+            refreshLiveAudio();
+            return;
+        }
+        ProjectModel.AudioClip selAud = findSelectedAudio();
+        if (selAud != null) {
+            project.audioClips.remove(selAud);
+            selectedAudioId = null; pushUndoState(); repo.saveProject(project);
+            timelineView.setSelectedAudioId(null); timelineView.invalidate(); updateSelectionChrome();
+            refreshLiveAudio();
+            if ("fx".equals(activeTrayKey) || "fx_audio".equals(activeTrayKey)) populateSplitTray(activeTrayKey);
+        }
     }
 
     private void focusSelectedElement() {
@@ -971,7 +1212,7 @@ public class StudioActivity extends Activity {
         el.startSec = currentTimeSec; el.endSec = Math.min(project.durationSec, currentTimeSec + 5f);
         if (el.endSec - el.startSec < 1f) { el.startSec = 0f; el.endSec = project.durationSec; }
         el.trackLaneId = "lane_" + System.currentTimeMillis(); el.layerOrder = project.elements.size(); el.mediaUri = mediaUri;
-        if ("video".equals(type)) { el.width = 440; el.height = 250; }
+        if ("video".equals(type)) { el.width = 440; el.height = 250; el.mediaIsVideo = true; el.mediaSourceDur = probeVideoDuration(mediaUri); }
         else if ("image".equals(type)) { el.width = 320; el.height = 240; el.pinStyle = "none"; }
         else if ("suspect".equals(type)) { el.width = 255; el.height = 295; el.badgeText = "SUSPECT // ACTIVE"; }
         else if ("shape3d".equals(type)) { el.width = 220; el.height = 220; el.accentColor = 0xFF4CC2FF; }
@@ -1018,6 +1259,28 @@ public class StudioActivity extends Activity {
             return;
         }
         try { getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
+        if (requestCode == REQ_REPLACE_IMAGE || requestCode == REQ_REPLACE_VIDEO) {
+            ProjectModel.BoardElement tgt = findSelected();
+            if (tgt != null) {
+                boolean vid = requestCode == REQ_REPLACE_VIDEO;
+                String old = tgt.mediaUri;
+                tgt.mediaUri = uri.toString();
+                tgt.mediaIsVideo = vid;
+                tgt.mediaTrimStart = 0f; tgt.mediaTrimEnd = 0f;
+                tgt.mediaSourceDur = vid ? probeVideoDuration(tgt.mediaUri) : 0f;
+                if (vid && tgt.mediaSourceDur > 0.2f) {
+                    // Fit clip length to the uploaded video (capped to project length)
+                    tgt.endSec = Math.min(project.durationSec, tgt.startSec + tgt.mediaSourceDur);
+                    if (tgt.endSec - tgt.startSec < 1f) tgt.endSec = Math.min(project.durationSec, tgt.startSec + 1f);
+                }
+                stageView.invalidateVideoCache(old);
+                pushUndoState(); repo.saveProject(project);
+                timelineView.invalidate(); stageView.invalidate();
+                Toast.makeText(this, (vid ? "Video clip" : "Photo") + " placed inside " + tgt.title, Toast.LENGTH_SHORT).show();
+                if ("edit".equals(activeTrayKey)) populateSplitTray("edit");
+            }
+            return;
+        }
         if (requestCode == REQ_PICK_IMAGE) { addElementOfType("image", "PHOTO", uri.toString()); closeSplitTray(); }
         else if (requestCode == REQ_PICK_VIDEO) { addElementOfType("video", "VIDEO CLIP", uri.toString()); closeSplitTray(); }
         else if (requestCode == REQ_PICK_AUDIO || requestCode == REQ_PICK_MUSIC) {
@@ -1034,10 +1297,22 @@ public class StudioActivity extends Activity {
             } catch (Exception ignored) {}
             ac.endSec = currentTimeSec + dur;
             if (ac.endSec > project.durationSec) project.durationSec = ac.endSec;
-            project.audioClips.add(ac); pushUndoState(); repo.saveProject(project); timelineView.invalidate();
-            if ("fx".equals(activeTrayKey)) populateSplitTray("fx"); else closeSplitTray();
+            project.audioClips.add(ac); selectedAudioId = ac.id; timelineView.setSelectedAudioId(selectedAudioId);
+            pushUndoState(); repo.saveProject(project); timelineView.invalidate(); updateSelectionChrome();
+            if ("fx".equals(activeTrayKey) || "fx_audio".equals(activeTrayKey)) populateSplitTray(activeTrayKey); else closeSplitTray();
             Toast.makeText(this, String.format(Locale.US, "%s added (%.1fs)", ac.title, dur), Toast.LENGTH_SHORT).show();
         }
+    }
+
+    float probeVideoDuration(String uriStr) {
+        try {
+            MediaMetadataRetriever mmr = new MediaMetadataRetriever();
+            mmr.setDataSource(this, Uri.parse(uriStr));
+            String ds = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION);
+            mmr.release();
+            if (ds != null) return Math.max(0.1f, Long.parseLong(ds) / 1000f);
+        } catch (Exception ignored) {}
+        return 0f;
     }
 
     void pushUndoState() { try { undoStack.push(project.toJson().toString()); if (undoStack.size() > 30) undoStack.removeLast(); redoStack.clear(); } catch (Exception ignored) {} }

@@ -18,12 +18,13 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
- * Native 60fps Multi-Layer TimelineView (v5.2):
+ * Native 60fps Multi-Layer TimelineView (v7.4.0):
  * - Time ruler with timeline flag markers + red playhead
- * - Camera Keyframe diamond track + Audio/VO waveform track
+ * - Camera Keyframe diamond track + interactive Audio/VO waveform track (select, drag, trim)
  * - Gold Element Keyframe diamonds directly on clip bars
  * - Pinch-to-zoom timeline horizontally
  * - Independent vertical split-clip drag + strict same-layer zero-overlap guard
@@ -33,6 +34,8 @@ public class TimelineView extends View {
     public interface Listener {
         void onTimeScrubbed(float timeSec);
         void onElementSelected(ProjectModel.BoardElement el);
+        void onAudioClipSelected(ProjectModel.AudioClip ac);
+        void onTrackRailTapped(String track);
         void onTimelineModified();
     }
 
@@ -43,6 +46,7 @@ public class TimelineView extends View {
     private ProjectModel.Project project;
     private float currentTimeSec = 0f;
     private String selectedId = null;
+    private String selectedAudioId = null;
     private boolean snapEnabled = true;
     private Listener listener;
 
@@ -51,10 +55,12 @@ public class TimelineView extends View {
     private List<String> laneOrder = new ArrayList<>();
 
     private static final int MODE_NONE = 0, MODE_SCRUB = 1, MODE_SCROLL = 2, MODE_DRAG_CLIP = 3, MODE_TRIM_LEFT = 4, MODE_TRIM_RIGHT = 5;
+    private static final int MODE_DRAG_AUDIO = 6, MODE_TRIM_AUDIO_LEFT = 7, MODE_TRIM_AUDIO_RIGHT = 8;
     private int touchMode = MODE_NONE;
     private float downX, downY, lastX, lastY;
     private ProjectModel.BoardElement activeClip = null;
-    private float origStartSec, origEndSec;
+    private ProjectModel.AudioClip activeAudio = null;
+    private float origStartSec, origEndSec, origAudioOffset;
     private int dragTargetLaneIdx = -1;
 
     private final ScaleGestureDetector scaleDetector;
@@ -82,7 +88,8 @@ public class TimelineView extends View {
     public void setListener(Listener l) { this.listener = l; }
     public void setProject(ProjectModel.Project p) { this.project = p; rebuildLanes(); invalidate(); }
     public void setCurrentTime(float t) { this.currentTimeSec = t; invalidate(); }
-    public void setSelectedId(String id) { this.selectedId = id; invalidate(); }
+    public void setSelectedId(String id) { this.selectedId = id; if (id != null) this.selectedAudioId = null; invalidate(); }
+    public void setSelectedAudioId(String id) { this.selectedAudioId = id; if (id != null) this.selectedId = null; invalidate(); }
     public void setSnapEnabled(boolean s) { this.snapEnabled = s; }
 
     public void zoomIn() {
@@ -182,6 +189,10 @@ public class TimelineView extends View {
         rebuildLanes();
 
         float topTracksY = rulerH + camRowH + voRowH;
+        float maxScrollX = Math.max(0f, (project.durationSec + 2f) * pxPerSec - Math.max(1f, w - railW));
+        scrollX = Math.max(0f, Math.min(maxScrollX, scrollX));
+        float maxScrollY = Math.max(0f, laneOrder.size() * laneH - Math.max(1f, h - topTracksY));
+        scrollY = Math.max(0f, Math.min(maxScrollY, scrollY));
 
         // 1. Ruler Bar + Red Beat Markers
         paint.reset(); paint.setColor(0xFF0D0F14);
@@ -236,21 +247,41 @@ public class TimelineView extends View {
         canvas.drawLine(0, voY + voRowH, w, voY + voRowH, linePaint);
 
         for (ProjectModel.AudioClip ac : project.audioClips) {
-            float x1 = Math.max(railW + 1, railW + ac.startSec * pxPerSec - scrollX);
-            float x2 = Math.min(w, railW + ac.endSec * pxPerSec - scrollX);
-            if (x2 < railW || x1 > w) continue;
+            float rawX1 = railW + ac.startSec * pxPerSec - scrollX;
+            float rawX2 = railW + ac.endSec * pxPerSec - scrollX;
+            if (rawX2 < railW || rawX1 > w) continue;
+            float x1 = Math.max(railW + 1, rawX1);
+            float x2 = Math.min(w, rawX2);
             boolean isMus = "music".equals(ac.trackType);
+            boolean selAud = ac.id != null && ac.id.equals(selectedAudioId);
             RectF ab = new RectF(x1, voY + 3 * dp, x2, voY + voRowH - 3 * dp);
-            paint.setColor(ac.muted ? 0xFF2E3B39 : (isMus ? 0xFF5B21B6 : 0xFF00695C));
+            paint.setColor(ac.muted ? 0xFF2E3B39 : (isMus ? (selAud ? 0xFF7C3AED : 0xFF5B21B6) : (selAud ? 0xFF0D9488 : 0xFF00695C)));
             canvas.drawRoundRect(ab, 4 * dp, 4 * dp, paint);
             paint.setColor(isMus ? 0x88C4B5FD : 0x8880CBC4);
-            for (float wx = ab.left + 4 * dp; wx < ab.right - 4 * dp; wx += 4 * dp) {
-                float bh = (3 + (float) Math.abs(Math.sin(wx * 0.15f)) * 9) * dp;
+            float step = 4 * dp;
+            float startBar = rawX1 + step;
+            if (startBar < ab.left + step) {
+                startBar += (float) Math.ceil((ab.left + step - startBar) / step) * step;
+            }
+            for (float wx = startBar; wx < ab.right - step; wx += step) {
+                float localPx = wx - rawX1;
+                float bh = (3 + (float) Math.abs(Math.sin(localPx * 0.15f)) * 9) * dp;
                 canvas.drawRect(wx, ab.centerY() - bh * 0.5f, wx + 2 * dp, ab.centerY() + bh * 0.5f, paint);
+            }
+            linePaint.setStyle(Paint.Style.STROKE);
+            linePaint.setColor(selAud ? 0xFFFFFFFF : 0x26FFFFFF);
+            linePaint.setStrokeWidth((selAud ? 1.7f : 0.8f) * dp);
+            canvas.drawRoundRect(ab, 4 * dp, 4 * dp, linePaint);
+            linePaint.setStyle(Paint.Style.FILL);
+            if (selAud) {
+                paint.setColor(0x554CC2FF);
+                canvas.drawRoundRect(new RectF(ab.left, ab.top, Math.min(ab.right, ab.left + 9 * dp), ab.bottom), 4 * dp, 4 * dp, paint);
+                canvas.drawRoundRect(new RectF(Math.max(ab.left, ab.right - 9 * dp), ab.top, ab.right, ab.bottom), 4 * dp, 4 * dp, paint);
             }
             textPaint.setColor(Color.WHITE); textPaint.setTextSize(9.5f * dp);
             canvas.save(); canvas.clipRect(ab);
-            canvas.drawText((isMus ? "♪ " : "VO · ") + ac.title, ab.left + 6 * dp, ab.centerY() + 3.5f * dp, textPaint);
+            String aTitle = ac.title != null ? ac.title : "Audio";
+            canvas.drawText((isMus ? "MUS · " : "VO · ") + aTitle, ab.left + (selAud ? 11 : 6) * dp, ab.centerY() + 3.5f * dp, textPaint);
             canvas.restore();
         }
 
@@ -319,7 +350,8 @@ public class TimelineView extends View {
                 textPaint.setColor(Color.WHITE);
                 textPaint.setTypeface(KinePlotTheme.bodyBold(getContext()));
                 textPaint.setTextSize(10f * dp);
-                String lbl = String.format("%.1fs · %s", el.startSec, el.title.toUpperCase());
+                String safeTitle = el.title != null ? el.title : "";
+                String lbl = String.format(Locale.US, "%.1fs · %s", el.startSec, safeTitle.toUpperCase(Locale.US));
                 canvas.drawText(lbl, bar.left + (sel ? 14 : 9) * dp, bar.centerY() + 3.6f * dp, textPaint);
                 canvas.restore();
             }
@@ -399,9 +431,46 @@ public class TimelineView extends View {
         switch (ev.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = lastX = x; downY = lastY = y;
-                touchMode = MODE_NONE; activeClip = null; dragTargetLaneIdx = -1;
+                touchMode = MODE_NONE; activeClip = null; activeAudio = null; dragTargetLaneIdx = -1;
 
-                if (y < topTracksY && x >= railW) { touchMode = MODE_SCRUB; scrubToX(x); return true; }
+                // Left rail quick-open shortcuts (Camera track -> Camera Studio, Audio track -> Audio Mixer)
+                if (x < railW) {
+                    if (y >= rulerH && y < rulerH + camRowH) {
+                        if (listener != null) listener.onTrackRailTapped("camera");
+                        return true;
+                    }
+                    if (y >= rulerH + camRowH && y < topTracksY) {
+                        if (listener != null) listener.onTrackRailTapped("audio");
+                        return true;
+                    }
+                    touchMode = MODE_SCROLL;
+                    return true;
+                }
+
+                // Ruler & Camera row -> Scrub
+                if (y < rulerH + camRowH && x >= railW) { touchMode = MODE_SCRUB; scrubToX(x); return true; }
+
+                // Audio / VO track -> Select, Drag, or Trim AudioClip (or scrub empty space)
+                if (y >= rulerH + camRowH && y < topTracksY && x >= railW) {
+                    float tAtX = (x - railW + scrollX) / pxPerSec;
+                    for (int ai = project.audioClips.size() - 1; ai >= 0; ai--) {
+                        ProjectModel.AudioClip ac = project.audioClips.get(ai);
+                        if (tAtX >= ac.startSec - 0.15f && tAtX <= ac.endSec + 0.15f) {
+                            activeAudio = ac; selectedAudioId = ac.id; selectedId = null;
+                            origStartSec = ac.startSec; origEndSec = ac.endSec; origAudioOffset = ac.sourceOffset;
+                            float x1 = railW + ac.startSec * pxPerSec - scrollX;
+                            float x2 = railW + ac.endSec * pxPerSec - scrollX;
+                            if (Math.abs(x - x1) < 16 * dp) touchMode = MODE_TRIM_AUDIO_LEFT;
+                            else if (Math.abs(x - x2) < 16 * dp) touchMode = MODE_TRIM_AUDIO_RIGHT;
+                            else touchMode = MODE_DRAG_AUDIO;
+                            if (listener != null) listener.onAudioClipSelected(ac);
+                            invalidate();
+                            return true;
+                        }
+                    }
+                    touchMode = MODE_SCRUB; scrubToX(x); return true;
+                }
+
                 if (y >= topTracksY && x >= railW) {
                     int li = (int) Math.floor((y - topTracksY + scrollY) / laneH);
                     if (li >= 0 && li < laneOrder.size()) {
@@ -409,7 +478,7 @@ public class TimelineView extends View {
                         float tAtX = (x - railW + scrollX) / pxPerSec;
                         for (ProjectModel.BoardElement el : project.elements) {
                             if (laneId.equals(el.trackLaneId) && tAtX >= el.startSec - 0.15f && tAtX <= el.endSec + 0.15f) {
-                                activeClip = el; selectedId = el.id;
+                                activeClip = el; selectedId = el.id; selectedAudioId = null;
                                 origStartSec = el.startSec; origEndSec = el.endSec; dragTargetLaneIdx = li;
                                 float x1 = railW + el.startSec * pxPerSec - scrollX;
                                 float x2 = railW + el.endSec * pxPerSec - scrollX;
@@ -457,6 +526,25 @@ public class TimelineView extends View {
                     if (snapEnabled) cand = Math.round(cand * 10f) / 10f;
                     if (!wouldOverlap(activeClip, activeClip.trackLaneId, activeClip.startSec, cand)) activeClip.endSec = cand;
                     invalidate();
+                } else if (touchMode == MODE_DRAG_AUDIO && activeAudio != null) {
+                    float dt = (x - downX) / pxPerSec;
+                    float dur = Math.max(0.15f, origEndSec - origStartSec);
+                    float candStart = Math.max(0f, Math.min(Math.max(0f, project.durationSec - dur), origStartSec + dt));
+                    if (snapEnabled) candStart = Math.round(candStart * 10f) / 10f;
+                    activeAudio.startSec = candStart;
+                    activeAudio.endSec = candStart + dur;
+                    invalidate();
+                } else if (touchMode == MODE_TRIM_AUDIO_LEFT && activeAudio != null) {
+                    float cand = Math.max(0f, Math.min(activeAudio.endSec - 0.2f, origStartSec + (x - downX) / pxPerSec));
+                    if (snapEnabled) cand = Math.round(cand * 10f) / 10f;
+                    activeAudio.startSec = cand;
+                    activeAudio.sourceOffset = Math.max(0f, origAudioOffset + (cand - origStartSec) * Math.max(0.5f, activeAudio.speed));
+                    invalidate();
+                } else if (touchMode == MODE_TRIM_AUDIO_RIGHT && activeAudio != null) {
+                    float cand = Math.max(activeAudio.startSec + 0.2f, Math.min(project.durationSec, origEndSec + (x - downX) / pxPerSec));
+                    if (snapEnabled) cand = Math.round(cand * 10f) / 10f;
+                    activeAudio.endSec = cand;
+                    invalidate();
                 }
                 return true;
 
@@ -473,10 +561,12 @@ public class TimelineView extends View {
                         rebuildLanes();
                     }
                 }
-                if ((touchMode == MODE_DRAG_CLIP || touchMode == MODE_TRIM_LEFT || touchMode == MODE_TRIM_RIGHT) && listener != null) {
+                if ((touchMode == MODE_DRAG_CLIP || touchMode == MODE_TRIM_LEFT || touchMode == MODE_TRIM_RIGHT
+                        || touchMode == MODE_DRAG_AUDIO || touchMode == MODE_TRIM_AUDIO_LEFT || touchMode == MODE_TRIM_AUDIO_RIGHT)
+                        && listener != null) {
                     listener.onTimelineModified();
                 }
-                touchMode = MODE_NONE; activeClip = null; dragTargetLaneIdx = -1;
+                touchMode = MODE_NONE; activeClip = null; activeAudio = null; dragTargetLaneIdx = -1;
                 invalidate();
                 return true;
         }

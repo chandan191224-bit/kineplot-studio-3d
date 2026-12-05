@@ -27,12 +27,16 @@ public class ProjectModel {
         public float pitchX = 0f;
         public float fov = 55f;
         public float dof = 0f;
+        public float nearBlur = 80f;
+        public float focusRange = 1400f;
+        public float fadeRange = 450f;
 
         public CameraState copy() {
             CameraState c = new CameraState();
             c.posX = posX; c.posY = posY; c.depthZ = depthZ;
             c.zoom = zoom; c.spinZ = spinZ; c.yawY = yawY; c.pitchX = pitchX;
             c.fov = fov; c.dof = dof;
+            c.nearBlur = nearBlur; c.focusRange = focusRange; c.fadeRange = fadeRange;
             return c;
         }
     }
@@ -48,6 +52,7 @@ public class ProjectModel {
             o.put("posX", posX); o.put("posY", posY); o.put("depthZ", depthZ);
             o.put("zoom", zoom); o.put("spinZ", spinZ); o.put("yawY", yawY); o.put("pitchX", pitchX);
             o.put("fov", fov); o.put("dof", dof);
+            o.put("nearBlur", nearBlur); o.put("focusRange", focusRange); o.put("fadeRange", fadeRange);
             return o;
         }
 
@@ -65,6 +70,9 @@ public class ProjectModel {
             k.pitchX = (float) o.optDouble("pitchX", 0.0);
             k.fov = (float) o.optDouble("fov", 55.0);
             k.dof = (float) o.optDouble("dof", 0.0);
+            k.nearBlur = (float) o.optDouble("nearBlur", 80.0);
+            k.focusRange = (float) o.optDouble("focusRange", 1400.0);
+            k.fadeRange = (float) o.optDouble("fadeRange", 450.0);
             return k;
         }
     }
@@ -108,8 +116,10 @@ public class ProjectModel {
         public float sourceOffset = 0f;
         public float volume = 1f;
         public float speed = 1f;
+        public float pan = 0f;
         public float fadeInSec = 0f;
         public float fadeOutSec = 0f;
+        public String fadeCurve = "scurve"; // linear, exp, scurve
         public boolean muted = false;
         public boolean solo = false;
         public boolean loop = false;
@@ -121,7 +131,8 @@ public class ProjectModel {
             AudioClip a = new AudioClip();
             a.title = title; a.trackType = trackType; a.uri = uri;
             a.startSec = startSec; a.endSec = endSec; a.sourceOffset = sourceOffset;
-            a.volume = volume; a.speed = speed; a.fadeInSec = fadeInSec; a.fadeOutSec = fadeOutSec;
+            a.volume = volume; a.speed = speed; a.pan = pan;
+            a.fadeInSec = fadeInSec; a.fadeOutSec = fadeOutSec; a.fadeCurve = fadeCurve;
             a.muted = muted; a.solo = solo; a.loop = loop;
             a.autoDuck = autoDuck; a.duckAmount = duckAmount; a.eqPreset = eqPreset;
             return a;
@@ -131,8 +142,8 @@ public class ProjectModel {
             JSONObject o = new JSONObject();
             o.put("id", id); o.put("title", title); o.put("trackType", trackType); o.put("uri", uri);
             o.put("startSec", startSec); o.put("endSec", endSec); o.put("sourceOffset", sourceOffset);
-            o.put("volume", volume); o.put("speed", speed);
-            o.put("fadeInSec", fadeInSec); o.put("fadeOutSec", fadeOutSec);
+            o.put("volume", volume); o.put("speed", speed); o.put("pan", pan);
+            o.put("fadeInSec", fadeInSec); o.put("fadeOutSec", fadeOutSec); o.put("fadeCurve", fadeCurve);
             o.put("muted", muted); o.put("solo", solo); o.put("loop", loop);
             o.put("autoDuck", autoDuck); o.put("duckAmount", duckAmount); o.put("eqPreset", eqPreset);
             return o;
@@ -149,8 +160,10 @@ public class ProjectModel {
             a.sourceOffset = (float) o.optDouble("sourceOffset", 0.0);
             a.volume = (float) o.optDouble("volume", 1.0);
             a.speed = (float) o.optDouble("speed", 1.0);
+            a.pan = (float) o.optDouble("pan", 0.0);
             a.fadeInSec = (float) o.optDouble("fadeInSec", 0.0);
             a.fadeOutSec = (float) o.optDouble("fadeOutSec", 0.0);
+            a.fadeCurve = o.optString("fadeCurve", "scurve");
             a.muted = o.optBoolean("muted", false);
             a.solo = o.optBoolean("solo", false);
             a.loop = o.optBoolean("loop", false);
@@ -229,7 +242,10 @@ public class ProjectModel {
 
         // Media & Specialized Element Fields
         public String mediaUri = "";
+        public boolean mediaIsVideo = false;
         public float mediaTrimStart = 0f;
+        public float mediaTrimEnd = 0f; // 0 = full source duration
+        public float mediaSourceDur = 0f;
         public String imgFit = "cover"; // contain, cover, fill
         public float videoVolume = 1f;
         public boolean videoMuted = false;
@@ -238,7 +254,9 @@ public class ProjectModel {
         // Dossier / Marker / 3D Shape / Text / Connector Properties
         public boolean redacted = false;
         public int highlightLine = -1;
-        public String markerShape = "circle"; // circle, underline, arrow, cross
+        public String markerShape = "circle"; // circle, underline, arrow, cross... (21)
+        public float markerBend = 0f;
+        public boolean markerPenTip = false;
         public String shape3dType = "cube";
         public String shape3dStyle = "solidWire";
         public boolean shape3dWireframe = true;
@@ -251,15 +269,24 @@ public class ProjectModel {
         public String textFont = "sans"; // sans, serif, mono
         public String textAlign = "center"; // left, center, right
         public float textSize = 32f;
+        public float textLineHeight = 1.2f;
         public float textTracking = 0f;
         public boolean textUppercase = false;
+        public int textColor = 0; // 0 = auto based on preset
         public boolean textBgEnabled = true;
         public int textBgColor = 0xD80D111A;
         public float textStrokeWidth = 0f;
         public int textStrokeColor = 0xFF000000;
+        public float textGlow = 0f;
+        public int textGlowColor = 0xFF4CC2FF;
         public float textSpeed = 1.0f;
 
         public String connectorStyle = "arrow";
+        public String connLabel = "";
+        public float connWidth = 5.0f;
+        public float connSag = 0f;
+        public boolean connShowPins = true;
+        public boolean connPulse = true;
         public boolean showMotionPath = false;
 
         // Detective Board Studio PRO 3D V5/V6/V7 Dedicated Fields (100% Parity!)
@@ -275,9 +302,14 @@ public class ProjectModel {
 
         public String doodleKind = "eye"; // 15 doodle props
         public String phantomKind = "crown"; // 4 museum phantoms
+        public boolean caseSpotlight = true;
+        public float caseDissolve = 0f;
+        public float caseLedStart = 0f, caseLedEnd = 100f;
         public String infoKind = "clockDial"; // 4 editorial info cards
         public float infoVal = 84f;
+        public String infoSymbol = "";
         public String sketchStyle = "dryBrush"; // 5 sketch brushes
+        public boolean sketchAutoArrow = false;
         public final List<Float> sketchPoints = new ArrayList<>();
         public String dnaMode = "splitBranch"; // 4 DNA/molecular clock modes
         public String dnaLabelA = "SPECIES A", dnaLabelB = "SPECIES B";
@@ -285,10 +317,13 @@ public class ProjectModel {
         public String waveKind = "geneticWave"; // 4 data wave charts
         public String journalKind = "openJournal"; // 3 research/journal/tablet cards
         public String frameStyle = "default"; // 7 media frame styles
+        public float frameBorderW = 11f;
         public String topLabel = "";
+        public int topLabelBg = 0xFF18181B;
         public String textDeco = "none"; // 6 text decorations
         public int textDecoColor = 0xFFFDE047;
         public float markerWidth = 6.5f;
+        public String coords = "";
 
         public String trackLaneId = "";
         public int layerOrder = 0;
@@ -336,25 +371,40 @@ public class ProjectModel {
             b.badgeText = badgeText; b.badgeColor = badgeColor;
             b.lut = lut; b.brightness = brightness; b.contrast = contrast; b.saturation = saturation;
             b.blur = blur; b.glowBlur = glowBlur; b.glowColor = glowColor; b.blendMode = blendMode;
-            b.mediaUri = mediaUri; b.mediaTrimStart = mediaTrimStart; b.imgFit = imgFit;
-            b.videoVolume = videoVolume; b.videoMuted = videoMuted; b.videoLoop = videoLoop;
-            b.redacted = redacted; b.highlightLine = highlightLine; b.markerShape = markerShape;
+            b.mediaUri = mediaUri; b.mediaIsVideo = mediaIsVideo;
+            b.mediaTrimStart = mediaTrimStart; b.mediaTrimEnd = mediaTrimEnd; b.mediaSourceDur = mediaSourceDur;
+            b.imgFit = imgFit; b.videoVolume = videoVolume; b.videoMuted = videoMuted; b.videoLoop = videoLoop;
+            b.redacted = redacted; b.highlightLine = highlightLine;
+            b.markerShape = markerShape; b.markerBend = markerBend; b.markerPenTip = markerPenTip;
             b.shape3dType = shape3dType; b.shape3dStyle = shape3dStyle; b.shape3dWireframe = shape3dWireframe;
             b.spinX = spinX; b.spinY = spinY; b.spinZ = spinZ;
             b.textPreset = textPreset; b.textAnim = textAnim; b.textFont = textFont; b.textAlign = textAlign;
-            b.textSize = textSize; b.textTracking = textTracking; b.textUppercase = textUppercase;
-            b.textBgEnabled = textBgEnabled; b.textBgColor = textBgColor;
-            b.textStrokeWidth = textStrokeWidth; b.textStrokeColor = textStrokeColor; b.textSpeed = textSpeed;
-            b.connectorStyle = connectorStyle; b.showMotionPath = showMotionPath;
+            b.textSize = textSize; b.textLineHeight = textLineHeight; b.textTracking = textTracking; b.textUppercase = textUppercase;
+            b.textColor = textColor; b.textBgEnabled = textBgEnabled; b.textBgColor = textBgColor;
+            b.textStrokeWidth = textStrokeWidth; b.textStrokeColor = textStrokeColor;
+            b.textGlow = textGlow; b.textGlowColor = textGlowColor; b.textSpeed = textSpeed;
+            b.connectorStyle = connectorStyle; b.connLabel = connLabel; b.connWidth = connWidth;
+            b.connSag = connSag; b.connShowPins = connShowPins; b.connPulse = connPulse;
+            b.showMotionPath = showMotionPath;
             b.odoStyle = odoStyle; b.odoStart = odoStart; b.odoEnd = odoEnd; b.odoDur = odoDur; b.odoDigits = odoDigits; b.odoPrefix = odoPrefix; b.odoSuffix = odoSuffix; b.odoComma = odoComma;
             b.railStyle = railStyle; b.railTicks = railTicks; b.railWidth = railWidth;
-            b.doodleKind = doodleKind; b.phantomKind = phantomKind; b.infoKind = infoKind; b.infoVal = infoVal;
-            b.sketchStyle = sketchStyle; b.sketchPoints.addAll(sketchPoints);
+            b.doodleKind = doodleKind; b.phantomKind = phantomKind;
+            b.caseSpotlight = caseSpotlight; b.caseDissolve = caseDissolve; b.caseLedStart = caseLedStart; b.caseLedEnd = caseLedEnd;
+            b.infoKind = infoKind; b.infoVal = infoVal; b.infoSymbol = infoSymbol;
+            b.sketchStyle = sketchStyle; b.sketchAutoArrow = sketchAutoArrow; b.sketchPoints.addAll(sketchPoints);
             b.dnaMode = dnaMode; b.dnaLabelA = dnaLabelA; b.dnaLabelB = dnaLabelB;
             b.hudKind = hudKind; b.waveKind = waveKind; b.journalKind = journalKind;
-            b.frameStyle = frameStyle; b.topLabel = topLabel; b.textDeco = textDeco; b.textDecoColor = textDecoColor; b.markerWidth = markerWidth;
+            b.frameStyle = frameStyle; b.frameBorderW = frameBorderW; b.topLabel = topLabel; b.topLabelBg = topLabelBg;
+            b.textDeco = textDeco; b.textDecoColor = textDecoColor; b.markerWidth = markerWidth; b.coords = coords;
             b.trackLaneId = trackLaneId; b.layerOrder = layerOrder;
             b.visible = visible; b.locked = locked; b.groupId = groupId;
+            for (ElementKeyframe kf : keyframes) {
+                ElementKeyframe nk = new ElementKeyframe();
+                nk.timeSec = kf.timeSec; nk.x = kf.x; nk.y = kf.y; nk.z = kf.z;
+                nk.rotation = kf.rotation; nk.scale = kf.scale; nk.opacity = kf.opacity;
+                nk.tiltX = kf.tiltX; nk.tiltY = kf.tiltY; nk.easing = kf.easing;
+                b.keyframes.add(nk);
+            }
             return b;
         }
 
@@ -371,24 +421,33 @@ public class ProjectModel {
             o.put("badgeText", badgeText); o.put("badgeColor", badgeColor);
             o.put("lut", lut); o.put("brightness", brightness); o.put("contrast", contrast); o.put("saturation", saturation);
             o.put("blur", blur); o.put("glowBlur", glowBlur); o.put("glowColor", glowColor); o.put("blendMode", blendMode);
-            o.put("mediaUri", mediaUri); o.put("mediaTrimStart", mediaTrimStart); o.put("imgFit", imgFit);
-            o.put("videoVolume", videoVolume); o.put("videoMuted", videoMuted); o.put("videoLoop", videoLoop);
-            o.put("redacted", redacted); o.put("highlightLine", highlightLine); o.put("markerShape", markerShape);
+            o.put("mediaUri", mediaUri); o.put("mediaIsVideo", mediaIsVideo);
+            o.put("mediaTrimStart", mediaTrimStart); o.put("mediaTrimEnd", mediaTrimEnd); o.put("mediaSourceDur", mediaSourceDur);
+            o.put("imgFit", imgFit); o.put("videoVolume", videoVolume); o.put("videoMuted", videoMuted); o.put("videoLoop", videoLoop);
+            o.put("redacted", redacted); o.put("highlightLine", highlightLine);
+            o.put("markerShape", markerShape); o.put("markerBend", markerBend); o.put("markerPenTip", markerPenTip);
             o.put("shape3dType", shape3dType); o.put("shape3dStyle", shape3dStyle); o.put("shape3dWireframe", shape3dWireframe);
             o.put("spinX", spinX); o.put("spinY", spinY); o.put("spinZ", spinZ);
             o.put("textPreset", textPreset); o.put("textAnim", textAnim); o.put("textFont", textFont); o.put("textAlign", textAlign);
-            o.put("textSize", textSize); o.put("textTracking", textTracking); o.put("textUppercase", textUppercase);
-            o.put("textBgEnabled", textBgEnabled); o.put("textBgColor", textBgColor);
-            o.put("textStrokeWidth", textStrokeWidth); o.put("textStrokeColor", textStrokeColor); o.put("textSpeed", textSpeed);
-            o.put("connectorStyle", connectorStyle); o.put("showMotionPath", showMotionPath);
+            o.put("textSize", textSize); o.put("textLineHeight", textLineHeight); o.put("textTracking", textTracking); o.put("textUppercase", textUppercase);
+            o.put("textColor", textColor); o.put("textBgEnabled", textBgEnabled); o.put("textBgColor", textBgColor);
+            o.put("textStrokeWidth", textStrokeWidth); o.put("textStrokeColor", textStrokeColor);
+            o.put("textGlow", textGlow); o.put("textGlowColor", textGlowColor); o.put("textSpeed", textSpeed);
+            o.put("connectorStyle", connectorStyle); o.put("connLabel", connLabel); o.put("connWidth", connWidth);
+            o.put("connSag", connSag); o.put("connShowPins", connShowPins); o.put("connPulse", connPulse);
+            o.put("showMotionPath", showMotionPath);
             o.put("odoStyle", odoStyle); o.put("odoStart", odoStart); o.put("odoEnd", odoEnd); o.put("odoDur", odoDur); o.put("odoDigits", odoDigits); o.put("odoPrefix", odoPrefix); o.put("odoSuffix", odoSuffix); o.put("odoComma", odoComma);
             o.put("railStyle", railStyle); o.put("railTicks", railTicks); o.put("railWidth", railWidth);
-            o.put("doodleKind", doodleKind); o.put("phantomKind", phantomKind); o.put("infoKind", infoKind); o.put("infoVal", infoVal);
-            o.put("sketchStyle", sketchStyle);
+            o.put("doodleKind", doodleKind); o.put("phantomKind", phantomKind);
+            o.put("caseSpotlight", caseSpotlight); o.put("caseDissolve", caseDissolve); o.put("caseLedStart", caseLedStart); o.put("caseLedEnd", caseLedEnd);
+            o.put("infoKind", infoKind); o.put("infoVal", infoVal); o.put("infoSymbol", infoSymbol);
+            o.put("sketchStyle", sketchStyle); o.put("sketchAutoArrow", sketchAutoArrow);
             JSONArray sp = new JSONArray(); for (Float f : sketchPoints) sp.put(f); o.put("sketchPoints", sp);
             o.put("dnaMode", dnaMode); o.put("dnaLabelA", dnaLabelA); o.put("dnaLabelB", dnaLabelB);
             o.put("hudKind", hudKind); o.put("waveKind", waveKind); o.put("journalKind", journalKind);
-            o.put("frameStyle", frameStyle); o.put("topLabel", topLabel); o.put("textDeco", textDeco); o.put("textDecoColor", textDecoColor); o.put("markerWidth", markerWidth);
+            o.put("frameStyle", frameStyle); o.put("frameBorderW", frameBorderW);
+            o.put("topLabel", topLabel); o.put("topLabelBg", topLabelBg);
+            o.put("textDeco", textDeco); o.put("textDecoColor", textDecoColor); o.put("markerWidth", markerWidth); o.put("coords", coords);
             o.put("trackLaneId", trackLaneId); o.put("layerOrder", layerOrder);
             o.put("visible", visible); o.put("locked", locked); o.put("groupId", groupId);
             JSONArray kfs = new JSONArray();
@@ -439,7 +498,10 @@ public class ProjectModel {
             e.glowColor = o.optInt("glowColor", 0xFF4CC2FF);
             e.blendMode = o.optString("blendMode", "normal");
             e.mediaUri = o.optString("mediaUri", "");
+            e.mediaIsVideo = o.optBoolean("mediaIsVideo", "video".equals(e.type));
             e.mediaTrimStart = (float) o.optDouble("mediaTrimStart", 0);
+            e.mediaTrimEnd = (float) o.optDouble("mediaTrimEnd", 0);
+            e.mediaSourceDur = (float) o.optDouble("mediaSourceDur", 0);
             e.imgFit = o.optString("imgFit", "cover");
             e.videoVolume = (float) o.optDouble("videoVolume", 1.0);
             e.videoMuted = o.optBoolean("videoMuted", false);
@@ -447,6 +509,8 @@ public class ProjectModel {
             e.redacted = o.optBoolean("redacted", false);
             e.highlightLine = o.optInt("highlightLine", -1);
             e.markerShape = o.optString("markerShape", "circle");
+            e.markerBend = (float) o.optDouble("markerBend", 0.0);
+            e.markerPenTip = o.optBoolean("markerPenTip", false);
             e.shape3dType = o.optString("shape3dType", "cube");
             e.shape3dStyle = o.optString("shape3dStyle", "solidWire");
             e.shape3dWireframe = o.optBoolean("shape3dWireframe", true);
@@ -458,14 +522,23 @@ public class ProjectModel {
             e.textFont = o.optString("textFont", "sans");
             e.textAlign = o.optString("textAlign", "center");
             e.textSize = (float) o.optDouble("textSize", 32.0);
+            e.textLineHeight = (float) o.optDouble("textLineHeight", 1.2);
             e.textTracking = (float) o.optDouble("textTracking", 0.0);
             e.textUppercase = o.optBoolean("textUppercase", false);
+            e.textColor = o.optInt("textColor", 0);
             e.textBgEnabled = o.optBoolean("textBgEnabled", true);
             e.textBgColor = o.optInt("textBgColor", 0xD80D111A);
             e.textStrokeWidth = (float) o.optDouble("textStrokeWidth", 0.0);
             e.textStrokeColor = o.optInt("textStrokeColor", 0xFF000000);
+            e.textGlow = (float) o.optDouble("textGlow", 0.0);
+            e.textGlowColor = o.optInt("textGlowColor", 0xFF4CC2FF);
             e.textSpeed = (float) o.optDouble("textSpeed", 1.0);
             e.connectorStyle = o.optString("connectorStyle", "arrow");
+            e.connLabel = o.optString("connLabel", "");
+            e.connWidth = (float) o.optDouble("connWidth", 5.0);
+            e.connSag = (float) o.optDouble("connSag", 0.0);
+            e.connShowPins = o.optBoolean("connShowPins", true);
+            e.connPulse = o.optBoolean("connPulse", true);
             e.showMotionPath = o.optBoolean("showMotionPath", false);
             e.odoStyle = o.optString("odoStyle", "mechanical");
             e.odoStart = (float) o.optDouble("odoStart", 0); e.odoEnd = (float) o.optDouble("odoEnd", 2026);
@@ -473,13 +546,17 @@ public class ProjectModel {
             e.odoPrefix = o.optString("odoPrefix", ""); e.odoSuffix = o.optString("odoSuffix", ""); e.odoComma = o.optBoolean("odoComma", true);
             e.railStyle = o.optString("railStyle", "ticked"); e.railTicks = o.optInt("railTicks", 6); e.railWidth = (float) o.optDouble("railWidth", 4.0);
             e.doodleKind = o.optString("doodleKind", "eye"); e.phantomKind = o.optString("phantomKind", "crown");
-            e.infoKind = o.optString("infoKind", "clockDial"); e.infoVal = (float) o.optDouble("infoVal", 84.0);
-            e.sketchStyle = o.optString("sketchStyle", "dryBrush");
+            e.caseSpotlight = o.optBoolean("caseSpotlight", true); e.caseDissolve = (float) o.optDouble("caseDissolve", 0.0);
+            e.caseLedStart = (float) o.optDouble("caseLedStart", 0.0); e.caseLedEnd = (float) o.optDouble("caseLedEnd", 100.0);
+            e.infoKind = o.optString("infoKind", "clockDial"); e.infoVal = (float) o.optDouble("infoVal", 84.0); e.infoSymbol = o.optString("infoSymbol", "");
+            e.sketchStyle = o.optString("sketchStyle", "dryBrush"); e.sketchAutoArrow = o.optBoolean("sketchAutoArrow", false);
             JSONArray sp = o.optJSONArray("sketchPoints"); if (sp != null) for (int i = 0; i < sp.length(); i++) e.sketchPoints.add((float) sp.optDouble(i, 0));
             e.dnaMode = o.optString("dnaMode", "splitBranch"); e.dnaLabelA = o.optString("dnaLabelA", "SPECIES A"); e.dnaLabelB = o.optString("dnaLabelB", "SPECIES B");
             e.hudKind = o.optString("hudKind", "hudReticle"); e.waveKind = o.optString("waveKind", "geneticWave"); e.journalKind = o.optString("journalKind", "openJournal");
-            e.frameStyle = o.optString("frameStyle", "default"); e.topLabel = o.optString("topLabel", "");
-            e.textDeco = o.optString("textDeco", "none"); e.textDecoColor = o.optInt("textDecoColor", 0xFFFDE047); e.markerWidth = (float) o.optDouble("markerWidth", 6.5);
+            e.frameStyle = o.optString("frameStyle", "default"); e.frameBorderW = (float) o.optDouble("frameBorderW", 11.0);
+            e.topLabel = o.optString("topLabel", ""); e.topLabelBg = o.optInt("topLabelBg", 0xFF18181B);
+            e.textDeco = o.optString("textDeco", "none"); e.textDecoColor = o.optInt("textDecoColor", 0xFFFDE047);
+            e.markerWidth = (float) o.optDouble("markerWidth", 6.5); e.coords = o.optString("coords", "");
             e.trackLaneId = o.optString("trackLaneId", e.id);
             e.layerOrder = o.optInt("layerOrder", 0);
             e.visible = o.optBoolean("visible", true);
@@ -570,7 +647,14 @@ public class ProjectModel {
         public boolean whiteboardFrame = false;
         public int lineBoilFps = 0; // 0=Off, 12=Vox Boil, 8=Stop-Motion
         public String cameraShake = "subtle"; // none, subtle, handheld
+        public float handheldStrength = 0.25f; // 0..1 continuous handheld micro-drift (#c_hh)
+        public float dofStrength = 0f; // 0..1 rack-focus depth of field (#c_dof)
+        public float motionBlurStrength = 0.45f; // 0..1 whip-pan motion blur (#c_mblur)
+        public boolean lock2D = false; // 2D Lock (#i_unlock2d)
+        public boolean snapToGrid = false; // Board Snap (#b_snap)
+        public int zoomRangeMode = 2; // 0=Normal (0.1-5x), 1=Deep (0.02-50x), 2=Infinite (0.001-10000x)
         public float sfxVolume = 0.85f;
+        public CameraState baseCamera = new CameraState();
         public long createdAt = System.currentTimeMillis();
         public long updatedAt = System.currentTimeMillis();
 
@@ -607,22 +691,34 @@ public class ProjectModel {
         }
 
         public CameraState evaluateCamera(float t) {
+            return evaluateCamera(t, true);
+        }
+
+        public CameraState evaluateCamera(float t, boolean includeHandheld) {
             CameraState c;
             if (cameraKeyframes.isEmpty()) {
-                c = new CameraState();
+                c = baseCamera != null ? baseCamera.copy() : new CameraState();
             } else {
-                Collections.sort(cameraKeyframes, Comparator.comparingDouble(k -> k.timeSec));
-                if (t <= cameraKeyframes.get(0).timeSec) {
-                    c = cameraKeyframes.get(0).copy();
+                List<CameraKeyframe> kfs = cameraKeyframes;
+                boolean sorted = true;
+                for (int i = 1; i < kfs.size(); i++) {
+                    if (kfs.get(i).timeSec < kfs.get(i - 1).timeSec) { sorted = false; break; }
+                }
+                if (!sorted) {
+                    kfs = new ArrayList<>(cameraKeyframes);
+                    Collections.sort(kfs, Comparator.comparingDouble(k -> k.timeSec));
+                }
+                if (t <= kfs.get(0).timeSec) {
+                    c = kfs.get(0).copy();
                 } else {
-                    CameraKeyframe last = cameraKeyframes.get(cameraKeyframes.size() - 1);
+                    CameraKeyframe last = kfs.get(kfs.size() - 1);
                     if (t >= last.timeSec) {
                         c = last.copy();
                     } else {
                         c = last.copy();
-                        for (int i = 0; i < cameraKeyframes.size() - 1; i++) {
-                            CameraKeyframe a = cameraKeyframes.get(i);
-                            CameraKeyframe b = cameraKeyframes.get(i + 1);
+                        for (int i = 0; i < kfs.size() - 1; i++) {
+                            CameraKeyframe a = kfs.get(i);
+                            CameraKeyframe b = kfs.get(i + 1);
                             if (t >= a.timeSec && t <= b.timeSec) {
                                 float u = (t - a.timeSec) / Math.max(0.0001f, b.timeSec - a.timeSec);
                                 float e = MotionEngine.ease(b.easing, u);
@@ -630,23 +726,40 @@ public class ProjectModel {
                                 c.posX = a.posX + (b.posX - a.posX) * e;
                                 c.posY = a.posY + (b.posY - a.posY) * e;
                                 c.depthZ = a.depthZ + (b.depthZ - a.depthZ) * e;
-                                c.zoom = a.zoom + (b.zoom - a.zoom) * e;
+                                // Exponential interpolation for zoom so infinite-zoom transitions feel uniform!
+                                float za = Math.max(0.0005f, a.zoom), zb = Math.max(0.0005f, b.zoom);
+                                if (Math.max(za / zb, zb / za) > 2.2f) {
+                                    double logZ = Math.log(za) + (Math.log(zb) - Math.log(za)) * e;
+                                    c.zoom = (float) Math.exp(Math.max(-8.0, Math.min(12.0, logZ)));
+                                } else {
+                                    c.zoom = a.zoom + (b.zoom - a.zoom) * e;
+                                }
+                                c.zoom = Math.max(0.0005f, Math.min(100000f, c.zoom));
                                 c.spinZ = a.spinZ + (b.spinZ - a.spinZ) * e;
                                 c.yawY = a.yawY + (b.yawY - a.yawY) * e;
                                 c.pitchX = a.pitchX + (b.pitchX - a.pitchX) * e;
-                                c.fov = a.fov + (b.fov - a.fov) * e;
-                                c.dof = a.dof + (b.dof - a.dof) * e;
+                                c.fov = Math.max(10f, Math.min(150f, a.fov + (b.fov - a.fov) * e));
+                                c.dof = Math.max(0f, Math.min(1f, a.dof + (b.dof - a.dof) * e));
+                                c.nearBlur = Math.max(0f, a.nearBlur + (b.nearBlur - a.nearBlur) * e);
+                                c.focusRange = Math.max(10f, a.focusRange + (b.focusRange - a.focusRange) * e);
+                                c.fadeRange = Math.max(0f, a.fadeRange + (b.fadeRange - a.fadeRange) * e);
                                 break;
                             }
                         }
                     }
                 }
             }
-            if ("subtle".equals(cameraShake) || "handheld".equals(cameraShake)) {
-                float amp = "handheld".equals(cameraShake) ? 5.5f : 1.8f;
-                c.posX += (float) Math.sin(t * 2.1f) * amp;
-                c.posY += (float) Math.cos(t * 1.7f) * amp * 0.7f;
-                c.spinZ += (float) Math.sin(t * 1.3f) * (amp * 0.08f);
+            if (includeHandheld) {
+                float hh = handheldStrength;
+                if (hh <= 0.001f && ("subtle".equals(cameraShake) || "handheld".equals(cameraShake))) {
+                    hh = "handheld".equals(cameraShake) ? 0.75f : 0.25f;
+                }
+                if (hh > 0.005f && !"none".equals(cameraShake)) {
+                    float amp = hh * 8.0f / Math.max(0.0005f, c.zoom);
+                    c.posX += (float) (Math.sin(t * 2.1f) * amp + Math.sin(t * 0.83f) * amp * 0.45f);
+                    c.posY += (float) (Math.cos(t * 1.7f) * amp * 0.7f + Math.cos(t * 0.61f) * amp * 0.35f);
+                    c.spinZ += (float) Math.sin(t * 1.3f) * (hh * 0.55f);
+                }
             }
             return c;
         }
@@ -661,6 +774,7 @@ public class ProjectModel {
                     k.posX = state.posX; k.posY = state.posY; k.depthZ = state.depthZ;
                     k.zoom = state.zoom; k.spinZ = state.spinZ; k.yawY = state.yawY; k.pitchX = state.pitchX;
                     k.fov = state.fov; k.dof = state.dof;
+                    k.nearBlur = state.nearBlur; k.focusRange = state.focusRange; k.fadeRange = state.fadeRange;
                     if (easing != null && !easing.isEmpty()) k.easing = easing;
                     return;
                 }
@@ -671,6 +785,7 @@ public class ProjectModel {
             nk.posX = state.posX; nk.posY = state.posY; nk.depthZ = state.depthZ;
             nk.zoom = state.zoom; nk.spinZ = state.spinZ; nk.yawY = state.yawY; nk.pitchX = state.pitchX;
             nk.fov = state.fov; nk.dof = state.dof;
+            nk.nearBlur = state.nearBlur; nk.focusRange = state.focusRange; nk.fadeRange = state.fadeRange;
             cameraKeyframes.add(nk);
             Collections.sort(cameraKeyframes, Comparator.comparingDouble(k -> k.timeSec));
         }
@@ -690,7 +805,18 @@ public class ProjectModel {
             o.put("sunShadowStrength", sunShadowStrength); o.put("sunShadowAngle", sunShadowAngle);
             o.put("speedLinesStrength", speedLinesStrength); o.put("speedLinesColor", speedLinesColor);
             o.put("whiteboardFrame", whiteboardFrame); o.put("lineBoilFps", lineBoilFps);
-            o.put("cameraShake", cameraShake); o.put("sfxVolume", sfxVolume);
+            o.put("cameraShake", cameraShake); o.put("handheldStrength", handheldStrength);
+            o.put("dofStrength", dofStrength); o.put("motionBlurStrength", motionBlurStrength);
+            o.put("lock2D", lock2D); o.put("snapToGrid", snapToGrid); o.put("zoomRangeMode", zoomRangeMode);
+            o.put("sfxVolume", sfxVolume);
+            if (baseCamera != null) {
+                CameraKeyframe bc = new CameraKeyframe();
+                bc.posX = baseCamera.posX; bc.posY = baseCamera.posY; bc.depthZ = baseCamera.depthZ;
+                bc.zoom = baseCamera.zoom; bc.spinZ = baseCamera.spinZ; bc.yawY = baseCamera.yawY;
+                bc.pitchX = baseCamera.pitchX; bc.fov = baseCamera.fov; bc.dof = baseCamera.dof;
+                bc.nearBlur = baseCamera.nearBlur; bc.focusRange = baseCamera.focusRange; bc.fadeRange = baseCamera.fadeRange;
+                o.put("baseCamera", bc.toJson());
+            }
             o.put("createdAt", createdAt); o.put("updatedAt", System.currentTimeMillis());
 
             JSONArray els = new JSONArray();
@@ -750,7 +876,15 @@ public class ProjectModel {
             p.whiteboardFrame = o.optBoolean("whiteboardFrame", false);
             p.lineBoilFps = o.optInt("lineBoilFps", 0);
             p.cameraShake = o.optString("cameraShake", "subtle");
+            p.handheldStrength = (float) o.optDouble("handheldStrength", "none".equals(p.cameraShake) ? 0.0 : ("handheld".equals(p.cameraShake) ? 0.75 : 0.25));
+            p.dofStrength = (float) o.optDouble("dofStrength", 0.0);
+            p.motionBlurStrength = (float) o.optDouble("motionBlurStrength", 0.45);
+            p.lock2D = o.optBoolean("lock2D", false);
+            p.snapToGrid = o.optBoolean("snapToGrid", false);
+            p.zoomRangeMode = o.optInt("zoomRangeMode", 2);
             p.sfxVolume = (float) o.optDouble("sfxVolume", 0.85);
+            JSONObject bco = o.optJSONObject("baseCamera");
+            if (bco != null) p.baseCamera = CameraKeyframe.fromJson(bco).copy();
             p.createdAt = o.optLong("createdAt", System.currentTimeMillis());
             p.updatedAt = o.optLong("updatedAt", System.currentTimeMillis());
 
